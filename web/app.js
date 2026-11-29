@@ -321,11 +321,29 @@
     }
   }
 
+  function setAuditChatOnlyMode(isChatOnly) {
+    const auditView = document.getElementById('audit');
+    if (auditView) auditView.classList.toggle('is-chat-only', Boolean(isChatOnly));
+    if (auditInput) {
+      auditInput.placeholder = isChatOnly
+        ? 'Hỏi tiếp về pháp luật, hoặc bấm 📎 đính kèm hợp đồng để thẩm định…'
+        : 'Hỏi sâu hơn về Điều 5…';
+    }
+    if (isChatOnly) {
+      const daEl = document.getElementById('audit-devils-advocate');
+      const ctEl = document.getElementById('audit-contradictions');
+      if (daEl) daEl.style.display = 'none';
+      if (ctEl) ctEl.style.display = 'none';
+    }
+  }
+
   function applySessionToViews(s) {
-    const docTitle = s.file_name || s.title || 'HD_ThueVanPhong_Q4.docx';
+    const docTitle = s.file_name || s.title || 'Cuộc trò chuyện mới';
     const audit = s.audit || {};
-    const score = audit.risk_score || 72;
-    const counts = audit.risk_counts || { high: 3, medium: 5, low: 8 };
+    const hasAuditData = Boolean(s.audit && (s.audit.risk_score !== undefined || (s.audit.clauses && s.audit.clauses.length)));
+    setAuditChatOnlyMode(!hasAuditData);
+    const score = audit.risk_score ?? 0;
+    const counts = audit.risk_counts || { high: 0, medium: 0, low: 0 };
 
     // Document Name and retained negotiation lens
     if (auditDocName) auditDocName.textContent = docTitle;
@@ -357,7 +375,6 @@
     // Executive summary & counts
     const riskGridEl = document.querySelector('.view-audit .s74');
     const summaryHeadingEl = auditExecSummary?.parentElement?.querySelector('.h');
-    const hasAuditData = Boolean(s.audit && (s.audit.risk_score !== undefined || (s.audit.clauses && s.audit.clauses.length)));
     if (riskGridEl) riskGridEl.style.display = hasAuditData ? '' : 'none';
     if (summaryHeadingEl) summaryHeadingEl.textContent = hasAuditData ? 'Executive Summary' : 'SecureDoc AI';
 
@@ -677,6 +694,7 @@
     homeTextarea.value = '';
 
     window.location.hash = 'audit';
+    setAuditChatOnlyMode(true);
     if (auditFirstUserMsg) auditFirstUserMsg.textContent = text;
     if (auditDocName) auditDocName.textContent = 'Cuộc trò chuyện mới';
     if (auditPiiCard) auditPiiCard.style.display = 'flex';

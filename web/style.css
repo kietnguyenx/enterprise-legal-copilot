@@ -2728,6 +2728,26 @@ body.resizing-col * {
 }
 
 
+/* Pure-chat mode inside #audit (hide Live Audit Canvas when no contract is uploaded) */
+.view-audit.is-chat-only #audit-resizer,
+.view-audit.is-chat-only .s86 {
+  display: none !important;
+}
+.view-audit.is-chat-only .s64 {
+  flex: 1 1 100% !important;
+  max-width: 100% !important;
+  width: 100% !important;
+}
+.view-audit.is-chat-only .s65,
+.view-audit.is-chat-only .s68,
+.view-audit.is-chat-only .s81 {
+  width: 100%;
+  max-width: 880px;
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
+}
+
 /* Custom Glassmorphic "Góc nhìn" Dropdown (Home Topbar & Audit Chat Bar) */
 .role-dropdown {
   position: relative;
