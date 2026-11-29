@@ -1,0 +1,215 @@
+"""Regression checks for upgrade functionality and edge cases."""
+from io import BytesIO
+from zipfile import ZipFile
+
+from docx import Document
+
+from src.contradictions import _parse_vietnamese_integer, detect_internal_contradictions
+from src.docx_redline import make_tracked_redline
+from src.version_diff import compare_contract_texts
+
+
+def test_parses_general_vietnamese_money_amounts():
+    cases = {
+        "năm mươi triệu": 50_000_000,
+        "ba trăm hai mươi lăm triệu": 325_000_000,
+        "một tỷ hai trăm triệu": 1_200_000_000,
+        "một trăm lẻ năm nghìn": 105_000,
+        "hai mươi mốt triệu": 21_000_000,
+    }
+    for phrase, expected in cases.items():
+        assert _parse_vietnamese_integer(phrase) == expected
+
+
+def test_detects_numeric_and_written_amount_mismatch():
+    text = "Điều 1\nGiá trị hợp đồng: 100.000.000 VNĐ (Bằng chữ: Một trăm năm mươi triệu đồng)."
+    findings = detect_internal_contradictions(text)
+    assert any(item["type"] == "amount_mismatch" for item in findings), findings
+
+
+def test_detects_conflicting_payment_deadlines():
+    text = "Điều 1\nThanh toán trong 5 ngày làm việc.\nĐiều 2\nThanh toán trong 15 ngày kể từ ngày nhận hóa đơn."
+    assert any(item["type"] == "deadline_mismatch" for item in detect_internal_contradictions(text))
+
+
+def test_detects_ghost_article_reference():
+    text = "Điều 14\n1. Một.\n2. Hai.\nTheo Khoản 3 Điều 14."
+    assert any(item["type"] == "ghost_reference" for item in detect_internal_contradictions(text))
+
+
+def test_detects_hanoi_and_arbitration_forum_conflict():
+    text = "Điều 8\nTranh chấp do Tòa án nhân dân TP. Hà Nội giải quyết.\nĐiều 12\nTranh chấp giải quyết tại Trọng tài thương mại."
+    assert any(item["type"] == "dispute_forum_mismatch" for item in detect_internal_contradictions(text))
+
+
+def test_version_diff_flags_penalty_change_and_risk_delta():
+    result = compare_contract_texts("Điều 1. Phạt vi phạm 5%.", "Điều 1. Phạt vi phạm 10%.")
+    assert result["substantive_count"] == 1
+    assert result["risk_delta"] > 0
+
+
+def _docx_with_paragraphs(*texts):
+    stream = BytesIO()
+    doc = Document()
+    for text in texts:
+        doc.add_paragraph(text)
+    doc.save(stream)
+    return stream.getvalue()
+
+
+def test_docx_redline_contains_native_revisions_and_comment():
+    result = make_tracked_redline(_docx_with_paragraphs("Phạt vi phạm 20% giá trị hợp đồng."), "Phạt vi phạm 20%", "Phạt vi phạm 8%")
+    with ZipFile(BytesIO(result)) as archive:
+        xml = archive.read("word/document.xml").decode("utf-8")
+        assert "<w:del " in xml and "<w:ins " in xml
+        assert "commentRangeStart" in xml and "word/comments.xml" in archive.namelist()
+        assert "FF0000" in xml and "0000FF" in xml
+
+
+def test_docx_redline_applies_batch_with_unique_revision_and_comment_ids():
+    source = _docx_with_paragraphs("Phạt vi phạm 20% giá trị hợp đồng.", "Thanh toán sau 90 ngày.")
+    changes = [
+        {"original": "Phạt vi phạm 20%", "revised": "Phạt vi phạm 8%", "comment": "Điều 1"},
+        {"original": "Thanh toán sau 90 ngày", "revised": "Thanh toán sau 30 ngày", "comment": "Điều 2"},
+    ]
+    result = make_tracked_redline(source, changes)
+    with ZipFile(BytesIO(result)) as archive:
+        xml = archive.read("word/document.xml").decode("utf-8")
+        comments = archive.read("word/comments.xml").decode("utf-8")
+        assert xml.count("<w:del ") == 2 and xml.count("<w:ins ") == 2
+        assert 'w:id="1"' in xml and 'w:id="3"' in xml
+        assert comments.count("<w:comment ") == 2
+        assert 'w:id="0"' in comments and 'w:id="1"' in comments
+    reopened = Document(BytesIO(result))
+    assert len(reopened.paragraphs) == 2
+
+
+def test_docx_redline_batch_failure_is_atomic_for_missing_source():
+    source = _docx_with_paragraphs("Một điều khoản khác.")
+    changes = [{"original": "Không có", "revised": "Đề xuất"}]
+    try:
+        make_tracked_redline(source, changes)
+    except ValueError as exc:
+        assert "Không tìm thấy" in str(exc)
+    else:
+        raise AssertionError("Expected missing source clause to fail safely")
+
+
+def test_reranker_failure_falls_back_to_rrf_order():
+    from src.legal_kb import LegalRAGEngine
+
+    candidates = [
+        {"law_id": "first", "rrf_score": 0.03},
+        {"law_id": "second", "rrf_score": 0.02},
+    ]
+
+    class BrokenReranker:
+        def predict(self, pairs, show_progress_bar=False):
+            raise RuntimeError("model unavailable")
+
+    assert LegalRAGEngine._rerank_candidates("query", candidates, BrokenReranker()) == candidates
+
+
+def test_all_bundled_laws_are_moj_reviewed_central_statutes():
+    import json
+    from pathlib import Path
+
+    laws_dir = Path(__file__).resolve().parent.parent / "data" / "laws"
+    json_files = sorted(laws_dir.glob("*.json"))
+    assert json_files, "Kho luật không được để trống"
+    total = 0
+    for fp in json_files:
+        records = json.loads(fp.read_text(encoding="utf-8"))
+        assert isinstance(records, list) and records
+        for rec in records:
+            total += 1
+            assert rec.get("reviewed_by_moj") is True, f"{fp.name}:{rec.get('id')} chưa được MOJ kiểm duyệt"
+            assert rec.get("moj_review_status") in {"RV_DONE", "FPT_RV_DONE"}
+            assert "vbpl.vn" in str(rec.get("source_url", ""))
+            assert "wikisource" not in str(rec.get("source_url", "")).lower()
+            assert "hết hiệu lực toàn bộ" not in str(rec.get("eff_status", "")).lower()
+    assert total >= 500
+
+
+def test_detects_multiple_amount_mismatches_across_clauses():
+    text = (
+        "Điều 2\nGiá trị hợp đồng: 100.000.000 VNĐ (Bằng chữ: Một trăm năm mươi triệu đồng).\n"
+        "Điều 5\nSố tiền đặt cọc: 20.000.000 VNĐ (Bằng chữ: Ba mươi triệu đồng)."
+    )
+    mismatches = [x for x in detect_internal_contradictions(text) if x["type"] == "amount_mismatch"]
+    assert len(mismatches) == 2
+
+
+def test_safe_parse_fallback_includes_frontend_canonical_keys():
+    from src.analyzer import _safe_parse_audit_json
+
+    fallback = _safe_parse_audit_json("not valid json {{{")
+    assert fallback.get("executive_summary")
+    assert isinstance(fallback.get("negotiation_scenarios"), dict)
+    assert "strategy" in fallback["negotiation_scenarios"]["balanced"]
+
+
+def test_legal_kb_reads_docx_law_files(tmp_path):
+    from src.legal_kb import LegalRAGEngine
+
+    doc = Document()
+    doc.add_paragraph("Điều 1. Quy định mẫu nội bộ về trần phạt vi phạm không quá 8% giá trị phần nghĩa vụ bị vi phạm.")
+    docx_file = tmp_path / "noi_bo_luat.docx"
+    doc.save(docx_file)
+
+    engine = LegalRAGEngine.__new__(LegalRAGEngine)
+    engine.laws_dir = tmp_path
+    docs, _ = engine._read_all_law_files()
+    assert len(docs) == 1
+    assert "8%" in docs[0]["content"]
+
+
+def test_api_laws_list_supports_pagination_and_filter():
+    from fastapi.testclient import TestClient
+    import server
+
+    client = TestClient(server.app)
+    res = client.get("/api/laws/list?limit=10&offset=0&q=301")
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["laws"]) <= 10
+    assert body["total_in_db"] >= 500
+    assert body["total"] >= 1
+
+
+def test_redline_docx_endpoint_strips_mark_tags_safely():
+    from fastapi.testclient import TestClient
+    import server
+    from src.services.session_service import SESSIONS, _lock
+
+    sid = "test_redline_mark_strip"
+    with _lock:
+        SESSIONS[sid] = {
+            "id": sid,
+            "owner_id": "guest",
+            "owner_email": "",
+            "title": "Test",
+            "audit": {
+                "redline_diff": {
+                    "original": "<mark>Phạt vi phạm 20%</mark>",
+                    "revised": "Phạt vi phạm 8%",
+                    "clause_title": "Điều 5",
+                }
+            },
+            "pii_vault": {},
+            "messages": [],
+        }
+    try:
+        client = TestClient(server.app)
+        docx_bytes = _docx_with_paragraphs("Phạt vi phạm 20% giá trị hợp đồng.")
+        res = client.post(
+            f"/api/sessions/{sid}/redline-docx",
+            files={"file": ("contract.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        )
+        assert res.status_code == 200
+        with ZipFile(BytesIO(res.content)) as zf:
+            xml = zf.read("word/document.xml").decode("utf-8")
+            assert "<w:del " in xml and "<w:ins " in xml
+    finally:
+        with _lock:
+            SESSIONS.pop(sid, None)

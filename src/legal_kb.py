@@ -49,6 +49,8 @@ class LegalRAGEngine:
         self.documents: list[dict] = []
         self.embeddings: np.ndarray | None = None
         self._client: genai.Client | None = None
+        self._reranker = None
+        self._reranker_unavailable = False
         self._ensure_loaded()
 
     @property
@@ -72,27 +74,44 @@ class LegalRAGEngine:
                     data = json.loads(file_path.read_text(encoding="utf-8"))
                     if isinstance(data, list):
                         for item in data:
-                            dedup_key = f"{item.get('law_name', '').strip()}_{item.get('article', '').strip()}".lower()
+                            law_name = item.get("law_name") or item.get("code") or item.get("law_id") or "Văn bản pháp lý"
+                            article = item.get("article") or item.get("id") or ""
+                            dedup_key = f"{law_name.strip()}_{str(article).strip()}".lower()
                             if dedup_key in seen_keys and dedup_key != "_":
                                 continue
                             seen_keys.add(dedup_key)
                             doc_repr = (
-                                f"[{item.get('law_name', 'Văn bản pháp luật')} - {item.get('article', 'Điều khoản')}: "
+                                f"[{law_name} - {article or 'Điều khoản'}: "
                                 f"{item.get('title', '')}]\n{item.get('content', '')}"
                             )
+                            normalized_id = item.get("law_id") or item.get("id") or f"{file_path.stem}_{article or len(docs) + 1}"
                             docs.append({
-                                "law_id": item.get("law_id", file_path.stem),
-                                "law_name": item.get("law_name", "Văn bản pháp lý"),
-                                "article": item.get("article", ""),
+                                "law_id": normalized_id,
+                                "law_name": law_name,
+                                "code": item.get("code", law_name),
+                                "article": article,
+                                "id": item.get("id", item.get("law_id", "")),
                                 "title": item.get("title", ""),
                                 "content": item.get("content", ""),
+                                "chapter": item.get("chapter", ""),
+                                "penalty_scope": item.get("penalty_scope", ""),
+                                "key_terms": item.get("key_terms", []),
                                 "category": item.get("category", "general"),
                                 "full_text": doc_repr,
                                 "source_file": file_path.name
                             })
-                elif file_path.suffix.lower() in [".txt", ".md"]:
-                    raw_text = file_path.read_text(encoding="utf-8")
+                elif file_path.suffix.lower() in [".txt", ".md", ".pdf", ".docx"]:
+                    if file_path.suffix.lower() in [".pdf", ".docx"]:
+                        import io as _io
+                        from src.ingestion import extract_text as _extract_text
+                        buf = _io.BytesIO(file_path.read_bytes())
+                        buf.name = file_path.name
+                        raw_text = _extract_text(buf)
+                    else:
+                        raw_text = file_path.read_text(encoding="utf-8")
                     paragraphs = [p.strip() for p in raw_text.split("\n\n") if len(p.strip()) > 30]
+                    if not paragraphs and len(raw_text.strip()) > 30:
+                        paragraphs = [raw_text.strip()]
                     for idx, para in enumerate(paragraphs):
                         dedup_key = hashlib.md5(para.encode("utf-8")).hexdigest()
                         if dedup_key in seen_keys:
@@ -114,26 +133,78 @@ class LegalRAGEngine:
         return docs, valid_files
 
     def _build_embeddings(self, docs: list[dict]) -> np.ndarray:
-        """Tạo vector embeddings theo lô (batch) từ mô hình Gemini."""
+        """Tạo vector embeddings theo lô (batch) từ mô hình Gemini, tự retry khi chạm 429 rate-limit."""
         if not docs:
-            return np.empty((0, 3072))
+            return np.empty((0, 3072), dtype=np.float32)
 
-        texts = [d["full_text"] for d in docs]
-        all_vecs = []
-        batch_size = 10
+        import re as _re
+        import time as _time
 
-        for i in range(0, len(texts), batch_size):
+        texts = [d["full_text"][:2000] for d in docs]
+        partial_path = self.laws_dir / ".vector_partial.pkl"
+        all_vecs: list = []
+        start_idx = 0
+        if partial_path.exists():
+            try:
+                with open(partial_path, "rb") as pf:
+                    pdata = pickle.load(pf)
+                if pdata.get("count") == len(texts) and isinstance(pdata.get("vecs"), list):
+                    all_vecs = pdata["vecs"]
+                    start_idx = len(all_vecs)
+            except Exception:
+                all_vecs, start_idx = [], 0
+
+        batch_size = 95
+        total_batches = (len(texts) + batch_size - 1) // batch_size
+
+        for i in range(start_idx, len(texts), batch_size):
             batch = texts[i:i + batch_size]
-            res = self.client.models.embed_content(
-                model=EMBEDDING_MODEL,
-                contents=batch
-            )
-            if hasattr(res, "embeddings") and res.embeddings:
-                for emb in res.embeddings:
-                    all_vecs.append(emb.values)
-            elif hasattr(res, "embedding") and res.embedding:
-                all_vecs.append(res.embedding.values)
+            last_err = None
+            for attempt in range(6):
+                try:
+                    res = self.client.models.embed_content(
+                        model=EMBEDDING_MODEL,
+                        contents=batch,
+                    )
+                    if hasattr(res, "embeddings") and res.embeddings:
+                        for emb in res.embeddings:
+                            all_vecs.append(emb.values)
+                    elif hasattr(res, "embedding") and res.embedding:
+                        all_vecs.append(res.embedding.values)
+                    last_err = None
+                    try:
+                        with open(partial_path, "wb") as pf:
+                            pickle.dump({"count": len(texts), "vecs": all_vecs}, pf)
+                    except OSError:
+                        pass
+                    print(f"[Embed] {len(all_vecs)}/{len(texts)} điều luật (batch {i // batch_size + 1}/{total_batches})", flush=True)
+                    break
+                except Exception as e:
+                    last_err = e
+                    msg = str(e)
+                    if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+                        if "PerDay" in msg or "per day" in msg.lower():
+                            logging.warning("Gemini embedding chạm giới hạn Free Tier trong ngày (checkpoint đã lưu %d/%d).", len(all_vecs), len(texts))
+                            raise
+                        m = _re.search(r"retry\s+in\s+(\d+(?:\.\d+)?)s", msg, _re.I)
+                        wait_s = min(65.0, float(m.group(1)) + 3.0) if m else (20.0 * (attempt + 1))
+                        logging.warning(
+                            "Gemini embedding rate-limited ở batch %d/%d; chờ %.1fs rồi thử lại...",
+                            i // batch_size + 1,
+                            total_batches,
+                            wait_s,
+                        )
+                        _time.sleep(wait_s)
+                        continue
+                    raise
+            if last_err is not None:
+                raise last_err
 
+        if partial_path.exists():
+            try:
+                partial_path.unlink()
+            except OSError:
+                pass
         return np.array(all_vecs, dtype=np.float32)
 
     def _ensure_loaded(self):
@@ -155,9 +226,14 @@ class LegalRAGEngine:
         # Tái tạo và lưu cache
         self.documents = docs
         if docs:
-            self.embeddings = self._build_embeddings(docs)
+            try:
+                self.embeddings = self._build_embeddings(docs)
+            except Exception as e:
+                logging.warning("Không thể tạo dense embeddings (%s); tạm thời dùng BM25 lexical search.", e)
+                self.embeddings = np.empty((0, 3072), dtype=np.float32)
+                return
         else:
-            self.embeddings = np.empty((0, 3072))
+            self.embeddings = np.empty((0, 3072), dtype=np.float32)
 
         try:
             with open(CACHE_PATH, "wb") as f:
@@ -178,66 +254,121 @@ class LegalRAGEngine:
                 pass
         self._ensure_loaded()
 
-    def _lexical_fallback_search(self, query: str, top_k: int = 3) -> list[dict]:
-        """Fallback tìm kiếm từ khóa (BM25-lite) khi Embedding API ngoại tuyến, hết quota hoặc chạy trên CI."""
+    @staticmethod
+    def _tokens(text: str) -> list[str]:
         import re
-        q_tokens = {w for w in re.findall(r"\w+", query.lower()) if len(w) > 1}
-        if not q_tokens:
+        return [w for w in re.findall(r"[\w%]+", str(text).lower()) if len(w) > 1]
+
+    def _bm25_search(self, query: str, top_k: int = 10) -> list[dict]:
+        """BM25 lexical ranking (NumPy-free scoring) preserving exact figures and legal terms."""
+        from collections import Counter
+        q_tokens = self._tokens(query)
+        if not q_tokens or not self.documents:
             return []
+        corpus = [self._tokens(" ".join(str(d.get(k, "")) for k in ("law_name", "article", "title", "content"))) for d in self.documents]
+        n = len(corpus)
+        avgdl = sum(map(len, corpus)) / max(n, 1)
+        dfs = Counter(t for doc in corpus for t in set(doc))
+        q_terms = set(q_tokens)
         scored = []
-        for doc in self.documents:
-            corpus = f"{doc.get('law_name', '')} {doc.get('article', '')} {doc.get('title', '')} {doc.get('content', '')}".lower()
-            doc_tokens = set(re.findall(r"\w+", corpus))
-            overlap = len(q_tokens & doc_tokens)
-            if overlap > 0:
-                score = round(min(0.95, 0.45 + overlap / max(len(q_tokens), 4)), 3)
-                d_copy = dict(doc)
-                d_copy["relevance_score"] = score
-                scored.append(d_copy)
-        scored.sort(key=lambda x: x["relevance_score"], reverse=True)
-        return scored[:top_k]
+        k1, b = 1.5, 0.75
+        for idx, tokens in enumerate(corpus):
+            tf = Counter(tokens)
+            dl = len(tokens)
+            score = 0.0
+            for term in q_terms:
+                freq = tf[term]
+                if not freq:
+                    continue
+                idf = np.log(1 + (n - dfs[term] + 0.5) / (dfs[term] + 0.5))
+                score += float(idf * (freq * (k1 + 1)) / (freq + k1 * (1 - b + b * dl / max(avgdl, 1))))
+            # exact numeric / percent tokens receive modest extra weight
+            for term in q_terms:
+                if any(ch.isdigit() for ch in term) and term in tf:
+                    score += 1.5
+            if score > 0:
+                item = dict(self.documents[idx])
+                item["bm25_score"] = float(score)
+                scored.append((score, item))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [item for _, item in scored[:top_k]]
 
-    def retrieve_relevant_laws(self, query: str, top_k: int = 3, min_score: float = 0.45) -> list[dict]:
-        """Truy xuất các điều luật tương quan nhất dựa trên Cosine Similarity (kèm Lexical Fallback khi offline/CI)."""
-        if not self.documents:
-            return []
-
-        clean_query = query.strip()
-        if not clean_query:
-            return []
-
-        if self.embeddings is None or len(self.embeddings) == 0:
-            return self._lexical_fallback_search(clean_query, top_k=top_k)
-
-        # Rút gọn truy vấn nếu quá dài
-        query_snippet = clean_query[:1000]
+    def _get_reranker(self):
+        """Load optional Vietnamese cross-encoder lazily; disable for this process on any load failure."""
+        if self._reranker is not None or self._reranker_unavailable:
+            return self._reranker
+        model_name = os.getenv("LEGAL_RERANKER_MODEL", "itdainb/vietnamese-cross-encoder").strip()
+        if not model_name or model_name.lower() in {"off", "none", "disabled"}:
+            self._reranker_unavailable = True
+            return None
         try:
-            res = self.client.models.embed_content(
-                model=EMBEDDING_MODEL,
-                contents=query_snippet
-            )
-            if hasattr(res, "embeddings") and res.embeddings:
-                query_vec = np.array(res.embeddings[0].values, dtype=np.float32)
-            elif hasattr(res, "embedding") and res.embedding:
-                query_vec = np.array(res.embedding.values, dtype=np.float32)
-            else:
-                return self._lexical_fallback_search(clean_query, top_k=top_k)
+            from sentence_transformers import CrossEncoder
+            self._reranker = CrossEncoder(model_name, max_length=256, device=os.getenv("LEGAL_RERANKER_DEVICE") or None)
         except Exception as e:
-            logging.warning(f"Embedding API không khả dụng ({e}), chuyển sang Lexical Fallback Search...")
-            return self._lexical_fallback_search(clean_query, top_k=top_k)
+            logging.warning("Cross-encoder không tải được; dùng thứ hạng RRF (%s)", e)
+            self._reranker_unavailable = True
+        return self._reranker
 
-        scores = _cosine_similarity(query_vec, self.embeddings)
-        top_indices = np.argsort(scores)[::-1][:top_k]
+    @staticmethod
+    def _rerank_candidates(query: str, candidates: list[dict], reranker) -> list[dict]:
+        pairs = [(query[:1500], (item.get("full_text") or item.get("content") or "")[:3000]) for item in candidates]
+        try:
+            scores = reranker.predict(pairs, show_progress_bar=False)
+            reranked = []
+            for item, score in zip(candidates, scores):
+                copy = dict(item)
+                copy["reranker_score"] = float(score)
+                reranked.append(copy)
+            return sorted(reranked, key=lambda item: item["reranker_score"], reverse=True)
+        except Exception as e:
+            logging.warning("Cross-encoder scoring lỗi; dùng RRF (%s)", e)
+            return candidates
 
-        results = []
-        for idx in top_indices:
-            score = float(scores[idx])
-            if score >= min_score:
-                doc_copy = dict(self.documents[idx])
-                doc_copy["relevance_score"] = round(score, 3)
-                results.append(doc_copy)
-
-        return results
+    def retrieve_relevant_laws(self, query: str, top_k: int = 3, min_score: float = 0.45, apply_reranker: bool = True) -> list[dict]:
+        """Hybrid BM25 + dense retrieval fused by Reciprocal Rank Fusion (k=60)."""
+        if not self.documents or not query or not query.strip():
+            return []
+        clean_query = query.strip()
+        candidate_k = max(20, top_k * 4)
+        lexical = self._bm25_search(clean_query, candidate_k)
+        dense: list[dict] = []
+        if self.embeddings is not None and len(self.embeddings):
+            try:
+                res = self.client.models.embed_content(model=EMBEDDING_MODEL, contents=clean_query[:1000])
+                if getattr(res, "embeddings", None):
+                    query_vec = np.array(res.embeddings[0].values, dtype=np.float32)
+                elif getattr(res, "embedding", None):
+                    query_vec = np.array(res.embedding.values, dtype=np.float32)
+                else:
+                    query_vec = None
+                if query_vec is not None:
+                    scores = _cosine_similarity(query_vec, self.embeddings)
+                    dense = []
+                    for idx in np.argsort(scores)[::-1][:candidate_k]:
+                        item = dict(self.documents[int(idx)])
+                        item["dense_score"] = float(scores[int(idx)])
+                        dense.append(item)
+            except Exception as e:
+                logging.warning("Dense embedding không khả dụng; dùng BM25 (%s)", e)
+        # RRF uses stable identity, not object equality or source positions.
+        def key(item):
+            return str(item.get("law_id") or f"{item.get('law_name')}|{item.get('article')}|{item.get('title')}")
+        fused: dict[str, dict] = {}
+        for rank, item in enumerate(lexical, 1):
+            ident = key(item); fused.setdefault(ident, dict(item)); fused[ident]["rrf_score"] = fused[ident].get("rrf_score", 0) + 1 / (60 + rank)
+            fused[ident]["bm25_rank"] = rank
+        for rank, item in enumerate(dense, 1):
+            ident = key(item); fused.setdefault(ident, dict(item)); fused[ident]["rrf_score"] = fused[ident].get("rrf_score", 0) + 1 / (60 + rank)
+            fused[ident]["dense_rank"] = rank
+        ranked = sorted(fused.values(), key=lambda item: item.get("rrf_score", 0), reverse=True)
+        candidate_pool = ranked[:max(20, min(int(top_k) * 4, 20))]
+        if apply_reranker:
+            reranker = self._get_reranker()
+            if reranker and candidate_pool:
+                candidate_pool = self._rerank_candidates(clean_query, candidate_pool, reranker)
+        for item in candidate_pool:
+            item["relevance_score"] = round(float(item.get("rrf_score", 0)), 6)
+        return candidate_pool[:max(1, min(int(top_k), 20))]
 
     def format_laws_for_prompt(self, laws: list[dict]) -> str:
         """Định dạng các điều luật đã truy xuất thành chuỗi ngữ cảnh chuẩn cho Prompt."""
@@ -248,7 +379,7 @@ class LegalRAGEngine:
         for i, law in enumerate(laws, 1):
             parts.append(
                 f"[CƠ SỞ PHÁP LÝ #{i}] {law.get('law_name')} - {law.get('article')}: {law.get('title')}\n"
-                f"Độ tương đồng ngữ nghĩa: {law.get('relevance_score', 0)}\n"
+                f"Điểm RRF (thứ hạng hợp nhất): {law.get('relevance_score', 0)}\n"
                 f"Nội dung quy định: \"{law.get('content')}\""
             )
         return "\n\n".join(parts)

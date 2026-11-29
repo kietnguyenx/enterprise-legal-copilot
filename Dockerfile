@@ -19,10 +19,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application source code and web assets
+# Copy application source code, web assets & verified legal corpus only (never bundle local dev DB/sessions)
 COPY src/ ./src/
 COPY web/ ./web/
-COPY data/ ./data/
+COPY data/laws/ ./data/laws/
 COPY server.py .
 
 # Create persistent data directory and set permissions

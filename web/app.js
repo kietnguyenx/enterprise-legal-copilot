@@ -35,6 +35,67 @@
 
   let currentSessionId = null;
   let selectedModel = 'gemini-3.5-flash';
+  const partyRoleSelect = document.getElementById('audit-party-role');
+  const homePartyRoleSelect = document.getElementById('home-party-role');
+  const ROLE_LABELS = {
+    neutral: 'Trung lập',
+    party_a: 'Bên A',
+    party_b: 'Bên B',
+    employee: 'Người lao động',
+  };
+
+  function closeAllRoleMenus() {
+    document.querySelectorAll('[data-role-dropdown].is-open').forEach(dd => {
+      dd.classList.remove('is-open');
+      const btn = dd.querySelector('.role-trigger');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function setPartyRole(role) {
+    const validRole = ROLE_LABELS[role] ? role : 'neutral';
+    [partyRoleSelect, homePartyRoleSelect].filter(Boolean).forEach(el => { el.value = validRole; });
+    const homeLbl = document.getElementById('home-role-label');
+    const auditLbl = document.getElementById('audit-role-label');
+    if (homeLbl) homeLbl.textContent = ROLE_LABELS[validRole];
+    if (auditLbl) auditLbl.textContent = ROLE_LABELS[validRole];
+    document.querySelectorAll('.role-option[data-role-value]').forEach(opt => {
+      const active = opt.dataset.roleValue === validRole;
+      opt.classList.toggle('is-active', active);
+      opt.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  document.querySelectorAll('[data-role-dropdown]').forEach(dd => {
+    const trigger = dd.querySelector('.role-trigger');
+    if (trigger) {
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !dd.classList.contains('is-open');
+        closeAllRoleMenus();
+        document.querySelectorAll('.model-dropdown-menu').forEach(m => { m.style.display = 'none'; });
+        if (willOpen) {
+          dd.classList.add('is-open');
+          trigger.setAttribute('aria-expanded', 'true');
+        }
+      });
+    }
+    dd.querySelectorAll('.role-option[data-role-value]').forEach(opt => {
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setPartyRole(opt.dataset.roleValue);
+        closeAllRoleMenus();
+      });
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-role-dropdown]')) closeAllRoleMenus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAllRoleMenus();
+  });
+  setPartyRole('neutral');
   let piiGuardEnabled = true;
   let sessionsCache = [];
 
@@ -112,17 +173,18 @@
       const renderMenu = (menuEl, labelEl) => {
         if (!menuEl) return;
         menuEl.innerHTML = models.map(m => `
-          <div class="dropdown-item ${m.id === selectedModel ? 'active' : ''}" data-model="${m.id}">
-            ✦ ${escapeHtml(m.label)}
+          <div class="dropdown-item ${m.id === selectedModel ? 'active' : ''} ${m.available === false ? 'disabled' : ''}" style="${m.available === false ? 'opacity:.45;cursor:not-allowed;' : ''}" data-model="${m.id}" aria-disabled="${m.available === false}">
+            ✦ ${escapeHtml(String(m.label || m.id).replace(/^✦\s*/, ''))}
           </div>
         `).join('');
 
         menuEl.querySelectorAll('.dropdown-item').forEach(el => {
           el.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (el.getAttribute('aria-disabled') === 'true') return;
             selectedModel = el.dataset.model;
             const chosen = models.find(m => m.id === selectedModel);
-            const title = chosen ? chosen.label : selectedModel;
+            const title = chosen ? String(chosen.label || chosen.id).replace(/^✦\s*/, '') : selectedModel;
             if (homeModelLabel) homeModelLabel.textContent = title;
             if (auditModelLabel) auditModelLabel.textContent = title;
 
@@ -137,10 +199,11 @@
       renderMenu(homeModelMenu, homeModelLabel);
       renderMenu(auditModelMenu, auditModelLabel);
 
-      const def = models[0];
+      const def = models.find(m => m.available !== false) || models[0];
       selectedModel = def.id;
-      if (homeModelLabel) homeModelLabel.textContent = def.label;
-      if (auditModelLabel) auditModelLabel.textContent = def.label;
+      const defTitle = String(def.label || def.id).replace(/^✦\s*/, '');
+      if (homeModelLabel) homeModelLabel.textContent = defTitle;
+      if (auditModelLabel) auditModelLabel.textContent = defTitle;
     } catch (e) {
       console.warn('Cannot load models:', e);
     }
@@ -264,8 +327,9 @@
     const score = audit.risk_score || 72;
     const counts = audit.risk_counts || { high: 3, medium: 5, low: 8 };
 
-    // Document Name
+    // Document Name and retained negotiation lens
     if (auditDocName) auditDocName.textContent = docTitle;
+    if (audit.party_role) setPartyRole(audit.party_role);
 
     // First user message
     const firstUser = (s.messages || []).find(m => m.role === 'user');
@@ -397,6 +461,26 @@
       if (redline.original && redline.revised) {
         auditRedlineBody.innerHTML = `<del class="s99">${escapeHtml(redline.original)}</del> <ins class="s100">${escapeHtml(redline.revised)}</ins>`;
       }
+    }
+
+    // Devil's Advocate adversarial findings and suggested guardrail language
+    const devilEl = document.getElementById('audit-devils-advocate');
+    const devilFindings = audit.devils_advocate || [];
+    if (devilEl) {
+      devilEl.style.display = devilFindings.length ? 'block' : 'none';
+      devilEl.innerHTML = devilFindings.length
+        ? `<b>Red-team · Góc nhìn bên đối phương</b>` + devilFindings.map(f => `<p style="margin:7px 0 0"><b>${escapeHtml(f.severity || 'review')} · ${escapeHtml(f.issue || '')}</b><br>${escapeHtml(f.counterparty_argument || '')}<br><small>${escapeHtml(f.clause_ref || '')}</small><br><span>Chốt chặn gợi ý: ${escapeHtml(f.proposed_guardrail || '')}</span></p>`).join('')
+        : '';
+    }
+
+    // Deterministic internal contradiction findings
+    const contradictionsEl = document.getElementById('audit-contradictions');
+    const contradictions = audit.internal_contradictions || [];
+    if (contradictionsEl) {
+      contradictionsEl.style.display = contradictions.length ? 'block' : 'none';
+      contradictionsEl.innerHTML = contradictions.length
+        ? `<b>Điểm cần đối chiếu nội bộ (${contradictions.length})</b>` + contradictions.map(c => `<p style="margin:7px 0 0"><b>${escapeHtml(c.type || '')}</b> · ${escapeHtml(c.message || '')}<br><small>${escapeHtml((c.references || []).join(', '))} · ${escapeHtml(Array.isArray(c.evidence) ? c.evidence.join(' / ') : (c.evidence || ''))}</small></p>`).join('')
+        : '';
     }
 
     // Ma trận 3 Kịch bản Đàm phán (Scenario Matrix)
@@ -538,6 +622,8 @@
     formData.append('file', file);
     formData.append('model', selectedModel);
     formData.append('pii_guard', piiGuardEnabled ? 'true' : 'false');
+    const role = homePartyRoleSelect?.value || partyRoleSelect?.value || 'neutral';
+    formData.append('party_role', role);
 
     const origPlaceholder = homeTextarea ? homeTextarea.placeholder : '';
     if (homeTextarea) homeTextarea.placeholder = `⏳ Đang tải lên và thẩm định ${file.name}...`;
@@ -753,6 +839,99 @@
         homePiiBtn.style.background = '#FDE4E1';
         homePiiBtn.style.color = '#9A1B10';
       }
+    });
+  }
+
+  // Contract version comparison: explicit two-file picker panel (never blocked by Safari/iOS popup policies).
+  const compareButton = document.getElementById('btn-compare-versions');
+  const originalInput = document.getElementById('compare-original-file');
+  const revisedInput = document.getElementById('compare-revised-file');
+  const comparePanel = document.getElementById('compare-result-panel');
+  if (compareButton && originalInput && revisedInput && comparePanel) {
+    let compareFileV1 = null;
+    let compareFileV2 = null;
+
+    const renderComparePicker = (resultHtml = '') => {
+      comparePanel.style.display = 'block';
+      comparePanel.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <b>So sánh 2 phiên bản hợp đồng (V1 → V2)</b>
+          <button type="button" id="btn-close-compare-panel" style="border:none;background:transparent;cursor:pointer;font-size:15px;color:#64748B;" aria-label="Đóng">✕</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
+          <button type="button" id="btn-pick-v1" class="s89" style="font-size:12px;">1. Chọn bản gốc (V1)${compareFileV1 ? ': ' + escapeHtml(compareFileV1.name) : ''}</button>
+          <button type="button" id="btn-pick-v2" class="s89" style="font-size:12px;">2. Chọn bản sửa (V2)${compareFileV2 ? ': ' + escapeHtml(compareFileV2.name) : ''}</button>
+          <button type="button" id="btn-run-compare" class="s89" style="font-size:12px;background:#2563EB;color:#fff;border-color:#2563EB;" ${(!compareFileV1 || !compareFileV2) ? 'disabled' : ''}>Bắt đầu so sánh</button>
+        </div>
+        <div id="compare-output-area">${resultHtml}</div>
+      `;
+      document.getElementById('btn-close-compare-panel')?.addEventListener('click', () => {
+        comparePanel.style.display = 'none';
+      });
+      document.getElementById('btn-pick-v1')?.addEventListener('click', () => {
+        originalInput.value = '';
+        originalInput.click();
+      });
+      document.getElementById('btn-pick-v2')?.addEventListener('click', () => {
+        revisedInput.value = '';
+        revisedInput.click();
+      });
+      document.getElementById('btn-run-compare')?.addEventListener('click', async () => {
+        if (!compareFileV1 || !compareFileV2) return;
+        const runBtn = document.getElementById('btn-run-compare');
+        const fd = new FormData();
+        fd.append('original_file', compareFileV1);
+        fd.append('revised_file', compareFileV2);
+        if (runBtn) { runBtn.disabled = true; runBtn.textContent = 'Đang so sánh…'; }
+        try {
+          const res = await fetch('/api/contracts/compare', { method: 'POST', body: fd });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Không thể so sánh');
+          const html = `<p style="margin:6px 0;"><b>${escapeHtml(data.original_name)} → ${escapeHtml(data.revised_name)}</b> · ${data.change_count} thay đổi · ${data.substantive_count} thay đổi trọng yếu · Risk Delta: <b>${escapeHtml(data.risk_direction)} (${data.risk_delta})</b></p><small>${escapeHtml(data.method)}</small>` +
+            (data.changes || []).map(c => `<p style="border-top:1px solid #E2E8F0;padding-top:8px"><b>${escapeHtml(c.classification)} · ${escapeHtml(c.topics.join(', ') || 'khác')}</b><br><del>${escapeHtml(c.original)}</del><br><ins>${escapeHtml(c.revised)}</ins></p>`).join('');
+          renderComparePicker(html);
+        } catch (e) {
+          alert(`So sánh thất bại: ${e.message}`);
+          renderComparePicker();
+        }
+      });
+    };
+
+    originalInput.addEventListener('change', () => {
+      if (originalInput.files?.[0]) {
+        compareFileV1 = originalInput.files[0];
+        renderComparePicker();
+      }
+    });
+    revisedInput.addEventListener('change', () => {
+      if (revisedInput.files?.[0]) {
+        compareFileV2 = revisedInput.files[0];
+        renderComparePicker();
+      }
+    });
+    compareButton.addEventListener('click', () => {
+      renderComparePicker();
+      comparePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+
+  // Native Word tracked-change redline using the selected source DOCX.
+  const redlineButton = document.getElementById('btn-word-redline');
+  const redlineInput = document.getElementById('redline-source-file');
+  if (redlineButton && redlineInput) {
+    redlineButton.addEventListener('click', () => {
+      if (!currentSessionId) { alert('Hãy mở phiên thẩm định có đề xuất redline trước.'); return; }
+      redlineInput.value = ''; redlineInput.click();
+    });
+    redlineInput.addEventListener('change', async () => {
+      const file = redlineInput.files?.[0]; if (!file || !currentSessionId) return;
+      const fd = new FormData(); fd.append('file', file);
+      try {
+        const res = await fetch(`/api/sessions/${currentSessionId}/redline-docx`, { method: 'POST', body: fd });
+        if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.detail || 'Không thể tạo redline'); }
+        const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a');
+        a.href = url; a.download = 'SecureDoc_Tracked_Redline.docx'; a.click(); URL.revokeObjectURL(url);
+      } catch (e) { alert(`Xuất Word Track Changes thất bại: ${e.message}`); }
     });
   }
 
@@ -1391,7 +1570,7 @@
           <div style="padding:11px 13px;border-radius:12px;border:1px solid #BFDBFE;background:#EFF6FF;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <b style="font-size:13px;color:#0047FF;">⚖️ ${escapeHtml(r.law_name)} — ${escapeHtml(r.article)}</b>
-              <span style="font-size:11px;font-weight:700;color:#059669;background:#DCFCE7;padding:2px 8px;border-radius:999px;">Độ khớp: ${Math.round((r.relevance_score || 0) * 100)}%</span>
+              <span style="font-size:11px;font-weight:700;color:#059669;background:#DCFCE7;padding:2px 8px;border-radius:999px;">Điểm RRF: ${Number(r.relevance_score || 0).toFixed(4)}</span>
             </div>
             <div style="font-size:12.5px;font-weight:600;color:#0F2147;margin-top:4px;">${escapeHtml(r.title)}</div>
             <div style="font-size:12px;color:#334155;margin-top:3px;line-height:1.45;">${escapeHtml((r.content || '').slice(0, 260))}...</div>

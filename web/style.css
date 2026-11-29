@@ -2726,3 +2726,207 @@ body.resizing-col * {
     border-radius: 0 !important;
   }
 }
+
+
+/* Custom Glassmorphic "Góc nhìn" Dropdown (Home Topbar & Audit Chat Bar) */
+.role-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.role-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(29, 58, 122, 0.08);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.role-trigger:hover {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(47, 107, 255, 0.24);
+  box-shadow: 0 4px 14px rgba(47, 80, 160, 0.1);
+}
+.role-dropdown.is-open .role-trigger {
+  border-color: rgba(47, 107, 255, 0.4);
+  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.12);
+}
+.role-trigger-icon {
+  width: 15px;
+  height: 15px;
+  color: #2F6BFF;
+  flex: none;
+}
+.role-trigger-prefix {
+  color: #64748B;
+  font-weight: 500;
+}
+.role-trigger-value {
+  color: #0F2147;
+  font-weight: 600;
+}
+.role-trigger-caret {
+  width: 14px;
+  height: 14px;
+  color: #64748B;
+  flex: none;
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.role-dropdown.is-open .role-trigger-caret {
+  transform: rotate(180deg);
+  color: #2F6BFF;
+}
+.role-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 268px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid #E4ECFA;
+  box-shadow: 0 14px 36px rgba(15, 33, 71, 0.14), 0 2px 6px rgba(15, 33, 71, 0.05);
+  z-index: 9999;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px) scale(0.98);
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.16s ease;
+  pointer-events: none;
+}
+.role-dropdown.is-open .role-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.role-dropdown--up {
+  margin-left: auto;
+}
+.role-dropdown--up .role-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform: translateY(6px) scale(0.98);
+}
+.role-dropdown--up.is-open .role-menu {
+  transform: translateY(0) scale(1);
+}
+.role-menu-head {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #7B8FB2;
+  padding: 6px 10px 6px;
+}
+.role-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.role-option:hover {
+  background: #F1F5FF;
+}
+.role-option.is-active {
+  background: #E8F0FF;
+}
+.role-opt-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.role-opt-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0F2147;
+  line-height: 1.25;
+}
+.role-option.is-active .role-opt-title {
+  color: #1D4ED8;
+}
+.role-opt-desc {
+  font-size: 11.5px;
+  color: #64748B;
+  line-height: 1.3;
+}
+.role-opt-check {
+  width: 16px;
+  height: 16px;
+  color: #2F6BFF;
+  flex: none;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.role-option.is-active .role-opt-check {
+  opacity: 1;
+  transform: scale(1);
+}
+.role-trigger--compact {
+  min-height: 36px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  background: rgba(238, 243, 255, 0.92);
+}
+.view-audit .s82 {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Responsive layout for model controls, Góc nhìn dropdown, and contract review actions */
+@media (max-width: 900px) {
+  .view-home #home-model-btn { max-width: 185px; }
+  .view-audit .s65 { flex-wrap: wrap !important; }
+  .view-audit .s65 > .s67 { display: none; }
+  .view-audit #audit-doc-name { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .view-audit #audit-model-btn { max-width: 168px !important; overflow: hidden; }
+  .role-dropdown--up { margin-left: 0; }
+  .view-audit .s87 { align-items: flex-start !important; }
+  .view-audit .s87 > div {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-start !important;
+    gap: 7px !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+  }
+  .view-audit #btn-compare-versions,
+  .view-audit #btn-word-redline,
+  .view-audit #btn-export-docx {
+    flex: 1 1 135px;
+    justify-content: center;
+    min-width: 0;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 520px) {
+  .view-home .role-trigger-prefix { display: none; }
+  .view-home .role-trigger { padding: 0 10px; gap: 5px; font-size: 12.5px; }
+  .view-home .role-menu { width: min(260px, calc(100vw - 24px)); }
+  .view-home #home-model-btn { max-width: 165px; }
+  .view-audit #audit-model-btn { max-width: 150px !important; }
+  .view-audit .role-dropdown--up .role-menu { left: 0; right: auto; width: min(260px, calc(100vw - 28px)); }
+  .view-audit #btn-compare-versions,
+  .view-audit #btn-word-redline,
+  .view-audit #btn-export-docx { flex-basis: 120px; font-size: 12px; }
+}
+@media (min-width: 901px) and (max-width: 1300px) {
+  .view-audit .s87 { align-items: flex-start; flex-wrap: wrap; }
+  .view-audit .s87 > div { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .view-audit #btn-compare-versions,
+  .view-audit #btn-word-redline,
+  .view-audit #btn-export-docx { flex: 1 1 135px; justify-content: center; }
+}

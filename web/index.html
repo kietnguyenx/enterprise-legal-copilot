@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261123f">
+<link rel="stylesheet" href="/static/style.css?v=20261129b">
 </head>
 <body>
 
@@ -122,10 +122,12 @@
 <div class="s78"><div class="s76" id="count-med">5</div><div class="s77">Trung bình</div></div>
 <div class="s79"><div class="s76" id="count-low">8</div><div class="s77">Thấp</div></div></div>
 <div id="audit-rec-text">Điều 8 cho phép Bên A chấm dứt hợp đồng mà không cần thông báo trước. Tôi đề xuất rút ngắn mức phạt và bổ sung quyền khắc phục trong 30 ngày</div><span class="s80 cursor-blink" id="audit-cursor" style="display:none"></span></div>
+<div id="audit-devils-advocate" class="card" style="display:none;margin-top:12px;border-color:#FDA4AF;background:#FFF1F2;"></div>
+<div id="audit-contradictions" class="card" style="display:none;margin-top:12px;border-color:#FCD34D;background:#FFFBEB;"></div>
 <div id="audit-extra-messages" style="display:flex;flex-direction:column;gap:12px;"></div>
 </div>
 <div class="s81">
-<div class="s82"><button class="chip quick-chip" data-prompt="Thẩm định rủi ro hợp đồng, chấm điểm từng điều khoản và đề xuất sửa đổi.">Audit Risk</button><button class="chip quick-chip" data-prompt="Đối chiếu điều khoản hợp đồng với quy định pháp luật hiện hành.">Legal Check</button><button class="chip quick-chip" data-prompt="Nghiên cứu sâu các kịch bản đàm phán hợp đồng thương mại.">Deep Research</button></div>
+<div class="s82"><button class="chip quick-chip" data-prompt="Thẩm định rủi ro hợp đồng, chấm điểm từng điều khoản và đề xuất sửa đổi.">Audit Risk</button><button class="chip quick-chip" data-prompt="Đối chiếu điều khoản hợp đồng với quy định pháp luật hiện hành.">Legal Check</button><button class="chip quick-chip" data-prompt="Nghiên cứu sâu các kịch bản đàm phán hợp đồng thương mại.">Deep Research</button><div class="role-dropdown role-dropdown--up" data-role-dropdown><input type="hidden" id="audit-party-role" value="neutral"><button type="button" class="chip role-trigger role-trigger--compact" id="audit-role-btn" aria-haspopup="listbox" aria-expanded="false" title="Chọn góc nhìn phân tích hợp đồng"><svg class="i role-trigger-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 8h14M7 8l-3 6h6l-3-6zm10 0l-3 6h6l-3-6z"/></svg><span class="role-trigger-prefix">Góc nhìn:</span><span class="role-trigger-value" id="audit-role-label">Trung lập</span><svg class="i role-trigger-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="role-menu" id="audit-role-menu" role="listbox" aria-label="Chọn góc nhìn phân tích"><div class="role-menu-head">Góc nhìn phân tích</div><button type="button" class="role-option is-active" data-role-value="neutral" role="option" aria-selected="true"><span class="role-opt-body"><span class="role-opt-title">Trung lập</span><span class="role-opt-desc">Đánh giá khách quan cả hai bên</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><button type="button" class="role-option" data-role-value="party_a" role="option" aria-selected="false"><span class="role-opt-body"><span class="role-opt-title">Bên A</span><span class="role-opt-desc">Bên giao, cho thuê, doanh nghiệp</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><button type="button" class="role-option" data-role-value="party_b" role="option" aria-selected="false"><span class="role-opt-body"><span class="role-opt-title">Bên B</span><span class="role-opt-desc">Bên nhận, khách hàng, đối tác</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><button type="button" class="role-option" data-role-value="employee" role="option" aria-selected="false"><span class="role-opt-body"><span class="role-opt-title">Người lao động</span><span class="role-opt-desc">Bảo vệ quyền lợi theo BLLĐ 2019</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button></div></div></div>
 <div class="card s83"><input type="text" id="audit-input" class="s84" placeholder="Hỏi sâu hơn về Điều 5…" style="border:none;outline:none;background:transparent;width:100%;font-family:inherit;font-size:14px;color:#0F2147;"><button aria-label="Đính kèm" class="ib btn-attach-trigger" id="audit-attach-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/></svg></button><button aria-label="Gửi" class="s85" id="audit-send-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l15-8-6 16-2-7z"/></svg></button></div></div>
 </section>
 
@@ -142,7 +144,9 @@
     <span>Giải mã PII gốc</span>
   </label>
   <div style="position:relative;display:inline-block;">
-    <button class="s89" id="btn-export-docx" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Export ▾</button>
+    <button type="button" id="btn-compare-versions" class="s89" style="margin-right:6px;">So sánh V1/V2</button><input type="file" id="compare-original-file" accept=".pdf,.docx,.txt,.md" hidden><input type="file" id="compare-revised-file" accept=".pdf,.docx,.txt,.md" hidden>
+  <button type="button" id="btn-word-redline" class="s89" style="margin-right:6px;">Word Track Changes</button><input type="file" id="redline-source-file" accept=".docx" hidden>
+  <button class="s89" id="btn-export-docx" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Export ▾</button>
     <div id="export-format-menu" class="model-dropdown-menu" style="display:none;position:absolute;top:calc(100% + 8px);right:0;background:rgba(255,255,255,0.98);backdrop-filter:blur(14px);border-radius:14px;box-shadow:0 12px 32px rgba(5,22,65,0.18);border:1px solid #E2E8F0;padding:6px;min-width:215px;z-index:9999;">
       <div class="dropdown-item export-fmt-item" data-fmt="docx">📄 Microsoft Word (.docx)</div>
       <div class="dropdown-item export-fmt-item" data-fmt="pdf">📕 Báo cáo PDF chuẩn A4 (.pdf)</div>
@@ -152,6 +156,7 @@
     </div>
   </div>
 </div></header>
+<div id="compare-result-panel" class="card" style="display:none;margin:10px 0;"></div>
 <div class="card s90">
 <svg width="104" height="104" viewBox="0 0 104 104" role="img" aria-label="Risk Score 72 trên 100"><circle cx="52" cy="52" r="42" fill="none" stroke="#E6EBF7" stroke-width="10"/><circle id="audit-gauge-circle" cx="52" cy="52" r="42" fill="none" stroke="#C2410C" stroke-width="10" stroke-linecap="round" stroke-dasharray="190 264" transform="rotate(-90 52 52)"/><text id="audit-gauge-score" x="52" y="58" text-anchor="middle" font-size="26" font-weight="700" fill="#0F2147" font-family="Inter">72</text></svg>
 <div><p class="h s91">Risk Score / 100</p><div class="s92" id="audit-risk-desc">Rủi ro pháp lý cao</div><div class="s93" id="audit-risk-sub">16 điều khoản được rà soát · cần sửa 3 điều khoản trước khi ký</div><div id="audit-verification-bar" style="display:none;margin-top:8px;font-size:11.5px;font-weight:600;padding:5px 10px;border-radius:999px;width:fit-content;"></div></div></div>
@@ -312,7 +317,34 @@
   <button class="chip s26" id="home-model-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg><span id="home-model-label">Gemini 3.5 Flash</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
   <div id="home-model-menu" class="model-dropdown-menu" style="display:none;position:absolute;top:calc(100% + 8px);right:0;background:rgba(255,255,255,0.95);backdrop-filter:blur(14px);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,0.18);border:1px solid #E6EBF7;padding:6px;min-width:180px;z-index:9999;"></div>
 </div>
-<button class="chip s26" id="home-share-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-3.8M8.2 13l7.6 3.8"/></svg>Share</button>
+<div class="role-dropdown" data-role-dropdown>
+  <input type="hidden" id="home-party-role" value="neutral">
+  <button type="button" class="chip s26 role-trigger" id="home-role-btn" aria-haspopup="listbox" aria-expanded="false" title="Chọn góc nhìn phân tích hợp đồng">
+    <svg class="i role-trigger-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 8h14M7 8l-3 6h6l-3-6zm10 0l-3 6h6l-3-6z"/></svg>
+    <span class="role-trigger-prefix">Góc nhìn:</span>
+    <span class="role-trigger-value" id="home-role-label">Trung lập</span>
+    <svg class="i role-trigger-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+  </button>
+  <div class="role-menu" id="home-role-menu" role="listbox" aria-label="Chọn góc nhìn phân tích">
+    <div class="role-menu-head">Góc nhìn phân tích</div>
+    <button type="button" class="role-option is-active" data-role-value="neutral" role="option" aria-selected="true">
+      <span class="role-opt-body"><span class="role-opt-title">Trung lập</span><span class="role-opt-desc">Đánh giá khách quan cả hai bên</span></span>
+      <svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+    </button>
+    <button type="button" class="role-option" data-role-value="party_a" role="option" aria-selected="false">
+      <span class="role-opt-body"><span class="role-opt-title">Bên A</span><span class="role-opt-desc">Bên giao, cho thuê, doanh nghiệp</span></span>
+      <svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+    </button>
+    <button type="button" class="role-option" data-role-value="party_b" role="option" aria-selected="false">
+      <span class="role-opt-body"><span class="role-opt-title">Bên B</span><span class="role-opt-desc">Bên nhận, khách hàng, đối tác</span></span>
+      <svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+    </button>
+    <button type="button" class="role-option" data-role-value="employee" role="option" aria-selected="false">
+      <span class="role-opt-body"><span class="role-opt-title">Người lao động</span><span class="role-opt-desc">Bảo vệ quyền lợi theo BLLĐ 2019</span></span>
+      <svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+    </button>
+  </div>
+</div>
 </header>
 <section class="s27">
 <div class="s28">
@@ -462,7 +494,7 @@
   </div>
 </aside>
 
-<script src="/static/app.js?v=20261123e"></script>
+<script src="/static/app.js?v=20261129b"></script>
 <script>
 // Bóc tách thông tin người dùng nếu vừa được Supabase OAuth chuyển hướng về
 function parseSupabaseOAuthHash() {

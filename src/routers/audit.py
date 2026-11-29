@@ -23,6 +23,7 @@ from src.telemetry import get_telemetry
 from src.database import db_save_session, db_upsert_user
 from src.analyzer import audit_document, chat_followup_stream
 from src.services.session_service import SESSIONS, _lock, save_store, format_public_session
+from src.version_diff import compare_contract_texts
 
 router = APIRouter(tags=["Document Ingestion & Chat Audit"])
 
@@ -65,6 +66,7 @@ async def upload(
     file: UploadFile = File(...),
     model: str = Form(None),
     pii_guard: bool = Form(True),
+    party_role: str = Form("neutral"),
     user: AuthUser = Depends(get_current_user),
 ):
     """Tiếp nhận, bóc tách và tự động thẩm định tài liệu hợp đồng (hỗ trợ PDF, DOCX, TXT, CSV, MD & Ảnh OCR)"""
@@ -78,10 +80,10 @@ async def upload(
     buf = io.BytesIO(data)
     buf.name = file.filename or "tai_lieu"
 
-    # 1. Bóc tách nội dung tài liệu
+    # 1. Bóc tách nội dung tài liệu (offload sang thread pool để không chặn event loop)
     t_ingest_start = time.time()
     try:
-        raw_text = extract_text(buf)
+        raw_text = await asyncio.to_thread(extract_text, buf)
     except ValueError as e:
         raise HTTPException(400, str(e))
     ingest_ms = (time.time() - t_ingest_start) * 1000
@@ -95,11 +97,13 @@ async def upload(
         cleaned, pii = raw_text, {}
     pii_ms = (time.time() - t_pii_start) * 1000
 
-    # 3. Phân tích & Thẩm định rủi ro qua Hybrid LLM
+    # 3. Phân tích & Thẩm định rủi ro qua Hybrid LLM (offload sang thread pool tránh treo FastAPI)
     selected_model = resolve_model(model)
+    if party_role not in {"neutral", "party_a", "party_b", "employee"}:
+        raise HTTPException(400, "party_role không hợp lệ")
     t_llm_start = time.time()
     try:
-        audit = audit_document(cleaned, model_name=selected_model)
+        audit = await asyncio.to_thread(audit_document, cleaned, model_name=selected_model, party_role=party_role)
     except Exception as e:
         raise HTTPException(502, f"AI không thẩm định được tài liệu: {e}")
     llm_ms = (time.time() - t_llm_start) * 1000
@@ -136,6 +140,32 @@ async def upload(
     await db_save_session(session)
 
     return format_public_session(session, full=True)
+
+
+@router.post("/api/contracts/compare")
+@limiter.limit("10/minute")
+async def compare_contract_versions(
+    request: Request,
+    original_file: UploadFile = File(...),
+    revised_file: UploadFile = File(...),
+    user: AuthUser = Depends(get_current_user),
+):
+    """Compare two contract versions and return a transparent, heuristic risk delta."""
+    _consume_guest_quota_or_raise(request, user)
+    results = []
+    for upload_file in (original_file, revised_file):
+        data = await upload_file.read()
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "Mỗi file không được vượt quá 15 MB")
+        buf = io.BytesIO(data); buf.name = upload_file.filename or "contract.txt"
+        try:
+            results.append(await asyncio.to_thread(extract_text, buf))
+        except ValueError as e:
+            raise HTTPException(400, f"Không đọc được {buf.name}: {e}")
+    comparison = compare_contract_texts(results[0], results[1])
+    comparison["original_name"] = original_file.filename
+    comparison["revised_name"] = revised_file.filename
+    return comparison
 
 
 class ChatRequest(BaseModel):

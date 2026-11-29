@@ -4,7 +4,7 @@ Endpoints for Human-in-the-Loop (HITL) feedback and Word (.docx) report export.
 """
 import time
 from urllib.parse import quote
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, File
 from pydantic import BaseModel
 
 from src.auth import AuthUser, get_current_user, can_access_session
@@ -18,6 +18,7 @@ from src.exporter import (
 )
 from src.privacy import restore_pii
 from src.services.session_service import SESSIONS, _lock, save_store, get_session_by_id
+from src.docx_redline import make_tracked_redline
 
 router = APIRouter(tags=["Feedback & Export"])
 
@@ -132,3 +133,47 @@ def export_report(
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''Bao_Cao_Tham_Dinh_{quote(stem)}{suffix}.docx"},
     )
+
+
+@router.post("/api/sessions/{sid}/redline-docx")
+async def export_tracked_redline(
+    sid: str,
+    file: UploadFile = File(...),
+    user: AuthUser = Depends(get_current_user),
+):
+    """Apply the session's proposed redline to an uploaded source DOCX with native Word revision markup."""
+    if not (file.filename or "").lower().endswith(".docx"):
+        raise HTTPException(400, "Tệp nguồn phải là .docx")
+    original_bytes = await file.read()
+    if len(original_bytes) > 15 * 1024 * 1024:
+        raise HTTPException(413, "Tệp DOCX vượt quá 15 MB")
+    with _lock:
+        session = get_session_by_id(sid)
+        if not can_access_session(session, user):
+            raise HTTPException(403, "Bạn không có quyền xuất redline của phiên này")
+        audit = session.get("audit") or {}
+        redlines = audit.get("redline_diffs") or audit.get("redline_diff") or {}
+        if isinstance(redlines, dict):
+            redlines = [redlines]
+        if not isinstance(redlines, list) or not redlines:
+            raise HTTPException(422, "Phiên này chưa có đề xuất redline")
+        import re as _re
+        def _strip_tags(val: str) -> str:
+            return _re.sub(r"</?(?:mark|b|strong|em|i|span)[^>]*>", "", str(val or ""), flags=_re.I).strip()
+
+        changes = [{
+            "original": _strip_tags(item.get("original") or ""),
+            "revised": _strip_tags(item.get("revised") or ""),
+            "comment": str(item.get("comment") or "Đề xuất sửa tại " + str(item.get("clause_title") or item.get("ref") or "điều khoản")),
+        } for item in redlines if isinstance(item, dict) and _strip_tags(item.get("original") or "") and _strip_tags(item.get("revised") or "")]
+        if not changes:
+            raise HTTPException(422, "Phiên này chưa có cặp câu gốc/đề xuất hợp lệ để tạo redline")
+        vault = session.get("pii_vault") or {}
+    if vault:
+        changes = [{**item, "original": restore_pii(item["original"], vault), "revised": restore_pii(item["revised"], vault)} for item in changes]
+    try:
+        content = make_tracked_redline(original_bytes, changes)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": "attachment; filename=SecureDoc_Tracked_Redline.docx"})

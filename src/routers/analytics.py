@@ -12,7 +12,7 @@ from src.legal_kb import get_rag_engine
 from src.llm import check_ollama_status
 from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry
-from src.config import MODELS
+from src.config import MODELS, has_openrouter_key
 from src.routers.audit import get_guest_remaining_uses, GUEST_FREE_LIMIT
 
 router = APIRouter(tags=["Analytics & Observability"])
@@ -119,9 +119,10 @@ def api_clear_cache(_admin: AuthUser = Depends(require_admin)):
 def list_models():
     """Danh sách các model khả dụng (Cloud Gemini + Qwen 3.5)"""
     ollama_ready = check_ollama_status()
+    openrouter_ready = has_openrouter_key()
     result = []
     for m in MODELS:
         item = dict(m)
-        item["available"] = ollama_ready if "ollama" in item["id"] else True
+        item["available"] = ollama_ready if item.get("provider") == "ollama" else (openrouter_ready if item.get("provider") == "openrouter" else True)
         result.append(item)
     return result

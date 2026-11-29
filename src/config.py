@@ -1,7 +1,11 @@
 """
 SecureDoc AI — Global System Configuration & Constants
 """
+import os
 from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
@@ -10,18 +14,36 @@ LAWS_DIR = DATA_DIR / "laws"
 STORE_PATH = DATA_DIR / "web_sessions.json"
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+if OPENROUTER_API_KEY.lower().startswith(("your_", "replace_", "changeme")):
+    OPENROUTER_API_KEY = ""
+
+
+def has_openrouter_key() -> bool:
+    """Kiểm tra OPENROUTER_API_KEY hợp lệ (tự đọc lại .env nếu chưa có trong process)."""
+    key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        load_dotenv(override=True)
+        key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme"))
+OPENROUTER_MODELS = [
+    {"id": "google/gemma-4-31b-it:free", "label": "Gemma 4 31B (Free)", "provider": "openrouter"},
+    {"id": "openrouter/free", "label": "OpenRouter Auto (Free)", "provider": "openrouter"},
+]
 MODELS = [
-    {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash"},
-    {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash"},
-    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite"},
-    {"id": "ollama:qwen3.5", "label": "Qwen 3.5"},
+    {"id": "gemini-3.5-flash", "label": "✦ Gemini 3.5 Flash (Google Cloud)", "provider": "gemini"},
+    {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "provider": "gemini"},
+    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "provider": "gemini"},
+] + OPENROUTER_MODELS + [
+    {"id": "ollama:qwen3.5", "label": "✦ Qwen 3.5 (Local On-Prem)", "provider": "ollama"},
 ]
 MODEL_IDS = {m["id"] for m in MODELS}
+DEFAULT_MODEL = "gemini-3.5-flash"
 
 
 def resolve_model(model: str | None) -> str:
     """Xác định model hợp lệ hoặc trả về mặc định"""
-    return model if model in MODEL_IDS else MODELS[0]["id"]
+    return model if model in MODEL_IDS else DEFAULT_MODEL
 
 
 def format_human_size(n: int) -> str:

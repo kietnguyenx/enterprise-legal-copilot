@@ -74,9 +74,21 @@ def api_upload_law_file(
 
 
 @router.get("/api/laws/list")
-def api_list_laws():
-    """Xem danh sách toàn bộ các điều luật đang có trong hệ sinh thái RAG."""
+def api_list_laws(
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    q: str = Query("", max_length=200),
+):
+    """Xem danh sách các điều luật trong hệ sinh thái RAG (có hỗ trợ phân trang & lọc nhanh)."""
     engine = get_rag_engine()
+    query = (q or "").strip().lower()
+    matched = engine.documents
+    if query:
+        matched = [
+            d for d in matched
+            if query in f"{d.get('law_name', '')} {d.get('article', '')} {d.get('title', '')} {d.get('content', '')}".lower()
+        ]
+    page = matched[offset : offset + limit]
     docs = [
         {
             "law_name": d.get("law_name"),
@@ -86,10 +98,13 @@ def api_list_laws():
             "source_file": d.get("source_file"),
             "snippet": d.get("content", "")[:120] + "..."
         }
-        for d in engine.documents
+        for d in page
     ]
     return {
-        "total": len(docs),
+        "total": len(matched),
+        "total_in_db": len(engine.documents),
+        "offset": offset,
+        "limit": limit,
         "laws": docs
     }
 

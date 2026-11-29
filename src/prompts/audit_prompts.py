@@ -51,10 +51,18 @@ def build_chat_prompt(context: str, question: str, chat_history: list | None = N
     """
 
 
-def build_audit_prompt(cleaned_text: str, legal_grounding_text: str, clause_checklist: str = "") -> str:
+def build_audit_prompt(cleaned_text: str, legal_grounding_text: str, clause_checklist: str = "", party_role: str = "neutral") -> str:
     """Xây dựng prompt thẩm định hợp đồng với Checklist điều khoản bắt buộc, BLUF, 3 kịch bản đàm phán và schema JSON"""
     checklist_block = f"\n    {clause_checklist}\n" if clause_checklist else ""
+    role_guidance = {
+        "party_a": "Ưu tiên vị thế Bên A/khách hàng/bên mua: nghiệm thu, chấm dứt hợp lý, chế tài trong giới hạn luật và bảo hành.",
+        "party_b": "Ưu tiên vị thế Bên B/nhà cung cấp/bên bán: giới hạn trách nhiệm hợp lý, thanh toán đúng hạn và cơ chế bất khả kháng.",
+        "employee": "Ưu tiên quyền hợp pháp của người lao động: tiền lương, trợ cấp, chấm dứt hợp pháp và bảo mật/cạnh tranh phù hợp luật.",
+        "neutral": "Đánh giá cân bằng quyền và nghĩa vụ của tất cả các bên.",
+    }.get(party_role, "Đánh giá cân bằng quyền và nghĩa vụ của tất cả các bên.")
     return f"""
+    LĂNG KÍNH VỊ THẾ ĐƯỢC CHỌN: {role_guidance}
+    Phân tích và đề xuất sửa đổi phải nêu rõ lợi ích/rủi ro cho vị thế này, nhưng không được trình bày trái luật như một quyền chắc chắn.
     Bạn là Giám đốc Pháp chế và Chuyên gia Đàm phán Hợp đồng Doanh nghiệp cao cấp.
     Nhiệm vụ của bạn là đọc và phân tích văn bản thực tế dưới đây:
     --------------------------------------------------

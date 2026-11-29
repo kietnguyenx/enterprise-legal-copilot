@@ -28,7 +28,7 @@ def _build_chat_prompt(context: str, question: str, chat_history: list | None = 
     if any(k in question.lower() for k in legal_keywords):
         try:
             rag_engine = get_rag_engine()
-            matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=2)
+            matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=5)
             if matched_laws:
                 rag_section = f"\nCĂN CỨ PHÁP LÝ LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
         except Exception:
@@ -72,17 +72,34 @@ def _safe_parse_audit_json(response_text: str) -> dict:
             pass
 
     logging.warning("⚠️ LLM trả về JSON không hợp lệ, kích hoạt cấu trúc fallback an toàn.")
+    fallback_summary = raw[:600] if raw else "Không thể phân tích cấu trúc JSON từ mô hình AI. Vui lòng thử lại."
     return {
         "risk_score": 50,
         "risk_level": "MEDIUM RISK",
         "risk_counts": {"high": 0, "medium": 1, "low": 0},
-        "summary": raw[:600] if raw else "Không thể phân tích cấu trúc JSON từ mô hình AI. Vui lòng thử lại.",
+        "clauses_reviewed": 0,
+        "summary": fallback_summary,
+        "executive_summary": fallback_summary,
         "recommendation": "Vui lòng kiểm tra thủ công hoặc chạy thẩm định lại bằng model dự phòng.",
         "clauses": [],
         "scenarios": {
             "aggressive": "Yêu cầu rà soát lại toàn bộ điều khoản bất lợi.",
             "balanced": "Thương lượng điều chỉnh theo quy định Luật Thương mại 2005 và Bộ luật Dân sự 2015.",
             "conservative": "Bổ sung điều khoản giới hạn trách nhiệm bồi thường.",
+        },
+        "negotiation_scenarios": {
+            "aggressive": {
+                "title": "Kịch bản Cứng rắn (Thế Áp Đảo)",
+                "strategy": "Yêu cầu rà soát lại toàn bộ điều khoản bất lợi.",
+            },
+            "balanced": {
+                "title": "Kịch bản Cân bằng (Win - Win)",
+                "strategy": "Thương lượng điều chỉnh theo quy định Luật Thương mại 2005 và Bộ luật Dân sự 2015.",
+            },
+            "conservative": {
+                "title": "Kịch bản Dự phòng (Thế Yếu)",
+                "strategy": "Bổ sung điều khoản giới hạn trách nhiệm bồi thường.",
+            },
         },
     }
 
@@ -138,7 +155,7 @@ def _audit_missed_clauses_patch(
         return []
 
 
-def audit_document(cleaned_text: str, model_name: str = "gemini-3.5-flash") -> dict:
+def audit_document(cleaned_text: str, model_name: str = "gemini-3.5-flash", party_role: str = "neutral") -> dict:
     """
     Pipeline 3 giai đoạn chuẩn hóa & chống ảo giác:
     1. Clause Extractor Agent (0-token): Bóc tách chính xác danh sách Điều khoản gốc.
@@ -152,13 +169,31 @@ def audit_document(cleaned_text: str, model_name: str = "gemini-3.5-flash") -> d
     clause_checklist = format_clause_checklist_for_prompt(extracted_clauses)
 
     # Giai đoạn 2: Clause-Level Multi-Query Legal RAG (khắc phục sót luật ở hợp đồng dài)
-    relevant_laws = retrieve_laws_multi_query(rag_engine, cleaned_text, extracted_clauses, max_laws=6)
+    relevant_laws = retrieve_laws_multi_query(rag_engine, cleaned_text, extracted_clauses, max_laws=5)
     legal_grounding_text = rag_engine.format_laws_for_prompt(relevant_laws)
 
     # Giai đoạn 3: Thẩm định chính kèm Checklist bắt buộc
-    prompt = build_audit_prompt(cleaned_text, legal_grounding_text, clause_checklist=clause_checklist)
+    prompt = build_audit_prompt(cleaned_text, legal_grounding_text, clause_checklist=clause_checklist, party_role=party_role)
     response_text = call_with_fallback(prompt, primary_model=model_name, json_mode=True)
     data = _safe_parse_audit_json(response_text)
+
+    from src.contradictions import detect_internal_contradictions
+    data["internal_contradictions"] = detect_internal_contradictions(cleaned_text)
+    data["party_role"] = party_role
+
+    # Independent Devil's Advocate pass: emit concrete counterparty arguments and clause text.
+    red_team_prompt = f"""
+Bạn là luật sư của BÊN ĐỐI PHƯƠNG trong một buổi red-team nội bộ. Hãy tìm tối đa 5 lỗ hổng thực tế trong dự thảo dưới đây có thể bị lợi dụng để trì hoãn thanh toán, né phạt hoặc gây tranh chấp. Chỉ dựa vào nội dung văn bản và ground truth được cung cấp; không khẳng định kết quả kiện tụng.
+DỰ THẢO: {cleaned_text[:18000]}
+CĂN CỨ RAG: {legal_grounding_text[:8000]}
+Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument":"...","clause_ref":"...","proposed_guardrail":"...","severity":"high|medium|low"}}]}}
+"""
+    try:
+        red_team = _safe_parse_audit_json(call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True))
+        data["devils_advocate"] = red_team.get("findings", [])[:5]
+    except Exception as e:
+        logging.warning("Devil's Advocate pass không khả dụng: %s", e)
+        data["devils_advocate"] = []
 
     data["retrieved_laws"] = [
         {
