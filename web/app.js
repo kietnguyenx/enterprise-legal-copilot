@@ -264,37 +264,73 @@
     populatePinned(homePinnedList);
     populatePinned(auditPinnedList);
 
-    // 2. History List (with checkboxes)
+    // 1b. Audit Sidebar Recent History (both free chats & audited contracts)
+    const auditHistoryList = document.getElementById('audit-history-list');
+    if (auditHistoryList) {
+      if (sessionsCache.length) {
+        auditHistoryList.innerHTML = sessionsCache.slice(0, 15).map(s => {
+          const title = s.title || s.file_name || 'Cuộc trò chuyện';
+          const isDoc = Boolean(s.file_name);
+          const iconPath = isDoc
+            ? '<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>'
+            : '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>';
+          return `
+            <button type="button" class="nav ${s.id === currentSessionId ? 'on' : ''}" data-id="${s.id}" title="${escapeHtml(title)}" style="width:100%;text-align:left;cursor:pointer;">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">${iconPath}</svg>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(title)}</span>
+            </button>
+          `;
+        }).join('');
+        auditHistoryList.querySelectorAll('.nav[data-id]').forEach(btn => {
+          btn.addEventListener('click', () => openSession(btn.dataset.id));
+        });
+      } else {
+        auditHistoryList.innerHTML = `<div style="font-size:12px;color:rgba(214,226,255,0.62);padding:8px 14px;">Chưa có lịch sử trò chuyện.</div>`;
+      }
+    }
+
+    // 2. History List (with checkboxes on Home right panel)
     if (homeHistoryList) {
       if (histCountBadge) {
         histCountBadge.textContent = `${sessionsCache.length}/50`;
       }
 
       if (sessionsCache.length) {
-        homeHistoryList.innerHTML = sessionsCache.slice(0, 8).map(s => {
+        homeHistoryList.innerHTML = sessionsCache.slice(0, 12).map(s => {
           const title = s.title || s.file_name || 'Cuộc trò chuyện';
-          let sub = 'Audit Risk · Thẩm định rủi ro';
-          if (s.audit && s.audit.risk_counts) {
+          let sub = 'Hội thoại pháp lý';
+          if (s.audit && s.audit.risk_counts && s.audit.risk_score !== undefined) {
             sub = `Audit Risk · ${s.audit.risk_counts.high || 0} rủi ro cao, điểm ${s.audit.risk_score || 0}/100`;
-          } else if (s.messages && s.messages.length > 1) {
-            sub = s.messages[s.messages.length - 1].content.slice(0, 40) + '…';
+          } else if (s.messages && s.messages.length > 0) {
+            const lastMsg = s.messages[s.messages.length - 1];
+            sub = (lastMsg.content || '').slice(0, 46) + ((lastMsg.content || '').length > 46 ? '…' : '');
           }
 
           return `
-            <label class="hi ${s.id === currentSessionId ? 's52' : ''}" data-id="${s.id}">
+            <div class="hi ${s.id === currentSessionId ? 's52' : ''}" data-id="${s.id}" role="button" tabindex="0">
               <input type="checkbox" class="hist-checkbox" data-id="${s.id}" aria-label="Chọn">
               <div class="hist-text-wrap" style="flex:1;min-width:0;cursor:pointer;">
                 <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;">${escapeHtml(title)}</b>
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;">${escapeHtml(sub)}</span>
               </div>
-            </label>
+            </div>
           `;
         }).join('');
 
-        homeHistoryList.querySelectorAll('.hist-text-wrap').forEach(wrap => {
-          wrap.addEventListener('click', (e) => {
-            const sid = wrap.closest('.hi').dataset.id;
-            openSession(sid);
+        homeHistoryList.querySelectorAll('.hi[data-id]').forEach(row => {
+          row.addEventListener('click', (e) => {
+            if (e.target && e.target.closest('.hist-checkbox')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const sid = row.dataset.id;
+            if (sid) openSession(sid);
+          });
+          row.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              const sid = row.dataset.id;
+              if (sid) openSession(sid);
+            }
           });
         });
       } else {
@@ -574,7 +610,9 @@
     }
 
     // Extra messages with HITL actions
-    const extraMsgs = (s.messages || []).slice(1);
+    const allMsgs = s.messages || [];
+    const extraStartIdx = (!hasAuditData && allMsgs.length >= 2 && allMsgs[1]?.role === 'assistant') ? 2 : 1;
+    const extraMsgs = allMsgs.slice(extraStartIdx);
     if (auditExtraMessages) {
       if (extraMsgs.length) {
         auditExtraMessages.innerHTML = extraMsgs.map((m, idx) => {
@@ -831,13 +869,14 @@
     });
   });
 
-  // Audit Chips
+  // Audit Chips — điền sẵn prompt vào ô chat để người dùng xem/chỉnh thêm rồi mới gửi
   document.querySelectorAll('.quick-chip').forEach(chip => {
     chip.addEventListener('click', () => {
       const prompt = chip.dataset.prompt;
       if (auditInput && prompt) {
         auditInput.value = prompt;
-        sendFromAudit();
+        auditInput.focus();
+        auditInput.setSelectionRange(prompt.length, prompt.length);
       }
     });
   });
@@ -1290,6 +1329,22 @@
       }
     });
   }
+
+  const btnAuditHistory = document.getElementById('btn-audit-history');
+  const btnAuditPinned = document.getElementById('btn-audit-pinned');
+  [btnAuditHistory, btnAuditPinned].filter(Boolean).forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (auditSidebar) {
+        auditSidebar.classList.remove('is-narrow');
+        auditSidebar.classList.add('is-wide');
+        localStorage.setItem('audit_sidebar_state', 'wide');
+      }
+      if (btn === btnAuditHistory) {
+        const listEl = document.getElementById('audit-history-list');
+        if (listEl) listEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+  });
 
   if (btnCollapseAuditSide) {
     btnCollapseAuditSide.addEventListener('click', () => {
