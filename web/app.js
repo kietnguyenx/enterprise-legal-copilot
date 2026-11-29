@@ -1828,8 +1828,12 @@
     if (typeof window.updateDynamicGreeting === 'function') {
       window.updateDynamicGreeting(undefined, sessionsCache.length);
     }
-    if (window.location.hash === '#audit' && sessionsCache.length) {
-      openSession(sessionsCache[0].id);
+    if (window.location.hash === '#audit') {
+      if (sessionsCache.length) {
+        openSession(sessionsCache[0].id);
+      } else {
+        window.location.hash = 'home';
+      }
     }
   });
 
