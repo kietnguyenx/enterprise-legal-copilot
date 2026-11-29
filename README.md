@@ -1,5 +1,6 @@
-# 📄 SecureDoc AI — Enterprise Legal Copilot
-*Hệ thống Compound AI thẩm định rủi ro hợp đồng, bảo vệ PII hai chiều và đối chiếu Pháp luật Việt Nam bằng Vector RAG.*
+# SecureDoc AI — Enterprise Legal Copilot
+
+A Compound AI system for Vietnamese contract risk auditing, bidirectional PII protection, and Ministry of Justice-verified legal compliance verification via Hybrid Vector RAG.
 
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -9,23 +10,24 @@
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
 [![Tests](https://img.shields.io/badge/Pytest-55%2F55%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
 
-🌐 **Live Demo:** https://securedocai.onrender.com
+**Live Demo:** https://securedocai.onrender.com
 
 ---
 
-## 📌 Tổng Quan
+## Overview
 
-**SecureDoc AI** hỗ trợ rà soát hợp đồng cho doanh nghiệp và phòng pháp chế, với kết quả cần được chuyên gia pháp lý xác minh trước khi sử dụng:
-* **Đa định dạng & OCR:** Đọc trực tiếp PDF, Word (`.docx`), TXT, CSV, MD, **PDF scan** và **ảnh chụp hợp đồng (`.png`, `.jpg`, `.webp`)** qua Gemini Multimodal Vision OCR.
-* **Smart PII Token Vault (2 chiều):** Tự động ẩn danh SĐT, CCCD, Email, STK trước khi gửi lên Cloud LLM (không che nhầm giá trị tiền hợp đồng như `1000000000 VND`) và hỗ trợ giải mã PII gốc có kiểm soát khi xuất báo cáo đa định dạng (**`.docx`**, **`.pdf` A4**, **`.csv` Excel**, **`.md`**, **`.json`**).
-* **Hybrid Vietnamese Legal RAG (591 điều luật chính thống Bộ Tư pháp):** Kết hợp **BM25 Lexical + Dense Vector (`gemini-embedding-001`, 591 × 3072) + Reciprocal Rank Fusion (`k=60`)** cùng tầng tùy chọn Vietnamese Cross-Encoder Reranker. Toàn bộ **591 điều luật** được nạp trực tiếp từ Cổng Quốc gia Bộ Tư pháp (`vbpl.vn`, 100% cờ `reviewed == True`, còn hiệu lực — gồm *Bộ luật Dân sự 2015, Luật Thương mại 2005, Bộ luật Lao động 2019, Luật Doanh nghiệp 2020 & Luật sửa đổi 76/2025/QH15, Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 & Nghị định 356/2025/NĐ-CP, Luật SHTT 2005 & Luật sửa đổi 131/2025/QH15*; đã loại bỏ Nghị định 13/2023/NĐ-CP hết hiệu lực).
-* **Deep Legal Reasoning & Công cụ Pháp chế Thực tế:** Hỗ trợ **Party Role Lens** (chọn vị thế *Cân bằng / Bên A / Bên B / Người lao động*), **Internal Contradiction Detector** (bắt lệch tiền số–chữ tiếng Việt, lệch thời hạn thanh toán, xung đột cơ quan tài phán, tham chiếu ma), **Devil's Advocate Red-Team Agent**, **So sánh phiên bản hợp đồng (V1 → V2 Risk Delta)** và **Xuất Word Track Changes thật (`.docx` `w:del`/`w:ins` + native comments)** kèm **Ma trận 3 kịch bản đàm phán**.
-* **Multi-provider LLM Router:** OpenRouter (Claude 3.5 Sonnet, DeepSeek-R1, GPT-4o, Qwen 2.5), Gemini Cloud và Ollama Local; OpenRouter fallback sang Gemini/Ollama; bộ đệm N-gram Semantic Cache (SHA-256 toàn văn bản) giảm độ trễ câu hỏi lặp xuống `<50ms`.
-* **Xác thực, Phân quyền & Bảo mật:** Supabase Google OAuth JWT, cô lập dữ liệu theo user (`User Isolation`), phân quyền **Admin RBAC** cho bảng **AI System & RAG Inspector**, kiểm duyệt chuẩn Gmail/DNS, **Topical Guardrails** khóa phạm vi pháp lý/hợp đồng (0-token block), cùng lớp phòng thủ chống *Path Traversal, SSRF, Prompt Injection Bypass* và *Cache Poisoning*.
+**SecureDoc AI** assists businesses and legal teams with Vietnamese contract review. *(Technical decision-support tool; outputs should be reviewed by licensed legal counsel before execution.)*
+
+- **Multi-Format ETL & Vision OCR:** Ingests PDF, Word (`.docx`), TXT, CSV, MD, scanned PDFs, and contract photos (`.png`, `.jpg`, `.webp`) via Gemini Multimodal Vision OCR.
+- **Bidirectional Smart PII Token Vault:** Masks phone numbers, national IDs (CCCD), emails, and bank account numbers before sending text to cloud LLMs (without false-masking contract monetary sums such as `1000000000 VND`), with controlled PII restoration on export (`.docx`, `.pdf`, `.csv`, `.md`, `.json`).
+- **Hybrid Vietnamese Legal RAG (591 MOJ-Verified Articles):** Combines BM25 lexical search, Dense Vector embeddings (`gemini-embedding-001`, 591 x 3072), and Reciprocal Rank Fusion (`k=60`) with an optional Vietnamese Cross-Encoder Reranker. All 591 articles are sourced directly from the Ministry of Justice National Legal Database (`vbpl.vn`, 100% `reviewed == True`, currently in force: *Civil Code 2015, Commercial Law 2005, Labor Code 2019, Enterprise Law 2020 & Amendment 76/2025/QH15, Personal Data Protection Law 91/2025/QH15 & Decree 356/2025/ND-CP, IP Law 2005 & Amendment 131/2025/QH15*; expired Decree `13/2023/ND-CP` excluded).
+- **Legal Reasoning & Review Tooling:** Supports a **Perspective Lens** (*Neutral / Party A / Party B / Employee*), **Internal Contradiction Detector** (Vietnamese digit-vs-word currency mismatches, payment deadline conflicts, jurisdiction conflicts, phantom clause references), **Devil's Advocate Red-Team Agent**, **Contract Version Diff (V1 -> V2 Risk Delta)**, and **Native Word Track Changes Export** (`.docx` `w:del`/`w:ins` + native comments) with a 3-scenario negotiation matrix.
+- **Multi-Provider LLM Router & Semantic Cache:** Dispatches across **Google Gemini Cloud** (`3.5 Flash`, `3.8 Flash`, `3.5 Flash Lite`), **OpenRouter** (`Gemma 4 31B Free`, `OpenRouter Auto Free`), and **Ollama On-Premise** (`Qwen 3.5 Local`) with automatic failover; backed by a thread-safe N-gram Semantic Cache (SHA-256 keying) reducing repeat query latency to `<50ms`.
+- **Security & Access Control:** Supabase Google OAuth JWT, per-user data isolation, Admin RBAC for the AI System & RAG Inspector, Gmail/DNS validation, zero-token Topical Guardrails, and defenses against Path Traversal, SSRF, Prompt Injection Bypass, and Cache Poisoning.
 
 ---
 
-## 🏗️ Kiến Trúc Hệ Thống
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -40,63 +42,63 @@ flowchart LR
 
 ---
 
-## 🖼️ Giao Diện Chính
+## Screenshots
 
-| Cổng Đăng Nhập (Google OAuth) | Trang Chủ (Workspace) | Không Gian Thẩm Định Hợp Đồng (Live Audit Canvas) |
+| Auth Portal (Google OAuth) | Home Workspace | Live Contract Audit Canvas |
 | :---: | :---: | :---: |
 | ![Auth Portal](docs/screenshots/auth_portal.png) | ![Home Workspace](docs/screenshots/home_workspace.png) | ![Audit Canvas](docs/screenshots/audit_canvas.png) |
 
 ---
 
-## 🛠️ Công Nghệ Sử Dụng
+## Tech Stack
 
-| Thành Phần | Công Nghệ |
+| Layer | Technologies |
 | :--- | :--- |
-| **Backend & Auth** | Python 3.11+, FastAPI, Uvicorn, `slowapi`, Supabase JWT (HS256) & RBAC |
-| **AI & OCR** | Google Gemini (`google-genai`, Vision OCR), OpenRouter multi-provider gateway, Ollama (`qwen3.5`), NumPy Hybrid RAG + optional Vietnamese cross-encoder reranker |
-| **Document & Export** | `pypdf`, `python-docx`, `beautifulsoup4`, `httpx` |
+| **Backend & Auth** | Python 3.11+, FastAPI, Uvicorn, `slowapi`, Supabase JWT (HS256), Admin RBAC |
+| **AI & Retrieval** | Google Gemini (`google-genai`, Vision OCR), OpenRouter, Ollama (`qwen3.5`), NumPy Hybrid RAG + optional Vietnamese cross-encoder reranker |
+| **Documents & Export** | `pypdf`, `python-docx`, `beautifulsoup4`, `httpx` |
 | **Database** | PostgreSQL (Supabase), SQLAlchemy 2.0 Async (`asyncpg`, `aiosqlite`, `greenlet`) |
-| **Frontend & DevOps** | Vanilla HTML5/CSS3/ES6+, SSE Streaming, `pytest`, Docker & Render |
+| **Frontend & DevOps** | Vanilla HTML5/CSS3/ES6+, SSE Streaming, `pytest`, Docker, Render |
 
 ---
 
-## 📂 Cấu Trúc Thư Mục
+## Project Structure
 
 ```text
 SecureDoc-AI/
-├── data/laws/                # 591 điều luật chính thống Bộ Tư pháp (vbpl.vn, 100% reviewed=True) + .vector_cache.pkl
+├── data/laws/                # 591 MOJ-verified legal articles (vbpl.vn, reviewed=True) + .vector_cache.pkl
 ├── docs/
-│   ├── legal-sources.md      # Danh mục nguồn VBPL ID, trạng thái kiểm duyệt MOJ & hiệu lực
-│   └── screenshots/          # Ảnh chụp giao diện
+│   ├── legal-sources.md      # Official VBPL IDs, MOJ review flags, and legal validity registry
+│   └── screenshots/          # UI screenshots
 ├── scripts/
-│   ├── build_legal_corpus.py # Script tái lập nạp & kiểm duyệt 591 điều luật từ Cổng Bộ Tư pháp
-│   └── eval_rag.py           # Benchmark Hybrid RAG (Recall@3/@5, MRR@5, NDCG@5, p95), PII & Guardrails
+│   ├── build_legal_corpus.py # Reproducible MOJ legal corpus builder & provenance validator
+│   └── eval_rag.py           # Hybrid RAG (Recall@3/@5, MRR@5, NDCG@5, p95), PII & Guardrails benchmark
 ├── src/
-│   ├── llm/                  # OpenRouter Gateway, Gemini Cloud, Ollama Local & Hybrid Router
-│   ├── prompts/              # System Prompts (Party Role Lens, BLUF & 3 Kịch bản đàm phán)
+│   ├── llm/                  # OpenRouter Gateway, Gemini Cloud, Ollama Local & Failover Router
+│   ├── prompts/              # System Prompts (Perspective Lens, BLUF & Negotiation Matrix)
 │   ├── routers/              # analytics, audit (/compare), feedback (/redline-docx), laws, sessions
 │   ├── services/             # Session management service
-│   ├── analyzer.py           # Auditor Orchestrator, Devil's Advocate Red-Team & Self-Healing
+│   ├── analyzer.py           # Auditor Orchestrator, Devil's Advocate Red-Team & Self-Healing Parser
 │   ├── auth.py               # Supabase JWT Verification, User Isolation & Admin RBAC
 │   ├── cache.py              # Thread-safe N-gram Semantic Cache (Atomic Write)
-│   ├── contradictions.py     # Bộ dò mâu thuẫn nội tại (số–chữ tiếng Việt, thời hạn, tài phán, tham chiếu ma)
+│   ├── contradictions.py     # Internal Contradiction Detector (VN currency, deadlines, refs)
 │   ├── database.py           # Async SQLAlchemy 2.0 + Auto SQLite Failover
-│   ├── docx_redline.py       # Xuất Word Track Changes batch (w:del, w:ins & native Word comments)
-│   ├── email_validator.py    # Kiểm duyệt chuẩn Gmail, chặn email rác & DNS check
-│   ├── exporter.py           # Xuất báo cáo đa định dạng (.docx, .pdf A4, .csv, .md, .json)
-│   ├── guardrails.py         # Prompt Injection Defense & Topical Guardrails (Zero-Token)
+│   ├── docx_redline.py       # Batch Word Track Changes exporter (w:del, w:ins & native comments)
+│   ├── email_validator.py    # Gmail/disposable domain filter & DNS MX check
+│   ├── exporter.py           # Multi-format report exporter (.docx, .pdf, .csv, .md, .json)
+│   ├── guardrails.py         # Prompt Injection Defense & Zero-Token Topical Guardrails
 │   ├── ingestion.py          # Multi-format ETL & Gemini Vision OCR
 │   ├── legal_kb.py           # Hybrid RAG Engine (BM25 + Dense Vector + RRF + Optional Reranker)
-│   ├── legal_sync.py         # Cào luật từ URL kèm SSRF Protection
-│   ├── legal_verifier.py     # Clause Extractor, Multi-Query RAG & Citation Verifier (Chống sót & ảo giác)
+│   ├── legal_sync.py         # Law scraper from URL with SSRF protection
+│   ├── legal_verifier.py     # Clause Extractor, Multi-Query RAG & Citation Verifier
 │   ├── models.py             # ORM Models (User, Document, AuditSession, HITLFeedback)
-│   ├── privacy.py            # Smart PII Token Vault 2 chiều
-│   ├── telemetry.py          # Đo Token, Cost ($) & Latency p95
-│   └── version_diff.py       # So sánh 2 phiên bản hợp đồng (V1 → V2) & tính Risk Delta
+│   ├── privacy.py            # Bidirectional Smart PII Token Vault
+│   ├── telemetry.py          # Token usage, Cost ($) & p95 Latency telemetry
+│   └── version_diff.py       # Contract Version Comparison (V1 -> V2) & Risk Delta
 ├── tests/
-│   ├── test_core.py          # 16 Unit & Integration Tests cốt lõi
-│   ├── test_qa_bootcamp.py   # 23 Security, Verifier, Topical Guardrail, RBAC & Export Tests
-│   └── test_upgrade.py       # 16 Regression Tests (MOJ provenance, parser tiền, redline batch, reranker, bugfixes)
+│   ├── test_core.py          # 16 Core Unit & Integration Tests
+│   ├── test_qa_bootcamp.py   # 23 Security, Verifier, Guardrail, RBAC & Export Tests
+│   └── test_upgrade.py       # 16 Regression Tests (MOJ provenance, VN currency parser, redline, reranker)
 ├── web/                      # index.html, auth.html, app.js, style.css (Desktop & Mobile responsive)
 ├── docker-compose.yml
 ├── Dockerfile
@@ -107,9 +109,9 @@ SecureDoc-AI/
 
 ---
 
-## 🚀 Cài Đặt & Chạy Dự Án
+## Quick Start
 
-### 1. Cài đặt môi trường
+### 1. Install Dependencies
 ```bash
 git clone https://github.com/kietnguyenx/enterprise-legal-copilot.git
 cd enterprise-legal-copilot
@@ -123,65 +125,64 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Cấu hình `.env`
-Sao chép `.env.example` thành `.env`:
+### 2. Configure Environment
+Copy `.env.example` to `.env`:
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
-OPENROUTER_API_KEY=your_openrouter_api_key_here  # Tùy chọn; để trống nếu không dùng model OpenRouter
-DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/postgres   # Tùy chọn (tự failover sang SQLite)
-ADMIN_EMAILS=admin@gmail.com                                     # Email có quyền Admin xem AI System & RAG
-SUPABASE_ANON_KEY=your_supabase_anon_key                         # Tùy chọn (gửi email xác nhận thật)
-OLLAMA_BASE_URL=http://localhost:11434                           # Tùy chọn (Local LLM)
+OPENROUTER_API_KEY=your_openrouter_api_key_here                 # Optional; enables OpenRouter Free models
+DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/postgres  # Optional (auto-failover to SQLite)
+ADMIN_EMAILS=admin@gmail.com                                    # Admin emails for AI System & RAG Inspector
+SUPABASE_ANON_KEY=your_supabase_anon_key                        # Optional (Google OAuth / email verification)
+OLLAMA_BASE_URL=http://localhost:11434                          # Optional (On-Premise Ollama Local LLM)
 ```
 
-### 3. Khởi chạy
+### 3. Run
 ```bash
-# Chạy cục bộ
+# Local development
 uvicorn server:app --host 127.0.0.1 --port 8000 --reload
 
-# Hoặc chạy bằng Docker Compose
+# Docker Compose
 docker compose up --build -d
 ```
-* **Trang chủ:** `http://127.0.0.1:8000` · **Đăng nhập:** `http://127.0.0.1:8000/auth` · **API Docs:** `http://127.0.0.1:8000/docs`
+
+- **Home:** `http://127.0.0.1:8000`
+- **Auth:** `http://127.0.0.1:8000/auth`
+- **API Docs:** `http://127.0.0.1:8000/docs`
 
 ---
 
-## 🧪 Kiểm Thử & Đánh Giá
+## Testing & Benchmarks
 
 ```bash
-# Chạy toàn bộ 55 bài kiểm thử tự động (Core + Security/QA + Upgrade/MOJ Provenance)
+# Run all 55 automated tests (Core + Security/QA + Upgrade/MOJ Provenance)
 pytest -v
 
-# Chạy smoke benchmark Hybrid RAG (591 điều luật MOJ), PII Vault & Guardrails
+# Run Hybrid RAG smoke benchmark (591 MOJ articles), PII Vault & Guardrails evaluation
 python scripts/eval_rag.py
 ```
 
-| Hạng mục | Kết quả đo thực tế (28/11/2026) |
+| Suite / Benchmark | Measured Results (2026-11-28) |
 | :--- | :--- |
-| **Automated Test Suite (`pytest`)** | **55 / 55 PASSED** *(gồm test xác thực 100% 591 điều luật nguồn MOJ `vbpl.vn`, bảo mật RBAC/SSRF/Path Traversal, Word Track Changes batch, parser số–chữ tiếng Việt)* |
-| **Legal RAG Smoke Set (trên 591 điều MOJ)** | **Dense-only:** Recall@3 `100.0%`, MRR@5 `1.000`, NDCG@5 `1.000` · **BM25-only:** Recall@3 `100.0%`, MRR@5 `0.950`, p95 `68.7 ms` · **Hybrid RRF:** Recall@3 `100.0%`, MRR@5 `0.950`, NDCG@5 `0.963` |
-| **Smart PII Vault & Input Guardrails** | **100% Pass** trên tập regression tests (che đúng SĐT/CCCD/Email/STK, không che nhầm giá trị tiền hợp đồng; chặn Prompt Injection & zero-width bypass) |
-| **Full Ground-Truth Ablation (≥100 câu / ≥30 HĐ)** | Harness sẵn sàng (`python scripts/eval_rag.py --dataset <file.json> --require-full`); không công bố số liệu ước đoán khi chưa gắn nhãn bộ dữ liệu lớn |
-
-### Tóm tắt dự án (Google X–Y–Z)
-
-Xây dựng **SecureDoc AI**, một hệ thống hỗ trợ rà soát hợp đồng tiếng Việt (X), bằng cách kết hợp Multi-provider LLM Router (OpenRouter/Gemini/Ollama), Hybrid BM25 + Dense Vector RRF RAG trên **591 điều luật chính thống từ Cổng Quốc gia Bộ Tư pháp (`vbpl.vn`)**, PII Vault 2 chiều, Citation Verifier, bộ phát hiện mâu thuẫn nội tại và xuất Word Track Changes gốc (Y), đạt **55/55 tests passed** và **100% Recall@3** trên smoke benchmark 591 điều luật, giúp chuẩn hóa quy trình review hợp đồng an toàn hơn (Z). *(Lưu ý: Hệ thống là công cụ hỗ trợ kỹ thuật, không thay thế tư vấn luật sư.)*
+| **Automated Tests (`pytest`)** | **55 / 55 PASSED** (MOJ `vbpl.vn` provenance gate on 591 articles, RBAC/SSRF/Path Traversal security, batch Word Track Changes, VN currency parser) |
+| **Legal RAG Smoke Set (591 MOJ Articles)** | **Dense-only:** Recall@3 `100.0%`, MRR@5 `1.000`, NDCG@5 `1.000` · **BM25-only:** Recall@3 `100.0%`, MRR@5 `0.950`, p95 `68.7 ms` · **Hybrid RRF:** Recall@3 `100.0%`, MRR@5 `0.950`, NDCG@5 `0.963` |
+| **Smart PII Vault & Guardrails** | **100% Pass** on regression tests (masks phone/ID/email/bank accounts without masking contract sums; blocks prompt injection & zero-width bypasses) |
+| **Full Ground-Truth Ablation (>=100 Qs / >=30 Contracts)** | Harness ready (`python scripts/eval_rag.py --dataset <file.json> --require-full`); no estimated metrics reported until human-labeled dataset is evaluated |
 
 ---
 
-## 📡 API Endpoints Chính
+## API Reference
 
-| Method | Endpoint | Chức Năng |
+| Method | Endpoint | Description |
 | :---: | :--- | :--- |
-| `GET` | `/api/auth/me` | Xác thực & đồng bộ hồ sơ user từ JWT / Database |
-| `POST` | `/api/auth/validate-email` | Kiểm duyệt chuẩn Gmail, chặn email rác & kiểm tra DNS |
-| `GET` | `/api/health`, `/api/models` | Kiểm tra sức khỏe hệ thống & danh sách model AI |
-| `POST` | `/api/upload` | Tải lên & thẩm định hợp đồng (PDF, DOCX, TXT, CSV, MD, ảnh OCR; có tùy chọn party_role) |
-| `POST` | `/api/contracts/compare` | So sánh hai phiên bản hợp đồng, trả về diff và risk delta heuristic |
-| `POST` | `/api/sessions/{sid}/redline-docx` | Xuất file Word gốc kèm Track Changes và native comment |
-| `POST` | `/api/chat` | Chat pháp lý SSE Streaming (Guardrails + Semantic Cache) |
-| `GET` | `/api/sessions` | Quản lý lịch sử phiên thẩm định cô lập theo user |
-| `GET` | `/api/sessions/{id}/export` | Xuất báo cáo đa định dạng (`?fmt=docx\|pdf\|csv\|md\|json` & `restore_original_pii`) |
-| `POST` | `/api/feedback` | Ghi nhận phản hồi Human-in-the-Loop (👍/👎) |
-| `GET` / `POST` | `/api/laws/*` | Tra cứu Vector RAG, upload file luật & cào luật từ URL *(Admin)* |
-| `GET` / `POST` | `/api/telemetry`, `/api/cache/*` | Giám sát độ trễ `p95`, chi phí & xóa Semantic Cache *(Admin)* |
+| `GET` | `/api/auth/me` | Authenticate & sync user profile from JWT / Database |
+| `POST` | `/api/auth/validate-email` | Validate Gmail format, block disposable domains & check DNS MX |
+| `GET` | `/api/health`, `/api/models` | System health check & available LLM list |
+| `POST` | `/api/upload` | Upload & audit contracts (PDF, DOCX, TXT, CSV, MD, OCR images; optional `party_role`) |
+| `POST` | `/api/contracts/compare` | Compare two contract versions (V1 -> V2 diff & risk delta) |
+| `POST` | `/api/sessions/{sid}/redline-docx` | Export original `.docx` with native Word Track Changes & comments |
+| `POST` | `/api/chat` | SSE-streaming legal Q&A (Guardrails + Semantic Cache) |
+| `GET` | `/api/sessions` | Manage user-isolated audit session history |
+| `GET` | `/api/sessions/{id}/export` | Multi-format report export (`?fmt=docx\|pdf\|csv\|md\|json` & `restore_original_pii`) |
+| `POST` | `/api/feedback` | Record Human-in-the-Loop feedback (positive/negative) |
+| `GET` / `POST` | `/api/laws/*` | Search Vector RAG, upload law files & scrape legal URLs *(Admin)* |
+| `GET` / `POST` | `/api/telemetry`, `/api/cache/*` | Monitor `p95` latency, token cost & clear Semantic Cache *(Admin)* |
