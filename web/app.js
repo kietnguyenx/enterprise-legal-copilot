@@ -623,12 +623,10 @@
               <div class="card s73" style="margin-top:10px" data-msg-idx="${idx + 1}">
                 <p class="h">SecureDoc AI</p>
                 <div class="ai-msg-body" style="font-size:14px;line-height:1.6;color:#0F2147;">${formatMarkdown(m.content || '')}</div>
-                ${renderHitlBar(idx + 1)}
               </div>
             `;
           }
         }).join('');
-        attachHitlEvents(auditExtraMessages);
       } else {
         auditExtraMessages.innerHTML = '';
       }
@@ -798,16 +796,6 @@
       }, () => {
         if (cursorEl) cursorEl.remove();
         streamEl.innerHTML = formatMarkdown(streamEl.textContent);
-        
-        // Append HITL action bar
-        const totalCards = auditExtraMessages.querySelectorAll('.card.s73').length;
-        const hitlContainer = document.createElement('div');
-        hitlContainer.innerHTML = renderHitlBar(totalCards);
-        while (hitlContainer.firstChild) {
-          aiCard.appendChild(hitlContainer.firstChild);
-        }
-        attachHitlEvents(aiCard);
-
         loadSessions();
       });
     }
