@@ -93,7 +93,10 @@
     if (!e.target.closest('[data-role-dropdown]')) closeAllRoleMenus();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeAllRoleMenus();
+    if (e.key === 'Escape') {
+      closeAllRoleMenus();
+      if (typeof closeAllMenus === 'function') closeAllMenus();
+    }
   });
   setPartyRole('neutral');
   let piiGuardEnabled = true;

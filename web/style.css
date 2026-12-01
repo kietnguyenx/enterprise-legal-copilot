@@ -2907,6 +2907,27 @@ body.resizing-col * {
 }
 
 /* Responsive layout for model controls, Góc nhìn dropdown, and contract review actions */
+.view-home .s25 {
+  gap: 8px;
+}
+#home-model-btn,
+#audit-model-btn {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+#home-model-btn > svg,
+#audit-model-btn > svg {
+  flex: none;
+}
+#home-model-label,
+#audit-model-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  display: inline-block;
+}
 @media (max-width: 900px) {
   .view-home #home-model-btn { max-width: 185px; }
   .view-audit .s65 { flex-wrap: wrap !important; }
