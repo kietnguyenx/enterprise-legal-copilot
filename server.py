@@ -4,8 +4,9 @@ SecureDoc AI — Enterprise Legal AI Copilot & Risk Audit System
 Modular API Gateway orchestrating Clean Architecture Routers, Static Web Assets, and Database Lifespan.
 """
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Response
-from fastapi.responses import FileResponse
+import os
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 from slowapi import _rate_limit_exceeded_handler
@@ -29,12 +30,19 @@ async def lifespan(app: FastAPI):
     yield
 
 
+# Trên môi trường Production (Render), tắt Swagger /docs, /redoc và /openapi.json để không lộ cấu trúc API
+IS_PRODUCTION = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
+ENABLE_API_DOCS = os.getenv("ENABLE_API_DOCS", "false" if IS_PRODUCTION else "true").lower() == "true"
+
 # Khởi tạo ứng dụng FastAPI chính
 app = FastAPI(
     title="SecureDoc AI - Enterprise Legal Copilot",
     description="Enterprise-grade Compound AI System for Automated Contract Risk Auditing",
     version="2.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_API_DOCS else None,
 )
 
 # Cấu hình Rate Limiting chống DoS Throttling
@@ -73,6 +81,14 @@ app.include_router(sessions_router)
 app.include_router(audit_router)
 app.include_router(feedback_router)
 app.include_router(laws_router)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def catch_all_redirect(full_path: str):
+    """Mọi đường dẫn lạ ngoài web chính (trừ /api và /static) sẽ tự động đưa về trang chủ."""
+    if full_path.startswith(("api/", "static/")):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return RedirectResponse(url="/", status_code=302)
 
 
 if __name__ == "__main__":

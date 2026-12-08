@@ -77,9 +77,13 @@ async def get_auth_me(request: Request, user: AuthUser = Depends(get_current_use
 
 
 @router.get("/api/health")
-async def health_check():
-    """Kiểm tra tình trạng vận hành hệ thống (System Health Check)"""
+async def health_check(user: AuthUser = Depends(get_current_user)):
+    """Kiểm tra tình trạng vận hành hệ thống (Production public chỉ trả tối giản, Admin/Local trả chi tiết)"""
     db_health = await check_db_health()
+    is_prod = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
+    if is_prod and not user.is_admin:
+        return {"status": "online"}
+
     rag_engine = get_rag_engine()
     ollama_ok = check_ollama_status()
     cache_stats = get_semantic_cache().get_stats()
