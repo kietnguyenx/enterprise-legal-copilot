@@ -8,7 +8,7 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-Multimodal%20%26%20Vision%20OCR-4285F4?style=flat&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Ollama](https://img.shields.io/badge/Ollama-Qwen%203.5%20Local-black?style=flat&logo=ollama&logoColor=white)](https://ollama.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Pytest-55%2F55%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
+[![Tests](https://img.shields.io/badge/Pytest-59%2F59%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
 
 **Live Demo:** https://securedocai.onrender.com
 
@@ -98,7 +98,7 @@ SecureDoc-AI/
 ├── tests/
 │   ├── test_core.py          # 16 Core Unit & Integration Tests
 │   ├── test_qa_bootcamp.py   # 23 Security, Verifier, Guardrail, RBAC & Export Tests
-│   └── test_upgrade.py       # 16 Regression Tests (MOJ provenance, VN currency parser, redline, reranker)
+│   └── test_upgrade.py       # 20 Regression Tests (MOJ provenance, auth/JWT, DB hydration, PII, redline)
 ├── web/                      # index.html, auth.html, app.js, style.css (Desktop & Mobile responsive)
 ├── docker-compose.yml
 ├── Dockerfile
@@ -154,16 +154,16 @@ docker compose up --build -d
 ## Testing & Benchmarks
 
 ```bash
-# Run all 55 automated tests (Core + Security/QA + Upgrade/MOJ Provenance)
+# Run all 59 automated tests (Core + Security/QA + Upgrade/MOJ Provenance)
 pytest -v
 
 # Run Hybrid RAG smoke benchmark (591 MOJ articles), PII Vault & Guardrails evaluation
 python scripts/eval_rag.py
 ```
 
-| Suite / Benchmark | Measured Results (2026-11-28) |
+| Suite / Benchmark | Measured Results (2026-12-13) |
 | :--- | :--- |
-| **Automated Tests (`pytest`)** | **55 / 55 PASSED** (MOJ `vbpl.vn` provenance gate on 591 articles, RBAC/SSRF/Path Traversal security, batch Word Track Changes, VN currency parser) |
+| **Automated Tests (`pytest`)** | **59 / 59 PASSED** (MOJ `vbpl.vn` provenance gate on 591 articles, RBAC/JWT/SSRF/Path Traversal security, PostgreSQL session hydration, batch Word Track Changes, VN currency parser) |
 | **Legal RAG Smoke Set (591 MOJ Articles)** | **Dense-only:** Recall@3 `100.0%`, MRR@5 `1.000`, NDCG@5 `1.000` · **BM25-only:** Recall@3 `100.0%`, MRR@5 `0.950`, p95 `68.7 ms` · **Hybrid RRF:** Recall@3 `100.0%`, MRR@5 `0.950`, NDCG@5 `0.963` |
 | **Smart PII Vault & Guardrails** | **100% Pass** on regression tests (masks phone/ID/email/bank accounts without masking contract sums; blocks prompt injection & zero-width bypasses) |
 | **Full Ground-Truth Ablation (>=100 Qs / >=30 Contracts)** | Harness ready (`python scripts/eval_rag.py --dataset <file.json> --require-full`); no estimated metrics reported until human-labeled dataset is evaluated |

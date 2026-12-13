@@ -39,10 +39,12 @@ def redact_pii_vault(text: str) -> tuple[str, dict[str, int], dict[str, str]]:
                 seen_values[val] = token
                 vault[token] = val
 
-        # Thay thế bằng token
-        # Để tránh thay thế chồng lấn, thay thế các giá trị dài trước
+        # Thay thế bằng token có kiểm tra ranh giới số (tránh thay nhầm chuỗi con bên trong mã số dài hơn)
         for val, token in sorted(seen_values.items(), key=lambda x: len(x[0]), reverse=True):
-            text = text.replace(val, token)
+            if cat_key in ("phone", "id", "bank"):
+                text = re.sub(rf"(?<!\d){re.escape(val)}(?!\d)", lambda _m, t=token: t, text)
+            else:
+                text = text.replace(val, token)
 
     return text, counts, vault
 

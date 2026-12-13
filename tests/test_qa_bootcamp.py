@@ -31,8 +31,11 @@ client = TestClient(app)
 
 def test_bug01_chan_path_traversal_khi_upload_luat():
     """Bug #1: Chặn hacker dùng tên file '../evil.txt' để ghi file ra ngoài thư mục data/laws/"""
+    from src.auth import _get_admin_emails
+    admin_email = next(iter(_get_admin_emails()))
     res = client.post(
         "/api/laws/upload",
+        headers={"X-User-Email": admin_email},
         files={"file": ("../qa_traversal_test.txt", b"Noi dung gia mao tan cong 1234567890", "text/plain")},
     )
     assert res.status_code == 400
@@ -61,8 +64,11 @@ def test_bug03_chan_bypass_guardrails_bang_ky_tu_an_va_xuong_dong():
 
 def test_bug04_chan_file_luat_sai_duoi_hoac_qua_nang():
     """Bug #4: Chặn file thực thi (.exe/.py) khi upload vào kho luật"""
+    from src.auth import _get_admin_emails
+    admin_email = next(iter(_get_admin_emails()))
     res = client.post(
         "/api/laws/upload",
+        headers={"X-User-Email": admin_email},
         files={"file": ("malware.exe", b"MZ" + b"0" * 100, "application/octet-stream")},
     )
     assert res.status_code == 400

@@ -68,3 +68,19 @@ def get_session_by_id(sid: str) -> dict:
     if not s:
         raise HTTPException(404, "Không tìm thấy phiên làm việc")
     return s
+
+
+async def hydrate_sessions_from_db() -> int:
+    """Đồng bộ hai chiều các phiên lịch sử từ PostgreSQL/SQLite vào bộ nhớ RAM khi khởi động."""
+    from src.database import db_load_sessions
+    db_items = await db_load_sessions()
+    if not db_items:
+        return 0
+    merged = 0
+    with _lock:
+        for sid, db_sess in db_items.items():
+            cur = SESSIONS.get(sid)
+            if not cur or float(db_sess.get("updated", 0)) >= float(cur.get("updated", 0)):
+                SESSIONS[sid] = db_sess
+                merged += 1
+    return merged

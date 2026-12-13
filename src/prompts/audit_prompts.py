@@ -3,8 +3,17 @@ SecureDoc AI — Enterprise Prompt Engineering Module
 Contains system prompts, schema templates, and prompt builders for audit and chat.
 """
 
-def build_chat_prompt(context: str, question: str, chat_history: list | None = None, rag_section: str = "") -> str:
+_ROLE_GUIDANCE_MAP = {
+    "party_a": "Ưu tiên góc nhìn Bên A (bên giao / cho thuê / doanh nghiệp): nghiệm thu chặt, quyền chấm dứt hợp lý, chế tài trong giới hạn luật và bảo hành.",
+    "party_b": "Ưu tiên góc nhìn Bên B (bên nhận / khách hàng / nhà cung cấp): giới hạn trách nhiệm hợp lý, đảm bảo thanh toán đúng hạn và cơ chế bất khả kháng.",
+    "employee": "Ưu tiên góc nhìn Người lao động theo Bộ luật Lao động 2019: tiền lương, trợ cấp, điều kiện chấm dứt hợp pháp và điều khoản bảo mật/cạnh tranh công bằng.",
+    "neutral": "Đánh giá trung lập, khách quan và cân bằng quyền - nghĩa vụ của tất cả các bên.",
+}
+
+
+def build_chat_prompt(context: str, question: str, chat_history: list | None = None, rag_section: str = "", party_role: str = "neutral") -> str:
     """Xây dựng prompt chuẩn cho cả chế độ thường và chế độ Streaming (như AI Web ChatGPT/Gemini)"""
+    role_guidance = _ROLE_GUIDANCE_MAP.get(party_role or "neutral", _ROLE_GUIDANCE_MAP["neutral"])
     history_str = ""
     if chat_history:
         recent_turns = []
@@ -25,6 +34,7 @@ def build_chat_prompt(context: str, question: str, chat_history: list | None = N
 
     return f"""
     Bạn là **SecureDoc AI** — Trợ lý Pháp lý Doanh nghiệp chuyên biệt về **thẩm định hợp đồng, phát hiện rủi ro điều khoản, đàm phán thương mại và đối chiếu Pháp luật Việt Nam**.
+    GÓC NHÌN PHÂN TÍCH ĐANG CHỌN: {role_guidance}
 
     {doc_section}
     {rag_section}

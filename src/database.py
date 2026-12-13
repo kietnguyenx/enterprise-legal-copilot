@@ -54,16 +54,35 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
+async def _ensure_audit_session_columns(target_engine) -> None:
+    """Thêm cột mới an toàn cho cả PostgreSQL (tránh abort transaction) và SQLite (mỗi lệnh 1 transaction riêng)."""
+    is_pg = "postgresql" in str(target_engine.url)
+    stmts = (
+        [
+            "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS owner_id VARCHAR(128)",
+            "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS doc_context TEXT",
+        ]
+        if is_pg
+        else [
+            "ALTER TABLE audit_sessions ADD COLUMN owner_id VARCHAR(128)",
+            "ALTER TABLE audit_sessions ADD COLUMN doc_context TEXT",
+        ]
+    )
+    for sql in stmts:
+        try:
+            async with target_engine.begin() as conn:
+                await conn.execute(text(sql))
+        except Exception:
+            pass
+
+
 async def init_db():
     """Khởi tạo bảng cơ sở dữ liệu khi khởi động máy chủ (có Failover thực sự sang SQLite khi Cloud DB lỗi)"""
     global engine, AsyncSessionLocal, DB_URL
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            try:
-                await conn.execute(text("ALTER TABLE audit_sessions ADD COLUMN owner_id VARCHAR(128)"))
-            except Exception:
-                pass
+        await _ensure_audit_session_columns(engine)
         logger.info(f"✅ Cơ sở dữ liệu khởi tạo thành công: {DB_URL.split('@')[-1] if '@' in DB_URL else DB_URL}")
     except Exception as e:
         logger.error(f"❌ Lỗi khi khởi tạo cơ sở dữ liệu ({e}), thực hiện chuyển mạch dự phòng sang SQLite...")
@@ -79,10 +98,7 @@ async def init_db():
             )
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
-                try:
-                    await conn.execute(text("ALTER TABLE audit_sessions ADD COLUMN owner_id VARCHAR(128)"))
-                except Exception:
-                    pass
+            await _ensure_audit_session_columns(engine)
             logger.info("✅ Đã chuyển mạch dự phòng sang SQLite Async thành công!")
 
 
@@ -146,24 +162,28 @@ async def db_save_session(session_data: Dict[str, Any]) -> bool:
                 existing.title = session_data.get("title", existing.title)
                 existing.file_name = session_data.get("file_name", existing.file_name)
                 existing.file_size = session_data.get("file_size", existing.file_size)
-                audit = session_data.get("audit") or {}
+                existing.doc_context = session_data.get("doc_context", existing.doc_context)
+                raw_audit = session_data.get("audit")
+                audit = raw_audit if isinstance(raw_audit, dict) else {}
                 existing.risk_score = audit.get("risk_score", existing.risk_score)
                 existing.risk_level = audit.get("risk_level", existing.risk_level)
-                existing.audit_data = audit
+                existing.audit_data = raw_audit
                 existing.pii_vault = session_data.get("pii_vault", existing.pii_vault)
                 existing.messages = session_data.get("messages", existing.messages)
                 existing.updated_at = session_data.get("updated", existing.updated_at)
             else:
-                audit = session_data.get("audit") or {}
+                raw_audit = session_data.get("audit")
+                audit = raw_audit if isinstance(raw_audit, dict) else {}
                 new_session = AuditSession(
                     id=sid,
                     owner_id=session_data.get("owner_id"),
                     title=session_data.get("title", "Phiên thẩm định"),
                     file_name=session_data.get("file_name"),
                     file_size=session_data.get("file_size"),
+                    doc_context=session_data.get("doc_context", ""),
                     risk_score=audit.get("risk_score", 0),
                     risk_level=audit.get("risk_level", "LOW RISK"),
-                    audit_data=audit,
+                    audit_data=raw_audit,
                     pii_vault=session_data.get("pii_vault"),
                     messages=session_data.get("messages", []),
                     updated_at=session_data.get("updated", 0.0),
@@ -175,6 +195,46 @@ async def db_save_session(session_data: Dict[str, Any]) -> bool:
     except Exception as e:
         logger.warning(f"Không thể lưu session vào DB ({e})")
         return False
+
+
+async def db_load_sessions(limit: int = 500) -> Dict[str, Dict[str, Any]]:
+    """Nạp lại lịch sử các phiên làm việc từ PostgreSQL / SQLite lên bộ nhớ khi khởi động server (chống mất lịch sử sau khi Render redeploy)."""
+    loaded: Dict[str, Dict[str, Any]] = {}
+    try:
+        async with AsyncSessionLocal() as db:
+            stmt = select(AuditSession).order_by(AuditSession.updated_at.desc()).limit(limit)
+            rows = (await db.execute(stmt)).scalars().all()
+            for row in rows:
+                audit_obj = row.audit_data if (isinstance(row.audit_data, dict) and row.audit_data) else None
+                vault = row.pii_vault if isinstance(row.pii_vault, dict) else {}
+                pii_counts: Dict[str, int] = {}
+                for tok in vault.keys():
+                    if tok.startswith("[PHONE_"):
+                        pii_counts["phone"] = pii_counts.get("phone", 0) + 1
+                    elif tok.startswith("[EMAIL_"):
+                        pii_counts["email"] = pii_counts.get("email", 0) + 1
+                    elif tok.startswith("[ID_"):
+                        pii_counts["id"] = pii_counts.get("id", 0) + 1
+                    elif tok.startswith("[BANK_"):
+                        pii_counts["bank"] = pii_counts.get("bank", 0) + 1
+                loaded[row.id] = {
+                    "id": row.id,
+                    "owner_id": row.owner_id or "guest",
+                    "title": row.title or "Cuộc trò chuyện",
+                    "file_name": row.file_name,
+                    "file_size": row.file_size,
+                    "doc_context": row.doc_context or "",
+                    "audit": audit_obj,
+                    "pii": pii_counts or None,
+                    "pii_vault": vault,
+                    "messages": row.messages if isinstance(row.messages, list) else [],
+                    "updated": float(row.updated_at or row.created_at or 0.0),
+                }
+        if loaded:
+            logger.info(f"✅ Đã khôi phục {len(loaded)} phiên lịch sử từ Database.")
+    except Exception as e:
+        logger.warning(f"Không thể nạp lịch sử session từ DB ({e})")
+    return loaded
 
 
 async def db_save_feedback(session_id: str, rating: str, message_index: int = -1, user_correction: str = "", original_text: str = "") -> bool:

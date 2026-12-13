@@ -21,7 +21,7 @@ from src.llm import check_ollama_status, call_with_fallback, stream_with_fallbac
 load_dotenv()
 
 
-def _build_chat_prompt(context: str, question: str, chat_history: list | None = None) -> str:
+def _build_chat_prompt(context: str, question: str, chat_history: list | None = None, party_role: str = "neutral") -> str:
     """Helper bọc lại build_chat_prompt kèm bước tìm kiếm Vector RAG nếu phát hiện từ khóa pháp lý"""
     rag_section = ""
     legal_keywords = ["luật", "quy định", "phạt", "bồi thường", "chấm dứt", "hủy bỏ", "đặt cọc", "lãi suất", "nda", "bảo mật", "khoản", "điều"]
@@ -34,7 +34,7 @@ def _build_chat_prompt(context: str, question: str, chat_history: list | None = 
         except Exception:
             pass
 
-    return build_chat_prompt(context, question, chat_history, rag_section=rag_section)
+    return build_chat_prompt(context, question, chat_history, rag_section=rag_section, party_role=party_role)
 
 
 def _build_rag_query_from_document(cleaned_text: str) -> str:
@@ -230,9 +230,10 @@ def chat_followup(
     question: str,
     chat_history: list | None = None,
     model_name: str = "gemini-3.5-flash",
+    party_role: str = "neutral",
 ) -> str:
     """Trả lời hội thoại toàn bộ một lần (fallback)"""
-    prompt = _build_chat_prompt(context, question, chat_history)
+    prompt = _build_chat_prompt(context, question, chat_history, party_role=party_role)
     return call_with_fallback(prompt, primary_model=model_name)
 
 
@@ -241,7 +242,8 @@ def chat_followup_stream(
     question: str,
     chat_history: list | None = None,
     model_name: str = "gemini-3.5-flash",
+    party_role: str = "neutral",
 ):
     """Generator trả về từng mảnh chữ (Token Streaming) theo thời gian thực (Hỗ trợ cả Gemini Cloud & Ollama On-Prem)"""
-    prompt = _build_chat_prompt(context, question, chat_history)
+    prompt = _build_chat_prompt(context, question, chat_history, party_role=party_role)
     yield from stream_with_fallback(prompt, primary_model=model_name)

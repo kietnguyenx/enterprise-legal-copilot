@@ -54,6 +54,7 @@ class AuditSession(Base):
     risk_level = Column(String(32), default="LOW RISK")
     
     # Lưu trữ toàn bộ kết quả phân tích AI phân cấp dưới dạng JSON / JSONB
+    doc_context = Column(Text, nullable=True)
     audit_data = Column(JSON, nullable=True)
     pii_vault = Column(JSON, nullable=True)
     messages = Column(JSON, nullable=True)  # Toàn bộ lịch sử tin nhắn

@@ -815,6 +815,7 @@
           message: message,
           model: selectedModel,
           pii_guard: piiGuardEnabled,
+          party_role: homePartyRoleSelect?.value || partyRoleSelect?.value || 'neutral',
         }),
       });
 

@@ -13,6 +13,7 @@ from slowapi import _rate_limit_exceeded_handler
 
 from src.config import WEB_DIR
 from src.database import init_db
+from src.services.session_service import hydrate_sessions_from_db
 from src.limiter import limiter
 from src.routers import (
     analytics_router,
@@ -25,8 +26,9 @@ from src.routers import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Khởi tạo kết nối và bảng cơ sở dữ liệu khi máy chủ khởi động"""
+    """Khởi tạo kết nối cơ sở dữ liệu và nạp lại lịch sử phiên làm việc khi máy chủ khởi động"""
     await init_db()
+    await hydrate_sessions_from_db()
     yield
 
 

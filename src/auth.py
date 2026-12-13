@@ -55,8 +55,17 @@ def decode_supabase_jwt(token: str) -> Optional[dict]:
     except Exception:
         return None
 
-    # Nếu có SUPABASE_JWT_SECRET và thuật toán là HS256 -> bắt buộc kiểm tra chữ ký
-    if secret and header.get("alg") == "HS256":
+    alg = str(header.get("alg") or "").upper()
+    # Chặn đứng tấn công JWT alg="none" hoặc token không có chữ ký
+    if not alg or alg == "NONE" or not sig_b64.strip():
+        logger.warning("🚨 Từ chối JWT không có chữ ký hoặc alg=none.")
+        return None
+
+    # Nếu đã cấu hình SUPABASE_JWT_SECRET -> BẮT BUỘC thuật toán phải là HS256 và chữ ký hợp lệ
+    if secret:
+        if alg != "HS256":
+            logger.warning("🚨 Từ chối JWT sai thuật toán (%s) khi yêu cầu HS256.", alg)
+            return None
         signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
         expected_sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
         try:
@@ -106,7 +115,9 @@ def get_current_user(request: Request) -> AuthUser:
         email = (payload.get("email") or meta.get("email") or "").strip().lower()
         uid = str(payload.get("sub") or email or "supabase_user")
         name = meta.get("full_name") or meta.get("name") or _derive_name_from_email(email or "user@securedoc.ai")
-        role = app_meta.get("role") or meta.get("role") or ("admin" if email in _get_admin_emails() else "lawyer")
+        # Không bao giờ tin cậy user_metadata.role (do user tự chỉnh sửa được); chỉ tin cậy ADMIN_EMAILS hoặc app_metadata.role=="admin"
+        is_admin = (email in _get_admin_emails()) or (app_meta.get("role") == "admin")
+        role = "admin" if is_admin else "lawyer"
         return AuthUser(
             id=uid,
             email=email or f"{uid}@securedoc.ai",
@@ -120,7 +131,8 @@ def get_current_user(request: Request) -> AuthUser:
     if local_email and "@" in local_email:
         local_name = unquote(request.headers.get("X-User-Name", "")).strip() or _derive_name_from_email(local_email)
         uid = "local_" + hashlib.sha256(local_email.encode("utf-8")).hexdigest()[:16]
-        role = "admin" if local_email in _get_admin_emails() else "lawyer"
+        is_prod_strict = bool((os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production") and os.getenv("SUPABASE_JWT_SECRET", "").strip())
+        role = "admin" if (not is_prod_strict and local_email in _get_admin_emails()) else "lawyer"
         return AuthUser(
             id=uid,
             email=local_email,
@@ -139,8 +151,10 @@ def get_current_user(request: Request) -> AuthUser:
 
 
 def require_admin(user: AuthUser = Depends(get_current_user)) -> AuthUser:
-    """Bảo vệ các API quản trị (Xóa Cache, Nạp/Cào Luật RAG): Chỉ tài khoản Admin mới được phép."""
-    if user.is_authenticated and user.role != "admin":
+    """Bảo vệ các API quản trị (Xóa Cache, Nạp/Cào Luật RAG): Bắt buộc đã đăng nhập VÀ có quyền Admin."""
+    if not user.is_authenticated:
+        raise HTTPException(401, "Vui lòng đăng nhập tài khoản Admin để thực hiện thao tác quản trị này.")
+    if user.role != "admin":
         raise HTTPException(403, "Chức năng quản trị này chỉ dành cho tài khoản Admin.")
     return user
 

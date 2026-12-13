@@ -101,14 +101,22 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
 
 
 @router.get("/api/telemetry")
-def api_get_telemetry():
-    """Xem số liệu AI Observability: Token usage, Cost ($), p95 Latency"""
+def api_get_telemetry(user: AuthUser = Depends(get_current_user)):
+    """Xem số liệu AI Observability: Token usage, Cost ($), p95 Latency (Production yêu cầu Admin)"""
+    is_prod = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
+    if is_prod and (not user.is_authenticated or user.role != "admin"):
+        from fastapi import HTTPException
+        raise HTTPException(403, "Chỉ Admin mới có quyền xem Telemetry trên Production.")
     return get_telemetry().get_summary()
 
 
 @router.get("/api/cache/stats")
-def api_get_cache_stats():
-    """Xem thống kê tỷ lệ trúng Semantic Cache"""
+def api_get_cache_stats(user: AuthUser = Depends(get_current_user)):
+    """Xem thống kê tỷ lệ trúng Semantic Cache (Production yêu cầu Admin)"""
+    is_prod = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
+    if is_prod and (not user.is_authenticated or user.role != "admin"):
+        from fastapi import HTTPException
+        raise HTTPException(403, "Chỉ Admin mới có quyền xem Cache Stats trên Production.")
     return get_semantic_cache().get_stats()
 
 

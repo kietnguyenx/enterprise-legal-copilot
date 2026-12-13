@@ -213,3 +213,97 @@ def test_redline_docx_endpoint_strips_mark_tags_safely():
     finally:
         with _lock:
             SESSIONS.pop(sid, None)
+
+
+def test_require_admin_blocks_unauthenticated_guest_and_alg_none_jwt(monkeypatch):
+    import base64
+    import json
+    import time
+    from fastapi.testclient import TestClient
+    import server
+    from src.auth import decode_supabase_jwt
+
+    client = TestClient(server.app)
+    # 1. Anonymous guest without any credentials must be blocked with 401
+    res_guest = client.post("/api/cache/clear")
+    assert res_guest.status_code == 401
+
+    # 2. Forged alg="none" JWT must be rejected even when SUPABASE_JWT_SECRET is set
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", "unit_test_secret_key_999")
+    b64 = lambda obj: base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+    forged = f"{b64({'alg': 'none', 'typ': 'JWT'})}.{b64({'sub': 'attacker', 'email': 'admin@securedoc.ai', 'exp': time.time() + 3600})}."
+    assert decode_supabase_jwt(forged) is None
+    res_forged = client.post("/api/cache/clear", headers={"Authorization": f"Bearer {forged}"})
+    assert res_forged.status_code == 401
+
+
+def test_pii_vault_does_not_corrupt_longer_digit_sequences():
+    from src.privacy import redact_pii_vault
+
+    sample = "CCCD Bên B: 079203001. Mã hợp đồng tham chiếu: 07920300199999."
+    cleaned, counts, _ = redact_pii_vault(sample)
+    assert "[ID_01]" in cleaned
+    assert "[ID_01]99999" not in cleaned
+    assert counts["id"] == 1
+
+
+def test_db_session_hydration_restores_history_after_memory_wipe():
+    import asyncio
+    import time
+    from src.database import init_db, db_save_session, db_delete_sessions
+    from src.services.session_service import SESSIONS, _lock, hydrate_sessions_from_db
+
+    sid = "test_hydrate_roundtrip"
+    payload = {
+        "id": sid,
+        "owner_id": "local_test_owner",
+        "title": "Hợp đồng thuê kho vận",
+        "file_name": "HD_KhoVan.docx",
+        "file_size": "24 KB",
+        "doc_context": "Điều 1: Đối tượng hợp đồng thuê kho.",
+        "audit": {"risk_score": 65, "risk_level": "MEDIUM RISK", "risk_counts": {"high": 1, "medium": 2, "low": 3}},
+        "pii_vault": {"[PHONE_01]": "0912345678"},
+        "messages": [{"role": "user", "type": "text", "content": "Kiểm tra Điều 1"}],
+        "updated": time.time(),
+    }
+
+    async def _run():
+        await init_db()
+        ok = await db_save_session(payload)
+        assert ok is True
+        with _lock:
+            SESSIONS.pop(sid, None)
+        assert sid not in SESSIONS
+        merged = await hydrate_sessions_from_db()
+        assert merged >= 1
+        assert sid in SESSIONS
+        assert SESSIONS[sid]["doc_context"] == "Điều 1: Đối tượng hợp đồng thuê kho."
+        assert SESSIONS[sid]["audit"]["risk_score"] == 65
+        await db_delete_sessions([sid])
+
+    try:
+        asyncio.run(_run())
+    finally:
+        with _lock:
+            SESSIONS.pop(sid, None)
+
+
+def test_chat_prompt_and_proxy_ip_respect_party_role_and_anti_spoofing():
+    from starlette.requests import Request
+    from src.prompts import build_chat_prompt
+    from src.limiter import get_real_client_ip
+
+    p_emp = build_chat_prompt("", "Điều khoản thử việc này có hợp pháp không?", party_role="employee")
+    p_a = build_chat_prompt("", "Điều khoản thử việc này có hợp pháp không?", party_role="party_a")
+    assert "Người lao động" in p_emp
+    assert "Bên A" in p_a
+    assert p_emp != p_a
+
+    # Client spoofs leftmost X-Forwarded-For, proxy appends real IP at end
+    scope = {
+        "type": "http",
+        "headers": [(b"x-forwarded-for", b"1.2.3.4, 203.0.113.77")],
+        "client": ("10.0.0.1", 50000),
+    }
+    req = Request(scope)
+    assert get_real_client_ip(req) == "203.0.113.77"

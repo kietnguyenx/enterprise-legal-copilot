@@ -8,13 +8,14 @@ import time
 import uuid
 import asyncio
 import hashlib
+import threading
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from src.auth import AuthUser, get_current_user, can_access_session
 from src.config import MAX_UPLOAD_BYTES, resolve_model, format_human_size
-from src.limiter import limiter
+from src.limiter import limiter, get_real_client_ip
 from src.ingestion import extract_text
 from src.privacy import redact_pii_vault, redact_pii_report
 from src.guardrails import check_input_guardrails
@@ -28,14 +29,12 @@ from src.version_diff import compare_contract_texts
 router = APIRouter(tags=["Document Ingestion & Chat Audit"])
 
 GUEST_FREE_LIMIT = 3
+_GUEST_MAX_TRACKED_IPS = 5000
 _GUEST_USAGE: dict[str, int] = {}
 
 
 def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    if forwarded:
-        return forwarded
-    return request.client.host if request.client else "unknown"
+    return get_real_client_ip(request)
 
 
 def _consume_guest_quota_or_raise(request: Request, user: AuthUser):
@@ -51,6 +50,9 @@ def _consume_guest_quota_or_raise(request: Request, user: AuthUser):
             status_code=401,
             detail="GUEST_LIMIT_REACHED: Bạn đã dùng hết 3 lượt trải nghiệm miễn phí. Vui lòng đăng nhập để tiếp tục sử dụng không giới hạn.",
         )
+    if ip not in _GUEST_USAGE and len(_GUEST_USAGE) >= _GUEST_MAX_TRACKED_IPS:
+        for old_ip in list(_GUEST_USAGE.keys())[: _GUEST_MAX_TRACKED_IPS // 2]:
+            _GUEST_USAGE.pop(old_ip, None)
     _GUEST_USAGE[ip] = used + 1
 
 
@@ -73,7 +75,7 @@ async def upload(
     _consume_guest_quota_or_raise(request, user)
     if user.is_authenticated:
         await db_upsert_user(email=user.email, username=user.name, role=user.role)
-    data = file.file.read()
+    data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File vượt quá 15 MB")
 
@@ -173,6 +175,7 @@ class ChatRequest(BaseModel):
     message: str
     model: str | None = None
     pii_guard: bool = True
+    party_role: str = "neutral"
 
 
 @router.post("/api/chat")
@@ -206,6 +209,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         pii_count = sum(counts.values())
 
     selected_model = resolve_model(req.model)
+    selected_role = req.party_role if req.party_role in {"neutral", "party_a", "party_b", "employee"} else "neutral"
 
     with _lock:
         if req.session_id and req.session_id in SESSIONS:
@@ -237,8 +241,9 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         if not context and session.get("audit"):
             context = json.dumps(session["audit"], ensure_ascii=False)
 
-    # Băm toàn bộ nội dung tài liệu (SHA-256) tránh va chạm Cache giữa 2 hợp đồng cùng mẫu bìa
-    doc_hash = hashlib.sha256(context.encode("utf-8")).hexdigest() if context else "no_doc"
+    # Băm toàn bộ nội dung tài liệu + góc nhìn (SHA-256) tránh va chạm Cache giữa 2 hợp đồng hoặc 2 góc nhìn khác nhau
+    raw_doc_key = hashlib.sha256(context.encode("utf-8")).hexdigest() if context else "no_doc"
+    doc_hash = f"{raw_doc_key}::{selected_role}"
 
     # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response)
     cached_result = get_semantic_cache().get(text, doc_context_hash=doc_hash)
@@ -257,6 +262,8 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             session["messages"].append({"role": "assistant", "type": "text", "content": cached_answer})
             session["updated"] = time.time()
             save_store()
+            cached_snapshot = dict(session)
+        await db_save_session(cached_snapshot)
 
         def stream_cached():
             yield cached_answer
@@ -273,19 +280,44 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             },
         )
 
-    # 4. LLM Streaming Response & Telemetry Tracking
+    # 4. LLM Streaming Response & Telemetry Tracking (chạy generator đồng bộ trên worker thread để không chặn asyncio loop)
     t_start = time.time()
 
     async def generate():
         parts = []
         stream_failed = False
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue = asyncio.Queue()
+        _DONE = object()
+
+        def _producer():
+            try:
+                for chunk in chat_followup_stream(
+                    context,
+                    text,
+                    chat_history=history,
+                    model_name=selected_model,
+                    party_role=selected_role,
+                ):
+                    loop.call_soon_threadsafe(q.put_nowait, ("chunk", chunk))
+            except Exception as exc:
+                loop.call_soon_threadsafe(q.put_nowait, ("err", exc))
+            finally:
+                loop.call_soon_threadsafe(q.put_nowait, ("done", _DONE))
+
+        threading.Thread(target=_producer, daemon=True).start()
+
         try:
-            for chunk in chat_followup_stream(context, text, chat_history=history, model_name=selected_model):
-                parts.append(chunk)
-                yield chunk
-        except Exception as exc:
-            stream_failed = True
-            yield f"\n⚠️ Đã xảy ra lỗi khi kết nối mô hình AI: {exc}"
+            while True:
+                kind, payload = await q.get()
+                if kind == "chunk":
+                    parts.append(payload)
+                    yield payload
+                elif kind == "err":
+                    stream_failed = True
+                    yield f"\n⚠️ Đã xảy ra lỗi khi kết nối mô hình AI: {payload}"
+                else:
+                    break
         finally:
             full_reply = "".join(parts).strip()
             duration_ms = (time.time() - t_start) * 1000
