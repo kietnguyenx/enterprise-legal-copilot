@@ -34,6 +34,10 @@ class AuthUser:
     role: str = "lawyer"  # "admin", "lawyer", "auditor", "viewer"
     is_authenticated: bool = False
 
+    @property
+    def is_admin(self) -> bool:
+        return bool(self.is_authenticated and self.role == "admin")
+
 
 def _b64url_decode(segment: str) -> bytes:
     padding = "=" * ((4 - len(segment) % 4) % 4)

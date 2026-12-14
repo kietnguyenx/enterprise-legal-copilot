@@ -12,7 +12,7 @@ from src.legal_kb import get_rag_engine
 from src.llm import check_ollama_status
 from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry
-from src.config import MODELS, has_openrouter_key
+from src.config import MODELS, has_openrouter_key, is_production_env
 from src.routers.audit import get_guest_remaining_uses, GUEST_FREE_LIMIT
 
 router = APIRouter(tags=["Analytics & Observability"])
@@ -80,8 +80,7 @@ async def get_auth_me(request: Request, user: AuthUser = Depends(get_current_use
 async def health_check(user: AuthUser = Depends(get_current_user)):
     """Kiểm tra tình trạng vận hành hệ thống (Production public chỉ trả tối giản, Admin/Local trả chi tiết)"""
     db_health = await check_db_health()
-    is_prod = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
-    if is_prod and not user.is_admin:
+    if is_production_env() and not user.is_admin:
         return {"status": "online"}
 
     rag_engine = get_rag_engine()
@@ -103,8 +102,7 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
 @router.get("/api/telemetry")
 def api_get_telemetry(user: AuthUser = Depends(get_current_user)):
     """Xem số liệu AI Observability: Token usage, Cost ($), p95 Latency (Production yêu cầu Admin)"""
-    is_prod = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
-    if is_prod and (not user.is_authenticated or user.role != "admin"):
+    if is_production_env() and not user.is_admin:
         from fastapi import HTTPException
         raise HTTPException(403, "Chỉ Admin mới có quyền xem Telemetry trên Production.")
     return get_telemetry().get_summary()
@@ -113,8 +111,7 @@ def api_get_telemetry(user: AuthUser = Depends(get_current_user)):
 @router.get("/api/cache/stats")
 def api_get_cache_stats(user: AuthUser = Depends(get_current_user)):
     """Xem thống kê tỷ lệ trúng Semantic Cache (Production yêu cầu Admin)"""
-    is_prod = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
-    if is_prod and (not user.is_authenticated or user.role != "admin"):
+    if is_production_env() and not user.is_admin:
         from fastapi import HTTPException
         raise HTTPException(403, "Chỉ Admin mới có quyền xem Cache Stats trên Production.")
     return get_semantic_cache().get_stats()

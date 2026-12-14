@@ -5,7 +5,7 @@ import socket
 import logging
 import ipaddress
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 import httpx
 from bs4 import BeautifulSoup
 
@@ -105,10 +105,22 @@ def sync_law_from_url(url: str, custom_name: str | None = None) -> dict:
 
     headers = {"User-Agent": USER_AGENT}
     try:
-        with httpx.Client(timeout=20.0, follow_redirects=True) as client:
-            resp = client.get(url, headers=headers)
-            resp.raise_for_status()
-            html_content = resp.text
+        current_url = url
+        with httpx.Client(timeout=20.0, follow_redirects=False) as client:
+            for _ in range(4):
+                resp = client.get(current_url, headers=headers)
+                if resp.is_redirect and resp.headers.get("location"):
+                    next_url = urljoin(current_url, resp.headers["location"])
+                    parsed = _validate_safe_public_url(next_url)
+                    current_url = next_url
+                    continue
+                resp.raise_for_status()
+                html_content = resp.text
+                break
+            else:
+                raise RuntimeError("Quá nhiều lần chuyển hướng (redirect loop).")
+    except ValueError:
+        raise
     except Exception as e:
         raise RuntimeError(f"Không thể kết nối đến đường link: {e}")
 

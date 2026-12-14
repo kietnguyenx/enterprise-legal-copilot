@@ -26,6 +26,15 @@ def has_openrouter_key() -> bool:
         load_dotenv(override=True)
         key = os.getenv("OPENROUTER_API_KEY", "").strip()
     return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme"))
+
+
+def is_production_env() -> bool:
+    """Kiểm tra môi trường Production thống nhất cho cả Render (RENDER) và Docker (ENV / ENVIRONMENT)."""
+    return bool(
+        os.getenv("RENDER")
+        or os.getenv("ENV", "").strip().lower() == "production"
+        or os.getenv("ENVIRONMENT", "").strip().lower() == "production"
+    )
 OPENROUTER_MODELS = [
     {"id": "google/gemma-4-31b-it:free", "label": "Gemma 4 31B (Free)", "provider": "openrouter"},
     {"id": "openrouter/free", "label": "OpenRouter Auto (Free)", "provider": "openrouter"},

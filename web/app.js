@@ -419,7 +419,8 @@
 
     if (auditExecSummary) {
       if (hasAuditData) {
-        auditExecSummary.innerHTML = audit.executive_summary || (audit.summary ? audit.summary.join('<br>') : '');
+        const rawExec = audit.executive_summary || (Array.isArray(audit.summary) ? audit.summary.join('\n') : (audit.summary || ''));
+        auditExecSummary.innerHTML = sanitizeSafeHighlightHtml(rawExec);
       } else {
         const firstAi = (s.messages || []).find(m => m.role === 'assistant');
         auditExecSummary.innerHTML = firstAi ? formatMarkdown(firstAi.content || '') : '';
@@ -430,7 +431,7 @@
     if (countLow) countLow.textContent = counts.low ?? 0;
     if (auditRecText) {
       auditRecText.innerHTML = hasAuditData
-        ? (audit.recommendation || (audit.high_risk ? audit.high_risk.desc : ''))
+        ? sanitizeSafeHighlightHtml(audit.recommendation || (audit.high_risk ? audit.high_risk.desc : ''))
         : '';
     }
 
@@ -508,7 +509,9 @@
     // Quote
     if (auditQuoteTitle) auditQuoteTitle.textContent = `Quote · ${audit.quote_ref || 'Điều 5.2'}`;
     if (auditQuoteBody) {
-      auditQuoteBody.innerHTML = audit.source_quote || '“Bên B vi phạm bất kỳ nghĩa vụ nào sẽ chịu phạt <b>30%</b> tổng giá trị hợp đồng, không phụ thuộc mức thiệt hại thực tế.”';
+      auditQuoteBody.innerHTML = audit.source_quote
+        ? sanitizeSafeHighlightHtml(audit.source_quote)
+        : '“Bên B vi phạm bất kỳ nghĩa vụ nào sẽ chịu phạt <b>30%</b> tổng giá trị hợp đồng, không phụ thuộc mức thiệt hại thực tế.”';
     }
 
     // Redline Diff
@@ -690,14 +693,19 @@
         body: formData,
       });
       if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
         if (res.status === 401) {
-          const modal = document.getElementById('guest-limit-modal');
-          if (modal) {
-            modal.style.display = 'flex';
-            return;
+          if (String(err.detail || '').includes('GUEST_LIMIT_REACHED')) {
+            const modal = document.getElementById('guest-limit-modal');
+            if (modal) {
+              modal.style.display = 'flex';
+              return;
+            }
+          } else {
+            localStorage.removeItem('securedoc_access_token');
+            throw new Error(err.detail || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
           }
         }
-        const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || 'Lỗi khi tải file lên');
       }
       const data = await res.json();
@@ -823,14 +831,18 @@
       if (newSid) currentSessionId = newSid;
 
       if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
         if (res.status === 401) {
-          const modal = document.getElementById('guest-limit-modal');
-          if (modal) modal.style.display = 'flex';
-          if (onChunk) onChunk('🔒 Bạn đã dùng hết 3 lượt trải nghiệm miễn phí. Vui lòng đăng nhập để tiếp tục sử dụng không giới hạn.');
-          if (onDone) onDone();
+          if (String(err.detail || '').includes('GUEST_LIMIT_REACHED')) {
+            const modal = document.getElementById('guest-limit-modal');
+            if (modal) modal.style.display = 'flex';
+            if (onChunk) onChunk('🔒 Bạn đã dùng hết 3 lượt trải nghiệm miễn phí. Vui lòng đăng nhập để tiếp tục sử dụng không giới hạn.');
+          } else {
+            localStorage.removeItem('securedoc_access_token');
+            if (onChunk) onChunk(`🔒 ${err.detail || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'}`);
+          }
           return;
         }
-        const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || 'Lỗi từ máy chủ AI');
       }
 
@@ -1500,9 +1512,17 @@
       .replace(/"/g, '&quot;');
   }
 
+  function sanitizeSafeHighlightHtml(str) {
+    if (!str) return '';
+    return escapeHtml(str)
+      .replace(/&lt;mark&gt;([\s\S]*?)&lt;\/mark&gt;/gi, '<mark>$1</mark>')
+      .replace(/&lt;b&gt;([\s\S]*?)&lt;\/b&gt;/gi, '<b>$1</b>')
+      .replace(/\n/g, '<br>');
+  }
+
   function formatMarkdown(text) {
     if (!text) return '';
-    return text
+    return escapeHtml(text)
       .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
       .replace(/\*(.*?)\*/g, '<i>$1</i>')
       .replace(/`([^`]+)`/g, '<span class="pii">$1</span>')
@@ -1576,7 +1596,7 @@
             <div style="${cardStyle}">
               <div style="font-size:11px;color:#64748B;font-weight:600;">TỔNG REQUEST AI</div>
               <div style="font-size:20px;font-weight:700;color:#0F2147;margin-top:4px;">${tel.total_requests ?? 0}</div>
-              <div style="font-size:11px;color:#64748B;">Độ trễ p95: <b>${tel.p95_latency_ms ?? 0} ms</b></div>
+              <div style="font-size:11px;color:#64748B;">Độ trễ p95: <b>${tel.latency_p95_ms ?? tel.p95_latency_ms ?? 0} ms</b></div>
             </div>
             <div style="${cardStyle}">
               <div style="font-size:11px;color:#64748B;font-weight:600;">SEMANTIC CACHE HIT</div>
@@ -1585,7 +1605,7 @@
             </div>
             <div style="${cardStyle}">
               <div style="font-size:11px;color:#64748B;font-weight:600;">CHI PHÍ &amp; TOKEN</div>
-              <div style="font-size:20px;font-weight:700;color:#0F2147;margin-top:4px;">$${tel.estimated_total_cost_usd ?? 0}</div>
+              <div style="font-size:20px;font-weight:700;color:#0F2147;margin-top:4px;">$${tel.total_cost_usd ?? tel.estimated_total_cost_usd ?? 0}</div>
               <div style="font-size:11px;color:#059669;">Tiết kiệm Cache: <b>$${cache.saved_cost_usd ?? 0}</b></div>
             </div>
           `;

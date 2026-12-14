@@ -8,16 +8,19 @@ Hệ thống giám sát chỉ số AI (AI Observability) cho SecureDoc AI:
 
 import time
 import json
+import threading
 from pathlib import Path
 from typing import Dict, Any, List
 
 TELEMETRY_FILE = Path(__file__).parent.parent / "data" / ".telemetry_stats.json"
 
-# Bảng giá chuẩn Google Gemini Cloud API (per 1,000,000 tokens)
+# Bảng giá chuẩn Google Gemini Cloud API & OpenRouter Free / Local Ollama (per 1,000,000 tokens)
 GEMINI_PRICING = {
     "gemini-3.5-flash": {"input_per_m": 0.075, "output_per_m": 0.30},
     "gemini-3.8-flash": {"input_per_m": 0.10, "output_per_m": 0.40},
     "gemini-3.5-flash-lite": {"input_per_m": 0.0375, "output_per_m": 0.15},
+    "google/gemma-4-31b-it:free": {"input_per_m": 0.0, "output_per_m": 0.0},
+    "openrouter/free": {"input_per_m": 0.0, "output_per_m": 0.0},
     "ollama:qwen3.5": {"input_per_m": 0.0, "output_per_m": 0.0},  # Local Ollama = $0
     "qwen3.5:local": {"input_per_m": 0.0, "output_per_m": 0.0},
 }
@@ -33,6 +36,8 @@ def estimate_tokens(text: str) -> int:
 
 def calculate_cost(input_tokens: int, output_tokens: int, model_name: str = "gemini-3.5-flash") -> float:
     """Tính chi phí ước tính theo USD"""
+    if (model_name or "").endswith(":free"):
+        return 0.0
     pricing = GEMINI_PRICING.get(model_name, GEMINI_PRICING["gemini-3.5-flash"])
     input_cost = (input_tokens / 1_000_000) * pricing["input_per_m"]
     output_cost = (output_tokens / 1_000_000) * pricing["output_per_m"]
@@ -47,6 +52,7 @@ class TelemetryTracker:
         self.total_output_tokens = 0
         self.total_cost_usd = 0.0
         self.total_requests = 0
+        self._lock = threading.Lock()
         self._load()
 
     def _load(self):
@@ -71,7 +77,9 @@ class TelemetryTracker:
                 "total_requests": self.total_requests,
                 "records": self.records[-self.max_records:],
             }
-            TELEMETRY_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp_path = TELEMETRY_FILE.with_suffix(".tmp")
+            tmp_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp_path.replace(TELEMETRY_FILE)
         except Exception:
             pass
 
@@ -104,16 +112,17 @@ class TelemetryTracker:
             "timestamp": time.time(),
         }
 
-        self.records.append(entry)
-        self.total_input_tokens += in_tokens
-        self.total_output_tokens += out_tokens
-        self.total_cost_usd += cost
-        self.total_requests += 1
+        with self._lock:
+            self.records.append(entry)
+            self.total_input_tokens += in_tokens
+            self.total_output_tokens += out_tokens
+            self.total_cost_usd += cost
+            self.total_requests += 1
 
-        if len(self.records) > self.max_records:
-            self.records = self.records[-self.max_records:]
+            if len(self.records) > self.max_records:
+                self.records = self.records[-self.max_records:]
 
-        self._save()
+            self._save()
         return entry
 
     def get_summary(self) -> Dict[str, Any]:

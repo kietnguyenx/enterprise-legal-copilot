@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 from slowapi import _rate_limit_exceeded_handler
 
-from src.config import WEB_DIR
+from src.config import WEB_DIR, is_production_env
 from src.database import init_db
 from src.services.session_service import hydrate_sessions_from_db
 from src.limiter import limiter
@@ -32,8 +32,8 @@ async def lifespan(app: FastAPI):
     yield
 
 
-# Trên môi trường Production (Render), tắt Swagger /docs, /redoc và /openapi.json để không lộ cấu trúc API
-IS_PRODUCTION = bool(os.getenv("RENDER") or os.getenv("ENV", "").lower() == "production")
+# Trên môi trường Production (Render / Docker), tắt Swagger /docs, /redoc và /openapi.json để không lộ cấu trúc API
+IS_PRODUCTION = is_production_env()
 ENABLE_API_DOCS = os.getenv("ENABLE_API_DOCS", "false" if IS_PRODUCTION else "true").lower() == "true"
 
 # Khởi tạo ứng dụng FastAPI chính

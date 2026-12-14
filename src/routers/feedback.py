@@ -45,8 +45,8 @@ class FeedbackRequest(BaseModel):
 
 
 @router.post("/api/feedback")
-async def api_submit_feedback(req: FeedbackRequest):
-    """Lưu phản hồi Human-in-the-Loop (HITL) phục vụ đánh giá và Fine-tuning DPO"""
+async def api_submit_feedback(req: FeedbackRequest, user: AuthUser = Depends(get_current_user)):
+    """Lưu phản hồi Human-in-the-Loop (HITL) phục vụ đánh giá và Fine-tuning DPO (có kiểm tra quyền sở hữu phiên)"""
     if not req.session_id or not req.session_id.strip():
         raise HTTPException(400, "session_id không được để trống")
     if req.rating not in ("like", "dislike"):
@@ -55,6 +55,8 @@ async def api_submit_feedback(req: FeedbackRequest):
     with _lock:
         if req.session_id in SESSIONS:
             sess = SESSIONS[req.session_id]
+            if not can_access_session(sess, user):
+                raise HTTPException(403, "Bạn không có quyền gửi đánh giá vào phiên của người dùng khác")
             if "feedbacks" not in sess:
                 sess["feedbacks"] = []
             sess["feedbacks"].append({

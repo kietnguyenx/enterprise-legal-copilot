@@ -307,3 +307,101 @@ def test_chat_prompt_and_proxy_ip_respect_party_role_and_anti_spoofing():
     }
     req = Request(scope)
     assert get_real_client_ip(req) == "203.0.113.77"
+
+
+def test_production_health_and_telemetry_rbac(monkeypatch):
+    from fastapi.testclient import TestClient
+    import server
+    from src.auth import _get_admin_emails
+
+    monkeypatch.setenv("RENDER", "true")
+    client = TestClient(server.app)
+
+    # Public liveness probe on Render must return 200 minimal payload (not crash 500 or leak internals)
+    r_pub = client.get("/api/health")
+    assert r_pub.status_code == 200
+    assert r_pub.json() == {"status": "online"}
+
+    # Non-admin blocked from production telemetry
+    r_tel_pub = client.get("/api/telemetry")
+    assert r_tel_pub.status_code == 403
+
+    # Admin still sees full diagnostics
+    admin_email = next(iter(_get_admin_emails()))
+    r_adm = client.get("/api/health", headers={"X-User-Email": admin_email})
+    assert r_adm.status_code == 200
+    assert "database" in r_adm.json()
+
+
+def test_ssrf_blocks_redirect_to_localhost(monkeypatch):
+    import httpx
+    import pytest
+    from src.legal_sync import sync_law_from_url
+
+    class _FakeResp:
+        is_redirect = True
+        headers = {"location": "http://127.0.0.1:8000/api/health"}
+        text = ""
+
+        def raise_for_status(self):
+            pass
+
+    class _FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, headers=None):
+            return _FakeResp()
+
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+    with pytest.raises(ValueError, match="SSRF"):
+        sync_law_from_url("https://example.com/public-law")
+
+
+def test_feedback_blocks_cross_user_session_and_free_models_cost_zero():
+    from fastapi.testclient import TestClient
+    import server
+    from src.services.session_service import SESSIONS, _lock
+    from src.telemetry import calculate_cost
+
+    assert calculate_cost(10000, 5000, "google/gemma-4-31b-it:free") == 0.0
+    assert calculate_cost(10000, 5000, "openrouter/free") == 0.0
+
+    sid = "test_owner_only_feedback"
+    with _lock:
+        SESSIONS[sid] = {
+            "id": sid,
+            "owner_id": "local_owner_abc",
+            "title": "Private",
+            "messages": [],
+        }
+    try:
+        client = TestClient(server.app)
+        res = client.post(
+            "/api/feedback",
+            headers={"X-User-Email": "stranger@othercompany.vn"},
+            json={"session_id": sid, "rating": "dislike", "user_correction": "spam"},
+        )
+        assert res.status_code == 403
+    finally:
+        with _lock:
+            SESSIONS.pop(sid, None)
+
+
+def test_bm25_preindexed_search_is_fast_and_accurate():
+    import time
+    from src.legal_kb import get_rag_engine
+
+    engine = get_rag_engine()
+    assert len(engine._bm25_tfs) == len(engine.documents) >= 500
+    t0 = time.perf_counter()
+    hits = engine._bm25_search("mức phạt vi phạm tối đa 8% giá trị phần nghĩa vụ bị vi phạm Điều 301", top_k=3)
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert hits and any("301" in str(h.get("article", "")) for h in hits)
+    assert elapsed_ms < 25.0
