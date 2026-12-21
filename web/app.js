@@ -1735,7 +1735,7 @@
           });
           const data = await res.json();
           if (res.ok) {
-            if (statusBox) statusBox.textContent = `✅ Đồng bộ thành công! Đã thêm ${data.new_articles_added ?? 0} điều luật mới.`;
+            if (statusBox) statusBox.textContent = `✅ Đồng bộ thành công! Đã thêm ${data.newly_added ?? data.new_articles_added ?? 0} điều luật mới.`;
             loadLawsList();
           } else {
             if (statusBox) statusBox.textContent = `❌ Lỗi: ${data.detail || 'Không thể cào link'}`;

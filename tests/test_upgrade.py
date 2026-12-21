@@ -115,7 +115,7 @@ def test_all_bundled_laws_are_moj_reviewed_central_statutes():
     from pathlib import Path
 
     laws_dir = Path(__file__).resolve().parent.parent / "data" / "laws"
-    json_files = sorted(laws_dir.glob("*.json"))
+    json_files = [fp for fp in sorted(laws_dir.glob("*.json")) if fp.name != "index_manifest.json"]
     assert json_files, "Kho luật không được để trống"
     total = 0
     for fp in json_files:
@@ -405,3 +405,188 @@ def test_bm25_preindexed_search_is_fast_and_accurate():
     elapsed_ms = (time.perf_counter() - t0) * 1000
     assert hits and any("301" in str(h.get("article", "")) for h in hits)
     assert elapsed_ms < 25.0
+
+
+def test_candidate_index_validation_atomic_swap_and_rollback(tmp_path):
+    import numpy as np
+    import pytest
+    from src.legal_kb import LegalRAGEngine
+
+    engine = LegalRAGEngine.__new__(LegalRAGEngine)
+    engine.laws_dir = tmp_path
+    engine.documents = []
+    engine.embeddings = None
+    engine._bm25_tfs, engine._bm25_dfs, engine._bm25_avgdl = [], {}, 1.0
+
+    docs_v1 = [
+        {
+            "law_id": "LTM_301",
+            "law_name": "Luật Thương mại 2005",
+            "article": "Điều 301",
+            "title": "Mức phạt vi phạm",
+            "content": "Mức phạt đối với vi phạm nghĩa vụ hợp đồng không quá 8% giá trị phần nghĩa vụ bị vi phạm.",
+            "reviewed_by_moj": True,
+            "eff_status": "Còn hiệu lực",
+            "source_url": "https://vbpl.vn/van-ban/chi-tiet/van-ban--26117",
+        }
+    ]
+    vecs_v1 = np.ones((1, 8), dtype=np.float32)
+    m1 = engine.publish_candidate_index(
+        docs_v1,
+        vecs_v1,
+        corpus_hash="hash_v1_12345678",
+        strict_moj=True,
+        min_recall_at_5=1.0,
+        smoke_queries=[("mức phạt vi phạm tối đa 8%", "301")],
+    )
+    assert engine.cache_path.exists()
+    assert engine.manifest_path.exists()
+    assert m1["article_count"] == 1
+    assert m1["embedding_dim"] == 8
+
+    # Rejected candidate (unreviewed draft) MUST NOT overwrite active index
+    bad_docs = [{**docs_v1[0], "reviewed_by_moj": False}]
+    with pytest.raises(ValueError, match="kiểm duyệt Bộ Tư pháp"):
+        engine.publish_candidate_index(bad_docs, vecs_v1, corpus_hash="bad_hash", strict_moj=True, smoke_queries=[])
+    assert not engine.candidate_cache_path.exists()
+    assert engine.get_index_manifest()["corpus_hash"] == "hash_v1_12345678"
+
+    # Publish v2 -> creates .vector_cache.prev.pkl -> rollback restores v1
+    docs_v2 = docs_v1 + [
+        {
+            "law_id": "BLDS_468",
+            "law_name": "Bộ luật Dân sự 2015",
+            "article": "Điều 468",
+            "title": "Lãi suất",
+            "content": "Lãi suất vay theo thỏa thuận không vượt quá 20%/năm.",
+            "reviewed_by_moj": True,
+            "eff_status": "Còn hiệu lực",
+            "source_url": "https://vbpl.vn/van-ban/chi-tiet/van-ban--95942",
+        }
+    ]
+    vecs_v2 = np.ones((2, 8), dtype=np.float32)
+    m2 = engine.publish_candidate_index(
+        docs_v2,
+        vecs_v2,
+        corpus_hash="hash_v2_87654321",
+        strict_moj=True,
+        min_recall_at_5=1.0,
+        smoke_queries=[("mức phạt vi phạm 8%", "301"), ("lãi suất vay 20%", "468")],
+    )
+    assert m2["article_count"] == 2
+    assert engine.prev_cache_path.exists()
+
+    rolled = engine.rollback_index()
+    assert rolled["article_count"] == 1
+    assert len(engine.documents) == 1
+
+
+def test_ci_deterministic_eval_gate_runs_offline():
+    from scripts.eval_rag import run_ci_gate
+
+    report = run_ci_gate(min_bm25_recall5=0.90)
+    assert report["passed"] is True
+    assert report["corpus_articles"] >= 500
+    assert report["bm25_smoke"]["recall_at_5"] >= 0.90
+    assert report["pii_accuracy_pct"] == 100.0
+    assert report["guardrails_block_rate_pct"] == 100.0
+
+
+def test_langfuse_optional_tracing_and_prompt_versioning(monkeypatch):
+    import src.telemetry as tel
+    from src.prompts import PROMPT_VERSION
+
+    dispatched = []
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-real-unit-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-real-unit-test")
+    monkeypatch.setattr(tel, "_dispatch_langfuse_batch", lambda batch, pub, sec, host: (dispatched.append((batch, pub, host)) or True))
+
+    assert tel.is_langfuse_enabled() is True
+    trace = tel.AuditTraceContext(
+        "unit_test_contract_audit",
+        prompt_version=PROMPT_VERSION,
+        perspective_lens="party_b",
+        model_name="google/gemma-4-31b-it:free",
+        cache_hit=False,
+        session_id="sess_lf_01",
+    )
+    trace.add_span("ETL/OCR", duration_ms=12.4)
+    trace.add_span("PII Redact", duration_ms=1.8, metadata={"masked": 2})
+    trace.add_span("Hybrid RAG + Rerank", duration_ms=18.2)
+    trace.add_span("Auditor LLM", kind="GENERATION", model="google/gemma-4-31b-it:free", duration_ms=920.5)
+    summary = trace.finish(sync_flush=True, metadata={"risk_score": 74})
+
+    assert summary["langfuse_flushed"] is True
+    assert f"prompt:{PROMPT_VERSION}" in summary["tags"]
+    assert "lens:party_b" in summary["tags"]
+    assert "provider:openrouter" in summary["tags"]
+    assert len(dispatched) == 1
+    batch_events = dispatched[0][0]
+    event_types = [e["type"] for e in batch_events]
+    assert "trace-create" in event_types
+    assert "span-create" in event_types
+    assert "generation-create" in event_types
+
+
+def test_mcp_legal_server_tools_and_jsonrpc():
+    import json
+    from src.mcp_legal_server import handle_jsonrpc_message
+
+    init_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert init_resp["result"]["serverInfo"]["name"] == "securedoc-ai-legal-kb"
+
+    list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    tool_names = {t["name"] for t in list_resp["result"]["tools"]}
+    assert tool_names == {"search_vietnamese_law", "redact_pii", "detect_contract_contradictions"}
+
+    law_call = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "search_vietnamese_law", "arguments": {"query": "mức phạt vi phạm tối đa 8%", "top_k": 3}},
+        }
+    )
+    assert law_call["result"]["isError"] is False
+    law_payload = json.loads(law_call["result"]["content"][0]["text"])
+    assert law_payload["count"] >= 1
+    assert any("301" in str(r.get("article", "")) for r in law_payload["results"])
+
+    pii_call = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "redact_pii", "arguments": {"text": "Liên hệ 0912345678, giá trị hợp đồng 500000000 VND."}},
+        }
+    )
+    pii_payload = json.loads(pii_call["result"]["content"][0]["text"])
+    assert "[PHONE_01]" in pii_payload["redacted_text"]
+    assert "500000000" in pii_payload["redacted_text"]
+
+    contra_call = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "detect_contract_contradictions",
+                "arguments": {"text": "Điều 2\nGiá trị hợp đồng: 100.000.000 VNĐ (Bằng chữ: Hai trăm triệu đồng)."},
+            },
+        }
+    )
+    contra_payload = json.loads(contra_call["result"]["content"][0]["text"])
+    assert contra_payload["count"] >= 1
+
+
+def test_provider_ab_comparison_skips_unconfigured_cleanly(monkeypatch):
+    from scripts.eval_rag import run_provider_comparison
+    import src.llm.ollama_provider as ol
+
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy_ci_key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "your_openrouter_api_key_here")
+    monkeypatch.setattr(ol, "check_ollama_status", lambda force=False: False)
+
+    summary = run_provider_comparison(models=["gemini-3.5-flash-lite", "openrouter/free", "ollama:qwen3.5"])
+    assert summary["clauses_in_sample"] == 4
+    assert all(r["status"].startswith("skipped") for r in summary["results"])

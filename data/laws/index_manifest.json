@@ -1,0 +1,19 @@
+{
+  "version": "2.1.0-2f9c90c7",
+  "schema_version": "2.1.0",
+  "built_at": "2026-12-21T13:34:35Z",
+  "article_count": 591,
+  "embedding_model": "gemini-embedding-001",
+  "embedding_dim": 3072,
+  "corpus_hash": "2f9c90c7771f221090b4e1e637de66c8",
+  "sha256": "05c9c968c7f2bb0dd1b3b974273700a4c7f6423ee5664efdf1ec6a8e0d218825",
+  "rollback_available": true,
+  "validation": {
+    "provenance_verified": true,
+    "moj_articles_checked": 591,
+    "embeddings_count": 591,
+    "embedding_dim": 3072,
+    "smoke_bm25_recall_at_5": 1.0,
+    "min_recall_at_5_gate": 0.9
+  }
+}

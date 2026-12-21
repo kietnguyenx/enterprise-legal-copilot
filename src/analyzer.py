@@ -5,6 +5,7 @@ Coordinates Document Ingestion, Legal RAG, Prompts, and Hybrid LLM Router.
 """
 import re
 import json
+import time
 import logging
 from dotenv import load_dotenv
 
@@ -15,8 +16,9 @@ from src.legal_verifier import (
     retrieve_laws_multi_query,
     verify_and_reconcile_audit,
 )
-from src.prompts import build_chat_prompt, build_audit_prompt
+from src.prompts import PROMPT_VERSION, build_chat_prompt, build_audit_prompt
 from src.llm import check_ollama_status, call_with_fallback, stream_with_fallback
+from src.telemetry import AuditTraceContext, infer_provider
 
 load_dotenv()
 
@@ -155,31 +157,79 @@ def _audit_missed_clauses_patch(
         return []
 
 
-def audit_document(cleaned_text: str, model_name: str = "gemini-3.5-flash", party_role: str = "neutral") -> dict:
+def audit_document(
+    cleaned_text: str,
+    model_name: str = "gemini-3.5-flash",
+    party_role: str = "neutral",
+    trace: AuditTraceContext | None = None,
+) -> dict:
     """
-    Pipeline 3 giai đoạn chuẩn hóa & chống ảo giác:
+    Pipeline 3 giai đoạn chuẩn hóa & chống ảo giác (kèm Langfuse/Observability Span Tracing):
     1. Clause Extractor Agent (0-token): Bóc tách chính xác danh sách Điều khoản gốc.
     2. Clause-Level Multi-Query RAG (0-token): Truy xuất top 6 điều luật Việt Nam khớp từng Điều khoản.
     3. Legal Auditor LLM + Verification Critic Agent (tự đồng bộ số liệu, xác minh nguyên văn, tự vá điều khoản bị sót).
     """
+    own_trace = trace is None
+    if own_trace:
+        trace = AuditTraceContext(
+            "contract_audit",
+            prompt_version=PROMPT_VERSION,
+            perspective_lens=party_role,
+            model_name=model_name,
+            cache_hit=False,
+        )
+
     rag_engine = get_rag_engine()
 
     # Giai đoạn 1: Bóc tách cấu trúc Điều khoản gốc
+    t0 = time.perf_counter()
     extracted_clauses = extract_document_clauses(cleaned_text)
     clause_checklist = format_clause_checklist_for_prompt(extracted_clauses)
+    trace.add_span(
+        "Clause Extractor",
+        duration_ms=(time.perf_counter() - t0) * 1000.0,
+        metadata={"extracted_clauses_count": len(extracted_clauses)},
+    )
 
     # Giai đoạn 2: Clause-Level Multi-Query Legal RAG (khắc phục sót luật ở hợp đồng dài)
+    t_rag = time.perf_counter()
     relevant_laws = retrieve_laws_multi_query(rag_engine, cleaned_text, extracted_clauses, max_laws=5)
     legal_grounding_text = rag_engine.format_laws_for_prompt(relevant_laws)
+    trace.add_span(
+        "Hybrid RAG + Rerank",
+        duration_ms=(time.perf_counter() - t_rag) * 1000.0,
+        input_preview=cleaned_text[:300],
+        output_preview=", ".join(f"{x.get('law_name')} {x.get('article')}" for x in relevant_laws),
+        metadata={"retrieved_laws_count": len(relevant_laws)},
+    )
 
     # Giai đoạn 3: Thẩm định chính kèm Checklist bắt buộc
+    t_aud = time.perf_counter()
     prompt = build_audit_prompt(cleaned_text, legal_grounding_text, clause_checklist=clause_checklist, party_role=party_role)
     response_text = call_with_fallback(prompt, primary_model=model_name, json_mode=True)
     data = _safe_parse_audit_json(response_text)
+    trace.add_span(
+        "Auditor LLM",
+        kind="GENERATION",
+        model=model_name,
+        duration_ms=(time.perf_counter() - t_aud) * 1000.0,
+        input_preview=prompt[:350],
+        output_preview=response_text[:350],
+        metadata={"prompt_version": PROMPT_VERSION, "party_role": party_role},
+    )
 
+    t_contra = time.perf_counter()
     from src.contradictions import detect_internal_contradictions
     data["internal_contradictions"] = detect_internal_contradictions(cleaned_text)
+    trace.add_span(
+        "Contradiction Detector",
+        duration_ms=(time.perf_counter() - t_contra) * 1000.0,
+        metadata={"contradictions_count": len(data["internal_contradictions"])},
+    )
     data["party_role"] = party_role
+    data["prompt_version"] = PROMPT_VERSION
+    data["provider"] = infer_provider(model_name)
+    data["model_used"] = model_name
 
     # Independent Devil's Advocate pass: emit concrete counterparty arguments and clause text.
     red_team_prompt = f"""
@@ -188,12 +238,29 @@ DỰ THẢO: {cleaned_text[:18000]}
 CĂN CỨ RAG: {legal_grounding_text[:8000]}
 Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument":"...","clause_ref":"...","proposed_guardrail":"...","severity":"high|medium|low"}}]}}
 """
+    t_rt = time.perf_counter()
     try:
-        red_team = _safe_parse_audit_json(call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True))
+        rt_raw = call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True)
+        red_team = _safe_parse_audit_json(rt_raw)
         data["devils_advocate"] = red_team.get("findings", [])[:5]
+        trace.add_span(
+            "Red-Team Agent",
+            kind="GENERATION",
+            model=model_name,
+            duration_ms=(time.perf_counter() - t_rt) * 1000.0,
+            output_preview=rt_raw[:350],
+            metadata={"findings_count": len(data["devils_advocate"])},
+        )
     except Exception as e:
         logging.warning("Devil's Advocate pass không khả dụng: %s", e)
         data["devils_advocate"] = []
+        trace.add_span(
+            "Red-Team Agent",
+            kind="GENERATION",
+            model=model_name,
+            duration_ms=(time.perf_counter() - t_rt) * 1000.0,
+            metadata={"error": str(e)},
+        )
 
     data["retrieved_laws"] = [
         {
@@ -206,6 +273,7 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
     ]
 
     # Giai đoạn 4: Critic Verification Agent (0-token kiểm định trích dẫn & độ phủ điều khoản)
+    t_ver = time.perf_counter()
     data = verify_and_reconcile_audit(data, cleaned_text, extracted_clauses, relevant_laws)
 
     # Giai đoạn 5 (Conditional Self-Healing): Chỉ gọi bổ sung nếu phát hiện sót Điều khoản thật sự
@@ -216,11 +284,31 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
         missed_objs = [c for c in extracted_clauses if c["ref"].lower() in missed_set]
         if missed_objs:
             logging.info(f"🔄 Self-Healing Agent phát hiện sót {len(missed_objs)} điều khoản, đang rà bổ sung...")
+            t_sh = time.perf_counter()
             patched_clauses = _audit_missed_clauses_patch(missed_objs, legal_grounding_text, model_name=model_name)
+            trace.add_span(
+                "Self-Healing Critic",
+                kind="GENERATION",
+                model=model_name,
+                duration_ms=(time.perf_counter() - t_sh) * 1000.0,
+                metadata={"missed_count": len(missed_objs), "healed_count": len(patched_clauses)},
+            )
             if patched_clauses:
                 data.setdefault("clauses", []).extend(patched_clauses)
                 data = verify_and_reconcile_audit(data, cleaned_text, extracted_clauses, relevant_laws)
                 data["verification"]["self_healed_clauses"] = len(patched_clauses)
+
+    trace.add_span(
+        "Citation Verifier",
+        duration_ms=(time.perf_counter() - t_ver) * 1000.0,
+        metadata={
+            "coverage_pct": (data.get("verification") or {}).get("coverage_pct"),
+            "quote_verified": (data.get("verification") or {}).get("quote_verified"),
+        },
+    )
+    data["trace_id"] = trace.trace_id
+    if own_trace:
+        trace.finish(metadata={"risk_score": data.get("risk_score")})
 
     return data
 

@@ -1,7 +1,9 @@
 """
 SecureDoc AI — Enterprise Prompt Engineering Module
-Contains system prompts, schema templates, and prompt builders for audit and chat.
+Contains versioned system prompts, schema templates, and prompt builders for audit and chat.
 """
+
+PROMPT_VERSION = "v2.1"
 
 _ROLE_GUIDANCE_MAP = {
     "party_a": "Ưu tiên góc nhìn Bên A (bên giao / cho thuê / doanh nghiệp): nghiệm thu chặt, quyền chấm dứt hợp lý, chế tài trong giới hạn luật và bảo hành.",

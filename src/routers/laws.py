@@ -122,3 +122,23 @@ def api_search_laws(q: str, top_k: int = Query(4, ge=1, le=20)):
         "count": len(results),
         "results": results
     }
+
+
+@router.get("/api/laws/manifest")
+def api_get_laws_manifest():
+    """Trả về thông tin phiên bản, mã băm SHA-256 và kết quả kiểm định của Vector Index hiện hành."""
+    engine = get_rag_engine()
+    return engine.get_index_manifest()
+
+
+@router.post("/api/laws/rollback")
+def api_rollback_laws_index(_admin: AuthUser = Depends(require_admin)):
+    """Khôi phục nguyên tử Vector Index về bản sao lưu gần nhất (.vector_cache.prev.pkl) — Chỉ Admin."""
+    engine = get_rag_engine()
+    try:
+        manifest = engine.rollback_index()
+        return {"status": "rolled_back", "manifest": manifest}
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:
+        raise HTTPException(500, f"Rollback thất bại: {e}")

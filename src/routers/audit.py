@@ -20,7 +20,8 @@ from src.ingestion import extract_text
 from src.privacy import redact_pii_vault, redact_pii_report
 from src.guardrails import check_input_guardrails
 from src.cache import get_semantic_cache
-from src.telemetry import get_telemetry
+from src.telemetry import get_telemetry, AuditTraceContext
+from src.prompts import PROMPT_VERSION
 from src.database import db_save_session, db_upsert_user
 from src.analyzer import audit_document, chat_followup_stream
 from src.services.session_service import SESSIONS, _lock, save_store, format_public_session
@@ -82,6 +83,21 @@ async def upload(
     buf = io.BytesIO(data)
     buf.name = file.filename or "tai_lieu"
 
+    selected_model = resolve_model(model)
+    if party_role not in {"neutral", "party_a", "party_b", "employee"}:
+        raise HTTPException(400, "party_role không hợp lệ")
+
+    sid = uuid.uuid4().hex[:12]
+    trace = AuditTraceContext(
+        "contract_upload_audit",
+        prompt_version=PROMPT_VERSION,
+        perspective_lens=party_role,
+        model_name=selected_model,
+        cache_hit=False,
+        session_id=sid,
+        user_id=user.id,
+    )
+
     # 1. Bóc tách nội dung tài liệu (offload sang thread pool để không chặn event loop)
     t_ingest_start = time.time()
     try:
@@ -89,6 +105,7 @@ async def upload(
     except ValueError as e:
         raise HTTPException(400, str(e))
     ingest_ms = (time.time() - t_ingest_start) * 1000
+    trace.add_span("ETL/OCR", duration_ms=ingest_ms, metadata={"file_name": buf.name, "bytes": len(data)})
 
     # 2. Lớp khiên bảo mật Smart PII Token Vault
     t_pii_start = time.time()
@@ -98,17 +115,23 @@ async def upload(
     else:
         cleaned, pii = raw_text, {}
     pii_ms = (time.time() - t_pii_start) * 1000
+    trace.add_span("PII Redact", duration_ms=pii_ms, metadata={"pii_guard": pii_guard, "masked_counts": pii})
 
     # 3. Phân tích & Thẩm định rủi ro qua Hybrid LLM (offload sang thread pool tránh treo FastAPI)
-    selected_model = resolve_model(model)
-    if party_role not in {"neutral", "party_a", "party_b", "employee"}:
-        raise HTTPException(400, "party_role không hợp lệ")
     t_llm_start = time.time()
     try:
-        audit = await asyncio.to_thread(audit_document, cleaned, model_name=selected_model, party_role=party_role)
+        audit = await asyncio.to_thread(
+            audit_document,
+            cleaned,
+            model_name=selected_model,
+            party_role=party_role,
+            trace=trace,
+        )
     except Exception as e:
+        trace.finish(metadata={"error": str(e)})
         raise HTTPException(502, f"AI không thẩm định được tài liệu: {e}")
     llm_ms = (time.time() - t_llm_start) * 1000
+    trace.finish(metadata={"file_name": buf.name, "risk_score": audit.get("risk_score")})
 
     # Ghi nhận Telemetry Observability
     get_telemetry().record_request(
@@ -117,9 +140,11 @@ async def upload(
         input_text=cleaned[:20000],
         output_text=json.dumps(audit, ensure_ascii=False),
         latency_breakdown={"ingest_ms": ingest_ms, "pii_ms": pii_ms, "llm_ms": llm_ms},
+        prompt_version=PROMPT_VERSION,
+        perspective_lens=party_role,
+        trace_id=trace.trace_id,
     )
 
-    sid = uuid.uuid4().hex[:12]
     session = {
         "id": sid,
         "owner_id": user.id,
@@ -127,6 +152,7 @@ async def upload(
         "title": f"Thẩm định {buf.name.rsplit('.', 1)[0]}"[:60],
         "file_name": buf.name,
         "file_size": format_human_size(len(data)),
+        "prompt_version": PROMPT_VERSION,
         "doc_context": cleaned,
         "audit": audit,
         "pii": pii,
@@ -246,16 +272,32 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
     doc_hash = f"{raw_doc_key}::{selected_role}"
 
     # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response)
+    t_cache = time.perf_counter()
     cached_result = get_semantic_cache().get(text, doc_context_hash=doc_hash)
+    cache_ms = (time.perf_counter() - t_cache) * 1000.0
     if cached_result:
         cached_answer, similarity = cached_result
+        c_trace = AuditTraceContext(
+            "legal_chat_turn",
+            prompt_version=PROMPT_VERSION,
+            perspective_lens=selected_role,
+            model_name=selected_model,
+            cache_hit=True,
+            session_id=session["id"],
+            user_id=user.id,
+        )
+        c_trace.add_span("Semantic Cache", duration_ms=cache_ms, metadata={"hit": True, "similarity": similarity})
+        c_trace.finish()
         get_telemetry().record_request(
             endpoint="/api/chat",
             model_name=selected_model,
             input_text=text,
             output_text=cached_answer,
-            latency_breakdown={"cache_lookup_ms": 15.0},
+            latency_breakdown={"cache_lookup_ms": round(cache_ms, 2)},
             is_cache_hit=True,
+            prompt_version=PROMPT_VERSION,
+            perspective_lens=selected_role,
+            trace_id=c_trace.trace_id,
         )
 
         with _lock:
@@ -326,13 +368,35 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             if not stream_failed and len(full_reply) >= 10:
                 get_semantic_cache().set(text, full_reply, doc_context_hash=doc_hash)
 
-            # Ghi nhận Telemetry Observability
+            # Ghi nhận Telemetry & Trace Observability
+            s_trace = AuditTraceContext(
+                "legal_chat_turn",
+                prompt_version=PROMPT_VERSION,
+                perspective_lens=selected_role,
+                model_name=selected_model,
+                cache_hit=False,
+                session_id=session["id"],
+                user_id=user.id,
+            )
+            s_trace.add_span("Semantic Cache", duration_ms=cache_ms, metadata={"hit": False})
+            s_trace.add_span(
+                "Chat LLM Stream",
+                kind="GENERATION",
+                model=selected_model,
+                duration_ms=duration_ms,
+                input_preview=text[:300],
+                output_preview=full_reply[:300],
+            )
+            s_trace.finish()
             get_telemetry().record_request(
                 endpoint="/api/chat",
                 model_name=selected_model,
                 input_text=text + " " + context[:2000],
                 output_text=full_reply,
                 latency_breakdown={"llm_stream_ms": duration_ms},
+                prompt_version=PROMPT_VERSION,
+                perspective_lens=selected_role,
+                trace_id=s_trace.trace_id,
             )
 
             with _lock:

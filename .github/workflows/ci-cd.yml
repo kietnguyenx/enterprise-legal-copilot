@@ -75,6 +75,14 @@ jobs:
         run: |
           pytest -v --tb=short
 
+      - name: Deterministic RAG, PII & Guardrails Evaluation Gate (Zero-Token)
+        env:
+          GEMINI_API_KEY: ""
+          LEGAL_RERANKER_MODEL: "off"
+          ENVIRONMENT: "test"
+        run: |
+          python scripts/eval_rag.py --ci-gate
+
   # ========================================================
   # 3. Containerization Build Verification (Docker)
   # ========================================================

@@ -1,0 +1,31 @@
+# Git & Virtual Environments
+.git/
+.github/
+.venv/
+venv/
+env/
+ENV/
+
+# Python caches & test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets & local runtime state
+.env
+*.tmp
+data/*.db
+data/web_sessions.json
+data/.*_cache*
+data/.telemetry_stats.json
+data/laws/.vector_cache.prev.pkl
+data/laws/.vector_cache.candidate.pkl
+data/laws/.vector_partial.pkl
+
+# Local notes & IDE
+.vscode/
+UPGRADE_ROADMAP.md
+TODO_REMAINING.md
+.DS_Store
+Thumbs.db

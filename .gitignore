@@ -17,12 +17,16 @@ ENV/
 data/*.db
 data/web_sessions.json
 data/.*_cache*
+data/laws/.vector_cache.candidate.pkl
+data/laws/.vector_cache.prev.pkl
+data/laws/.vector_partial.pkl
 data/.telemetry_stats.json
 *.tmp
 
 # IDE & OS
 .vscode/*
 !.vscode/settings.json
+UPGRADE_ROADMAP.md
 .DS_Store
 Thumbs.db
 

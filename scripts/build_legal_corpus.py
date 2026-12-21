@@ -273,18 +273,61 @@ def ingest_statute(
     return records
 
 
+def publish_verified_candidate_index(min_recall_at_5: float = 0.90, reuse_existing_embeddings: bool = False) -> dict:
+    """Build or validate Candidate Index (.vector_cache.candidate.pkl), verify MOJ provenance & Recall@5, and Atomically Swap."""
+    import sys
+    import numpy as np
+    sys.path.insert(0, str(BASE_DIR))
+    from src.legal_kb import LegalRAGEngine, _compute_laws_hash
+
+    engine = LegalRAGEngine(laws_dir=LAWS_DIR)
+    docs, files = engine._read_all_law_files()
+    corpus_hash = _compute_laws_hash(files)
+
+    if reuse_existing_embeddings and engine.embeddings is not None and len(engine.embeddings) == len(docs):
+        embeddings = engine.embeddings
+    elif docs:
+        embeddings = engine._build_embeddings(docs)
+    else:
+        embeddings = np.empty((0, 3072), dtype=np.float32)
+
+    manifest = engine.publish_candidate_index(
+        docs,
+        embeddings,
+        corpus_hash=corpus_hash,
+        strict_moj=True,
+        min_recall_at_5=min_recall_at_5,
+    )
+    print(
+        f"[PUBLISHED INDEX] version={manifest['version']} | articles={manifest['article_count']} | "
+        f"dim={manifest['embedding_dim']} | smoke_recall@5={manifest['validation']['smoke_bm25_recall_at_5']} | "
+        f"sha256={manifest['sha256'][:16]}..."
+    )
+    return manifest
+
+
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Ingest MOJ-verified Vietnamese statutes & publish validated candidate RAG index")
+    parser.add_argument("--validate-index-only", action="store_true", help="Validate existing corpus & publish index_manifest.json atomically without re-scraping vbpl.vn")
+    parser.add_argument("--skip-index-build", action="store_true", help="Only download/verify MOJ JSON statutes without rebuilding embeddings")
+    parser.add_argument("--min-recall5", type=float, default=0.90, help="Minimum SMOKE_SET Recall@5 gate required before atomic swap")
+    args = parser.parse_args()
+
     LAWS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Clear any stale vector cache / partial cache from previous runs
-    for cache_file in (".vector_cache.pkl", ".vector_partial.pkl"):
-        p = LAWS_DIR / cache_file
-        if p.exists():
-            p.unlink()
+    if args.validate_index_only:
+        publish_verified_candidate_index(min_recall_at_5=args.min_recall5, reuse_existing_embeddings=True)
+        return
 
-    # Remove any legacy/non-MOJ JSON files first
-    for old_json in LAWS_DIR.glob("*.json"):
-        old_json.unlink()
+    # Clear only interrupted partial embedding checkpoints; NEVER delete active .vector_cache.pkl before candidate swap!
+    partial_p = LAWS_DIR / ".vector_partial.pkl"
+    if partial_p.exists():
+        partial_p.unlink()
+
+    # Stage new statute JSONs into .tmp files first; only replace after all MOJ gates succeed
+    staged_files: list[tuple[Path, Path]] = []
 
     statute_groups = [
         {
@@ -406,11 +449,23 @@ def main():
                 )
                 time.sleep(0.2)
             out_path = LAWS_DIR / group["filename"]
-            out_path.write_text(json.dumps(combined, ensure_ascii=False, indent=2), encoding="utf-8")
-            print(f"[SAVED] {group['filename']:34s} : {len(combined):3d} điều\n")
+            tmp_out = out_path.with_suffix(".json.tmp")
+            tmp_out.write_text(json.dumps(combined, ensure_ascii=False, indent=2), encoding="utf-8")
+            staged_files.append((tmp_out, out_path))
+            print(f"[STAGED] {group['filename']:34s} : {len(combined):3d} điều\n")
             grand_total += len(combined)
 
+    # Atomically promote all verified statute JSON files
+    expected_names = {dst.name for _, dst in staged_files} | {"index_manifest.json"}
+    for tmp_out, out_path in staged_files:
+        tmp_out.replace(out_path)
+    for extra_json in LAWS_DIR.glob("*.json"):
+        if extra_json.name not in expected_names:
+            extra_json.unlink()
+
     print(f"=== TỔNG CỘNG ĐIỀU LUẬT CHÍNH THỐNG TRUNG ƯƠNG ĐÃ KIỂM DUYỆT (MOJ VBPL): {grand_total} ===")
+    if not args.skip_index_build:
+        publish_verified_candidate_index(min_recall_at_5=args.min_recall5, reuse_existing_embeddings=False)
 
 
 if __name__ == "__main__":

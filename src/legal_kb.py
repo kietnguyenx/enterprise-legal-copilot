@@ -1,9 +1,13 @@
 # src/legal_kb.py — Legal Vector RAG Engine for SecureDoc AI
 import os
+import sys
 import json
 import pickle
+import shutil
 import hashlib
 import logging
+import threading
+from datetime import datetime, timezone
 from pathlib import Path
 import numpy as np
 from dotenv import load_dotenv
@@ -15,14 +19,32 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 LAWS_DIR = BASE_DIR / "data" / "laws"
 CACHE_PATH = LAWS_DIR / ".vector_cache.pkl"
+CANDIDATE_CACHE_PATH = LAWS_DIR / ".vector_cache.candidate.pkl"
+PREV_CACHE_PATH = LAWS_DIR / ".vector_cache.prev.pkl"
+MANIFEST_PATH = LAWS_DIR / "index_manifest.json"
 EMBEDDING_MODEL = "gemini-embedding-001"
+INDEX_SCHEMA_VERSION = "2.1.0"
+_INDEX_PUBLISH_LOCK = threading.Lock()
+
+DEFAULT_SMOKE_QUERIES: list[tuple[str, str]] = [
+    ("Mức phạt vi phạm hợp đồng thương mại tối đa 8%", "301"),
+    ("Bồi thường thiệt hại thực tế trực tiếp do vi phạm hợp đồng", "302"),
+    ("Nghĩa vụ hạn chế tổn thất của bên bị vi phạm", "305"),
+    ("Tiền lãi do chậm thanh toán tiền hàng dịch vụ", "306"),
+    ("Các trường hợp miễn trách nhiệm do bất khả kháng trong thương mại", "294"),
+    ("Thời hiệu khởi kiện tranh chấp thương mại hai năm", "319"),
+    ("Thỏa thuận phạt vi phạm và bồi thường trong Bộ luật Dân sự", "418"),
+    ("Đơn phương chấm dứt hợp đồng và nghĩa vụ thông báo", "428"),
+    ("Trần lãi suất vay tối đa 20% một năm", "468"),
+    ("Sự đồng ý của chủ thể dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân", "Điều 9"),
+]
 
 
 def _compute_laws_hash(files: list[Path]) -> str:
-    """Tính mã băm MD5 của toàn bộ tệp luật để phát hiện thay đổi nội dung."""
+    """Tính mã băm MD5 của toàn bộ tệp luật để phát hiện thay đổi nội dung (bỏ qua file ẩn và index_manifest.json)."""
     hasher = hashlib.md5()
     for f in sorted(files, key=lambda x: str(x)):
-        if f.name.startswith("."):
+        if f.name.startswith(".") or f.name == "index_manifest.json":
             continue
         try:
             hasher.update(f.read_bytes())
@@ -57,6 +79,22 @@ class LegalRAGEngine:
         self._ensure_loaded()
 
     @property
+    def cache_path(self) -> Path:
+        return self.laws_dir / ".vector_cache.pkl"
+
+    @property
+    def candidate_cache_path(self) -> Path:
+        return self.laws_dir / ".vector_cache.candidate.pkl"
+
+    @property
+    def prev_cache_path(self) -> Path:
+        return self.laws_dir / ".vector_cache.prev.pkl"
+
+    @property
+    def manifest_path(self) -> Path:
+        return self.laws_dir / "index_manifest.json"
+
+    @property
     def client(self) -> genai.Client:
         if self._client is None:
             self._client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
@@ -68,8 +106,8 @@ class LegalRAGEngine:
         valid_files = []
         seen_keys = set()
 
-        for file_path in self.laws_dir.glob("*"):
-            if file_path.name.startswith(".") or file_path.is_dir():
+        for file_path in sorted(self.laws_dir.glob("*"), key=lambda p: p.name):
+            if file_path.name.startswith(".") or file_path.is_dir() or file_path.name == "index_manifest.json":
                 continue
             valid_files.append(file_path)
             try:
@@ -88,7 +126,7 @@ class LegalRAGEngine:
                                 f"{item.get('title', '')}]\n{item.get('content', '')}"
                             )
                             normalized_id = item.get("law_id") or item.get("id") or f"{file_path.stem}_{article or len(docs) + 1}"
-                            docs.append({
+                            doc_entry = {
                                 "law_id": normalized_id,
                                 "law_name": law_name,
                                 "code": item.get("code", law_name),
@@ -101,8 +139,20 @@ class LegalRAGEngine:
                                 "key_terms": item.get("key_terms", []),
                                 "category": item.get("category", "general"),
                                 "full_text": doc_repr,
-                                "source_file": file_path.name
-                            })
+                                "source_file": file_path.name,
+                            }
+                            for meta_key in (
+                                "vbpl_id",
+                                "issuing_body",
+                                "effective_date",
+                                "eff_status",
+                                "reviewed_by_moj",
+                                "moj_review_status",
+                                "source_url",
+                            ):
+                                if meta_key in item:
+                                    doc_entry[meta_key] = item[meta_key]
+                            docs.append(doc_entry)
                 elif file_path.suffix.lower() in [".txt", ".md", ".pdf", ".docx"]:
                     if file_path.suffix.lower() in [".pdf", ".docx"]:
                         import io as _io
@@ -180,7 +230,11 @@ class LegalRAGEngine:
                             pickle.dump({"count": len(texts), "vecs": all_vecs}, pf)
                     except OSError:
                         pass
-                    print(f"[Embed] {len(all_vecs)}/{len(texts)} điều luật (batch {i // batch_size + 1}/{total_batches})", flush=True)
+                    print(
+                        f"[Embed] {len(all_vecs)}/{len(texts)} điều luật (batch {i // batch_size + 1}/{total_batches})",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                     break
                 except Exception as e:
                     last_err = e
@@ -210,54 +264,293 @@ class LegalRAGEngine:
                 pass
         return np.array(all_vecs, dtype=np.float32)
 
+    def validate_candidate_index(
+        self,
+        docs: list[dict],
+        embeddings: np.ndarray | None,
+        *,
+        strict_moj: bool = False,
+        min_recall_at_5: float = 0.90,
+        smoke_queries: list[tuple[str, str]] | None = None,
+    ) -> dict:
+        """Validation Gate cho Candidate Index trước khi Atomic Swap sang index chính."""
+        if not isinstance(docs, list) or (strict_moj and not docs):
+            raise ValueError("Candidate index không hợp lệ: danh sách điều luật trống.")
+
+        moj_checked = 0
+        for d in docs:
+            has_moj_meta = "reviewed_by_moj" in d or "eff_status" in d
+            if strict_moj or has_moj_meta:
+                if d.get("reviewed_by_moj") is not True:
+                    raise ValueError(
+                        f"Candidate index bị từ chối: '{d.get('law_id')}' chưa qua kiểm duyệt Bộ Tư pháp (reviewed_by_moj != True)."
+                    )
+                eff = str(d.get("eff_status") or "").lower()
+                if "hết hiệu lực toàn bộ" in eff or eff == "ngưng hiệu lực":
+                    raise ValueError(
+                        f"Candidate index bị từ chối: '{d.get('law_id')}' đã hết hiệu lực ('{d.get('eff_status')}')."
+                    )
+                if "wikisource" in str(d.get("source_url") or "").lower():
+                    raise ValueError(f"Candidate index bị từ chối: nguồn không chính thống ở '{d.get('law_id')}'.")
+                moj_checked += 1
+
+        emb_rows = 0
+        emb_dim = 0
+        if embeddings is not None and len(embeddings) > 0:
+            emb_arr = np.asarray(embeddings, dtype=np.float32)
+            emb_rows = int(emb_arr.shape[0])
+            emb_dim = int(emb_arr.shape[1]) if emb_arr.ndim == 2 else 0
+            if emb_rows != len(docs):
+                raise ValueError(
+                    f"Candidate index lệch kích thước vector ({emb_rows}) so với số điều luật ({len(docs)})."
+                )
+            if not np.isfinite(emb_arr).all():
+                raise ValueError("Candidate index chứa giá trị NaN hoặc Inf trong ma trận embeddings.")
+
+        queries = smoke_queries if smoke_queries is not None else DEFAULT_SMOKE_QUERIES
+        smoke_recall_at_5: float | None = None
+        # Chạy cổng đánh giá chất lượng truy hồi khi nạp bộ luật chính thức (>=100 điều hoặc strict_moj=True)
+        if queries and (strict_moj or len(docs) >= 100):
+            probe = LegalRAGEngine.__new__(LegalRAGEngine)
+            probe.laws_dir = self.laws_dir
+            probe.documents = docs
+            probe.embeddings = embeddings
+            probe._bm25_tfs, probe._bm25_dfs, probe._bm25_avgdl = [], {}, 1.0
+            probe._build_bm25_index()
+            hits5 = 0
+            for q_text, expected_art in queries:
+                top_items = probe._bm25_search(q_text, top_k=5)
+                matched = any(
+                    any(part.strip().lower() in str(it.get("article") or "").lower() for part in expected_art.split("|"))
+                    for it in top_items
+                )
+                hits5 += int(matched)
+            smoke_recall_at_5 = round(hits5 / len(queries), 4)
+            if smoke_recall_at_5 < min_recall_at_5:
+                raise ValueError(
+                    f"Candidate index không đạt ngưỡng Recall@5 ({smoke_recall_at_5:.2%} < {min_recall_at_5:.2%}). Hủy swap để bảo vệ hệ thống."
+                )
+
+        return {
+            "provenance_verified": True,
+            "moj_articles_checked": moj_checked,
+            "embeddings_count": emb_rows,
+            "embedding_dim": emb_dim,
+            "smoke_bm25_recall_at_5": smoke_recall_at_5,
+            "min_recall_at_5_gate": min_recall_at_5,
+        }
+
+    def publish_candidate_index(
+        self,
+        docs: list[dict],
+        embeddings: np.ndarray,
+        *,
+        corpus_hash: str | None = None,
+        strict_moj: bool = False,
+        min_recall_at_5: float = 0.90,
+        version: str | None = None,
+        smoke_queries: list[tuple[str, str]] | None = None,
+    ) -> dict:
+        """
+        Quy trình Production Candidate Index -> Validate -> Atomic Swap:
+        1. Ghi index mới ra `.vector_cache.candidate.pkl`.
+        2. Chạy Validation Gate (Provenance + Embedding Integrity + Smoke Recall@5 >= ngưỡng).
+        3. Sao lưu `.vector_cache.pkl` hiện hành sang `.vector_cache.prev.pkl` và `os.replace` nguyên tử.
+        4. Xuất `index_manifest.json` kèm SHA-256 & thông số kiểm định.
+        """
+        self.laws_dir.mkdir(parents=True, exist_ok=True)
+        with _INDEX_PUBLISH_LOCK:
+            if corpus_hash is None:
+                _, files = self._read_all_law_files()
+                corpus_hash = _compute_laws_hash(files)
+
+            cand_path = self.candidate_cache_path
+            active_path = self.cache_path
+            prev_path = self.prev_cache_path
+
+            payload = {
+                "hash": corpus_hash,
+                "docs": docs,
+                "embeddings": embeddings,
+            }
+            with open(cand_path, "wb") as f:
+                pickle.dump(payload, f)
+
+            try:
+                with open(cand_path, "rb") as f:
+                    verified_payload = pickle.load(f)
+                validation = self.validate_candidate_index(
+                    verified_payload.get("docs", []),
+                    verified_payload.get("embeddings"),
+                    strict_moj=strict_moj,
+                    min_recall_at_5=min_recall_at_5,
+                    smoke_queries=smoke_queries,
+                )
+            except Exception:
+                try:
+                    if cand_path.exists():
+                        cand_path.unlink()
+                except OSError:
+                    pass
+                raise
+
+            sha256_hex = hashlib.sha256(cand_path.read_bytes()).hexdigest()
+
+            # Sao lưu bản đang chạy sang .vector_cache.prev.pkl để hỗ trợ rollback tức thì
+            if active_path.exists():
+                prev_tmp = prev_path.with_suffix(".pkl.tmp")
+                try:
+                    shutil.copy2(active_path, prev_tmp)
+                    os.replace(prev_tmp, prev_path)
+                except OSError as e:
+                    logging.warning("Không thể tạo bản sao lưu .vector_cache.prev.pkl: %s", e)
+
+            # Atomic Swap candidate -> active
+            os.replace(cand_path, active_path)
+
+            built_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+            manifest = {
+                "version": version or f"{INDEX_SCHEMA_VERSION}-{corpus_hash[:8]}",
+                "schema_version": INDEX_SCHEMA_VERSION,
+                "built_at": built_at,
+                "article_count": len(docs),
+                "embedding_model": EMBEDDING_MODEL,
+                "embedding_dim": validation["embedding_dim"],
+                "corpus_hash": corpus_hash,
+                "sha256": sha256_hex,
+                "rollback_available": prev_path.exists(),
+                "validation": validation,
+            }
+            manifest_tmp = self.manifest_path.with_suffix(".json.tmp")
+            manifest_tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(manifest_tmp, self.manifest_path)
+
+            self.documents = docs
+            self.embeddings = embeddings
+            self._build_bm25_index()
+            return manifest
+
+    def rollback_index(self) -> dict:
+        """Khôi phục nguyên tử `.vector_cache.prev.pkl` về `.vector_cache.pkl` khi cần rollback khẩn cấp."""
+        if not self.prev_cache_path.exists():
+            raise FileNotFoundError("Không tìm thấy bản sao lưu .vector_cache.prev.pkl để rollback.")
+
+        with open(self.prev_cache_path, "rb") as f:
+            prev_data = pickle.load(f)
+
+        docs = prev_data.get("docs", [])
+        embeddings = prev_data.get("embeddings")
+        prev_hash = prev_data.get("hash", "")
+
+        restore_tmp = self.cache_path.with_suffix(".rollback.tmp")
+        shutil.copy2(self.prev_cache_path, restore_tmp)
+        os.replace(restore_tmp, self.cache_path)
+
+        self.documents = docs
+        self.embeddings = embeddings
+        self._build_bm25_index()
+
+        sha256_hex = hashlib.sha256(self.cache_path.read_bytes()).hexdigest()
+        rolled_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        manifest = {
+            "version": f"{INDEX_SCHEMA_VERSION}-{str(prev_hash)[:8]}-rollback",
+            "schema_version": INDEX_SCHEMA_VERSION,
+            "built_at": rolled_at,
+            "rolled_back_at": rolled_at,
+            "article_count": len(docs),
+            "embedding_model": EMBEDDING_MODEL,
+            "embedding_dim": int(embeddings.shape[1]) if (embeddings is not None and getattr(embeddings, "ndim", 0) == 2 and len(embeddings)) else 0,
+            "corpus_hash": prev_hash,
+            "sha256": sha256_hex,
+            "rollback_available": True,
+        }
+        manifest_tmp = self.manifest_path.with_suffix(".json.tmp")
+        manifest_tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(manifest_tmp, self.manifest_path)
+        return manifest
+
+    def get_index_manifest(self) -> dict:
+        """Đọc metadata hiện tại từ index_manifest.json và đồng bộ trạng thái file rollback thực tế trên đĩa."""
+        if self.manifest_path.exists():
+            try:
+                data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    data["rollback_available"] = self.prev_cache_path.exists()
+                    return data
+            except Exception:
+                pass
+        return {
+            "version": INDEX_SCHEMA_VERSION,
+            "article_count": len(self.documents),
+            "embedding_model": EMBEDDING_MODEL,
+            "embedding_dim": int(self.embeddings.shape[1]) if (self.embeddings is not None and getattr(self.embeddings, "ndim", 0) == 2 and len(self.embeddings)) else 0,
+            "rollback_available": self.prev_cache_path.exists(),
+        }
+
     def _ensure_loaded(self):
-        """Tải từ cache hoặc tạo mới index nếu có thay đổi trong thư mục luật."""
+        """Tải từ cache hoặc tạo mới Candidate Index -> Validate -> Atomic Swap nếu có thay đổi trong thư mục luật."""
         docs, files = self._read_all_law_files()
         current_hash = _compute_laws_hash(files)
+        active_path = self.cache_path
 
-        if CACHE_PATH.exists():
+        if active_path.exists():
             try:
-                with open(CACHE_PATH, "rb") as f:
+                with open(active_path, "rb") as f:
                     cache_data = pickle.load(f)
                 if cache_data.get("hash") == current_hash and len(cache_data.get("docs", [])) == len(docs):
-                    self.documents = cache_data["docs"]
+                    cached_docs = cache_data["docs"]
+                    # Bổ sung các trường provenance mới đọc từ JSON nếu bản pickle cũ chưa lưu kèm
+                    if docs and cached_docs and "reviewed_by_moj" in docs[0] and "reviewed_by_moj" not in cached_docs[0]:
+                        meta_by_id = {d.get("law_id"): d for d in docs}
+                        for cd in cached_docs:
+                            src = meta_by_id.get(cd.get("law_id"))
+                            if src:
+                                for k in ("vbpl_id", "issuing_body", "effective_date", "eff_status", "reviewed_by_moj", "moj_review_status", "source_url"):
+                                    if k in src:
+                                        cd[k] = src[k]
+                    self.documents = cached_docs
                     self.embeddings = cache_data["embeddings"]
                     self._build_bm25_index()
                     return
             except Exception as e:
                 logging.warning(f"Cache vector không đọc được ({e}), tiến hành tái tạo...")
 
-        # Tái tạo và lưu cache
-        self.documents = docs
-        self._build_bm25_index()
+        # Tái tạo embeddings và publish qua Candidate Index Validation + Atomic Swap
         if docs:
             try:
-                self.embeddings = self._build_embeddings(docs)
+                new_embeddings = self._build_embeddings(docs)
             except Exception as e:
                 logging.warning("Không thể tạo dense embeddings (%s); tạm thời dùng BM25 lexical search.", e)
+                self.documents = docs
                 self.embeddings = np.empty((0, 3072), dtype=np.float32)
+                self._build_bm25_index()
                 return
         else:
-            self.embeddings = np.empty((0, 3072), dtype=np.float32)
+            new_embeddings = np.empty((0, 3072), dtype=np.float32)
 
         try:
-            with open(CACHE_PATH, "wb") as f:
-                pickle.dump({
-                    "hash": current_hash,
-                    "docs": self.documents,
-                    "embeddings": self.embeddings
-                }, f)
+            self.publish_candidate_index(docs, new_embeddings, corpus_hash=current_hash)
         except OSError as e:
             logging.warning(f"Không thể ghi vector cache: {e}")
+            self.documents = docs
+            self.embeddings = new_embeddings
+            self._build_bm25_index()
 
-    def refresh(self):
-        """Buộc làm mới chỉ mục vector khi có tài liệu hoặc URL mới nạp vào."""
-        if CACHE_PATH.exists():
-            try:
-                CACHE_PATH.unlink()
-            except OSError:
-                pass
-        self._ensure_loaded()
+    def refresh(self, *, strict_moj: bool = False, min_recall_at_5: float = 0.90) -> dict | None:
+        """Rebuild qua Candidate Index, kiểm định chất lượng và Atomic Swap (không xóa trước `.vector_cache.pkl` đang chạy!)."""
+        docs, files = self._read_all_law_files()
+        current_hash = _compute_laws_hash(files)
+        if docs:
+            new_embeddings = self._build_embeddings(docs)
+        else:
+            new_embeddings = np.empty((0, 3072), dtype=np.float32)
+        return self.publish_candidate_index(
+            docs,
+            new_embeddings,
+            corpus_hash=current_hash,
+            strict_moj=strict_moj,
+            min_recall_at_5=min_recall_at_5,
+        )
 
     @staticmethod
     def _tokens(text: str) -> list[str]:
