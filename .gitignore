@@ -24,9 +24,8 @@ data/.telemetry_stats.json
 *.tmp
 
 # IDE & OS
-.vscode/*
-!.vscode/settings.json
-UPGRADE_ROADMAP.md
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
 

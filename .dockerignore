@@ -23,9 +23,8 @@ data/laws/.vector_cache.prev.pkl
 data/laws/.vector_cache.candidate.pkl
 data/laws/.vector_partial.pkl
 
-# Local notes & IDE
+# IDE & OS
 .vscode/
-UPGRADE_ROADMAP.md
-TODO_REMAINING.md
+.idea/
 .DS_Store
 Thumbs.db

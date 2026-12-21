@@ -7,7 +7,7 @@
   "embedding_dim": 3072,
   "corpus_hash": "2f9c90c7771f221090b4e1e637de66c8",
   "sha256": "05c9c968c7f2bb0dd1b3b974273700a4c7f6423ee5664efdf1ec6a8e0d218825",
-  "rollback_available": true,
+  "rollback_available": false,
   "validation": {
     "provenance_verified": true,
     "moj_articles_checked": 591,
