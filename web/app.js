@@ -761,6 +761,12 @@
   }
 
   function clearPendingAttachment() {
+    if (pendingAttachment && pendingAttachment._timer) {
+      clearInterval(pendingAttachment._timer);
+    }
+    if (pendingAttachment && pendingAttachment._xhr) {
+      try { pendingAttachment._xhr.abort(); } catch (e) {}
+    }
     pendingAttachment = null;
     renderAttachmentTrays();
     if (homeTextarea) homeTextarea.placeholder = DEFAULT_HOME_PLACEHOLDER;
@@ -780,31 +786,45 @@
     const { stem, ext } = splitFileNameParts(att.fileName);
     const meta = getFileTypeMeta(att.fileName);
     const stateCls = att.status === 'ready' ? 'is-ready' : (att.status === 'error' ? 'is-error' : 'is-staging');
+    const pct = att.status === 'ready' ? 100 : (att.status === 'error' ? 0 : Math.min(96, Math.max(8, Math.round(att.progress || 12))));
+    const elapsedText = typeof att.elapsedSec === 'number' ? `${att.elapsedSec.toFixed(1)}s` : '';
 
-    let statusText = 'Đang đọc văn bản…';
+    let subText = `${meta.label}${att.fileSize ? ' · ' + att.fileSize : ''}`;
+    let pillHtml = `<span class="att-pulse-dot" aria-hidden="true"></span><span>Đang nạp tệp${elapsedText ? ' · ' + elapsedText : ''}</span>`;
+
     if (att.status === 'ready') {
       const kindLabel = att.isContract ? 'Hợp đồng pháp lý' : 'Văn bản thường';
       const piiNote = att.piiTotal > 0 ? ` · Đã che ${att.piiTotal} PII` : '';
-      statusText = `${att.fileSize ? att.fileSize + ' · ' : ''}${kindLabel}${piiNote} ✓`;
+      subText = `${kindLabel}${att.fileSize ? ' · ' + att.fileSize : ''}${piiNote}`;
+      pillHtml = `<span>✓ Sẵn sàng${elapsedText ? ' · ' + elapsedText : ''}</span>`;
     } else if (att.status === 'error') {
-      statusText = att.error || 'Tệp không hợp lệ';
-    } else if (att.fileSize) {
-      statusText = `${att.fileSize} · Đang kiểm tra tệp…`;
+      subText = att.error || 'Tệp không hợp lệ';
+      pillHtml = `<span>⚠ Không hỗ trợ</span>`;
     }
 
-    const progressHtml = att.status === 'staging'
-      ? `<progress class="sd-progress" aria-label="Đang đọc tệp đính kèm"></progress>`
-      : '';
+    const progressRowHtml = att.status === 'error'
+      ? ''
+      : `
+        <div class="att-progress-row">
+          <progress class="sd-progress${att.status === 'staging' ? ' is-animating' : ''}" max="100" value="${pct}" aria-label="Tiến độ nạp tệp đính kèm"></progress>
+          <span class="att-progress-pct">${pct}%</span>
+        </div>
+      `;
 
     const chipHtml = `
       <div class="att-chip ${stateCls}" role="status" aria-live="polite">
-        <span class="att-icon-badge ${meta.cls}">${escapeHtml(meta.label)}</span>
-        <span class="att-meta">
-          <span class="att-filename"><span>${escapeHtml(stem)}</span>${escapeHtml(ext)}</span>
-          <span class="att-sub"><span class="att-sub-status">${escapeHtml(statusText)}</span></span>
-          ${progressHtml}
-        </span>
-        <button type="button" class="att-remove-btn" aria-label="Gỡ tệp đính kèm" title="Gỡ tệp">&times;</button>
+        <div class="att-top-row">
+          <span class="att-icon-badge ${meta.cls}">${escapeHtml(meta.label)}</span>
+          <span class="att-meta">
+            <span class="att-filename"><span>${escapeHtml(stem)}</span>${escapeHtml(ext)}</span>
+            <span class="att-sub">${escapeHtml(subText)}</span>
+          </span>
+          <span class="att-actions-right">
+            <span class="att-status-pill">${pillHtml}</span>
+            <button type="button" class="att-remove-btn" aria-label="Gỡ tệp đính kèm" title="Gỡ tệp">&times;</button>
+          </span>
+        </div>
+        ${progressRowHtml}
       </div>
     `;
 
@@ -827,6 +847,13 @@
     const fName = file.name || 'tai_lieu';
     const mime = String(file.type || '').toLowerCase();
 
+    if (pendingAttachment && pendingAttachment._timer) {
+      clearInterval(pendingAttachment._timer);
+    }
+    if (pendingAttachment && pendingAttachment._xhr) {
+      try { pendingAttachment._xhr.abort(); } catch (e) {}
+    }
+
     // Chặn ngay tức thì các tệp Video / Audio / Định dạng không phải văn bản hoặc ảnh chụp hợp đồng
     if (mime.startsWith('video/') || mime.startsWith('audio/') || MEDIA_EXT_RE.test(fName)) {
       pendingAttachment = {
@@ -835,6 +862,7 @@
         fileName: fName,
         fileSize: formatClientBytes(file.size),
         status: 'error',
+        progress: 0,
         stagedId: null,
         isContract: false,
         pii: null,
@@ -854,6 +882,7 @@
         fileName: fName,
         fileSize: formatClientBytes(file.size),
         status: 'error',
+        progress: 0,
         stagedId: null,
         isContract: false,
         pii: null,
@@ -872,12 +901,15 @@
     }
 
     const token = Symbol('att');
+    const startedAt = performance.now();
     const att = {
       token,
       file,
       fileName: fName,
       fileSize: formatClientBytes(file.size),
       status: 'staging',
+      progress: 10,
+      elapsedSec: 0.1,
       stagedId: null,
       isContract: false,
       docKind: 'general_document',
@@ -886,6 +918,8 @@
       clausesDetected: 0,
       error: null,
       stagePromise: null,
+      _timer: null,
+      _xhr: null,
     };
     pendingAttachment = att;
     renderAttachmentTrays();
@@ -903,42 +937,91 @@
     fd.append('file', file);
     fd.append('pii_guard', piiGuardEnabled ? 'true' : 'false');
 
-    att.stagePromise = fetch('/api/upload/stage', { method: 'POST', body: fd })
-      .then(async res => {
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || 'Không đọc được tệp này');
-        }
-        return res.json();
-      })
-      .then(data => {
-        att.stagedId = data.staged_id;
-        att.fileSize = data.file_size || att.fileSize;
-        att.isContract = Boolean(data.is_contract);
-        att.docKind = data.doc_kind || (att.isContract ? 'contract' : 'general_document');
-        att.pii = data.pii || {};
-        att.piiTotal = data.pii_total || 0;
-        att.clausesDetected = data.clauses_detected || 0;
-        att.status = 'ready';
-        if (pendingAttachment && pendingAttachment.token === token) {
-          renderAttachmentTrays();
-          const activeBox = (window.location.hash === '#audit') ? auditInput : homeTextarea;
-          if (activeBox) {
-            activeBox.placeholder = att.isContract
-              ? 'Nhập yêu cầu (VD: Phân tích rủi ro hợp đồng này, hoặc đặt câu hỏi riêng) rồi nhấn Gửi…'
-              : 'Văn bản thông thường · Nhập câu hỏi hoặc yêu cầu tóm tắt rồi nhấn Gửi…';
+    // Cập nhật % tiến trình & thời gian thực mượt mà giống thanh nạp tài liệu chuyên nghiệp
+    att._timer = setInterval(() => {
+      if (att.status !== 'staging') {
+        clearInterval(att._timer);
+        return;
+      }
+      att.elapsedSec = (performance.now() - startedAt) / 1000;
+      if (att.progress < 92) {
+        att.progress = Math.min(92, att.progress + (att.progress < 60 ? 6 : 2.5));
+      }
+      if (pendingAttachment && pendingAttachment.token === token) {
+        renderAttachmentTrays();
+      }
+    }, 120);
+
+    att.stagePromise = new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      att._xhr = xhr;
+      xhr.open('POST', '/api/upload/stage', true);
+      const authHeaders = getAuthHeaders();
+      Object.keys(authHeaders).forEach(k => {
+        try { xhr.setRequestHeader(k, authHeaders[k]); } catch (e) {}
+      });
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0 && att.status === 'staging') {
+          const uploadPct = Math.round((ev.loaded / ev.total) * 58);
+          if (uploadPct > att.progress) {
+            att.progress = uploadPct;
+            if (pendingAttachment && pendingAttachment.token === token) {
+              renderAttachmentTrays();
+            }
           }
         }
-        return data;
-      })
-      .catch(err => {
+      };
+
+      xhr.onload = () => {
+        if (att._timer) clearInterval(att._timer);
+        att.elapsedSec = (performance.now() - startedAt) / 1000;
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300 && data.staged_id) {
+          att.stagedId = data.staged_id;
+          att.fileSize = data.file_size || att.fileSize;
+          att.isContract = Boolean(data.is_contract);
+          att.docKind = data.doc_kind || (att.isContract ? 'contract' : 'general_document');
+          att.pii = data.pii || {};
+          att.piiTotal = data.pii_total || 0;
+          att.clausesDetected = data.clauses_detected || 0;
+          att.progress = 100;
+          att.status = 'ready';
+          if (pendingAttachment && pendingAttachment.token === token) {
+            renderAttachmentTrays();
+            const activeBox = (window.location.hash === '#audit') ? auditInput : homeTextarea;
+            if (activeBox) {
+              activeBox.placeholder = att.isContract
+                ? 'Nhập yêu cầu (VD: Phân tích rủi ro hợp đồng này, hoặc đặt câu hỏi riêng) rồi nhấn Gửi…'
+                : 'Văn bản thông thường · Nhập câu hỏi hoặc yêu cầu tóm tắt rồi nhấn Gửi…';
+            }
+          }
+          resolve(data);
+        } else {
+          att.status = 'error';
+          att.progress = 0;
+          att.error = data.detail || 'Không đọc được tệp này';
+          if (pendingAttachment && pendingAttachment.token === token) {
+            renderAttachmentTrays();
+          }
+          resolve(null);
+        }
+      };
+
+      xhr.onerror = () => {
+        if (att._timer) clearInterval(att._timer);
         att.status = 'error';
-        att.error = err.message || 'Lỗi đọc tệp';
+        att.progress = 0;
+        att.error = 'Lỗi kết nối khi nạp tệp';
         if (pendingAttachment && pendingAttachment.token === token) {
           renderAttachmentTrays();
         }
-        return null;
-      });
+        resolve(null);
+      };
+
+      xhr.send(fd);
+    });
   }
 
   document.querySelectorAll('.btn-attach-trigger').forEach(btn => {
@@ -1027,7 +1110,7 @@
           <span>${escapeHtml(headlineText)}</span>
           <span class="audit-live-pct">${Math.min(100, Math.max(5, Math.round(pct)))}%</span>
         </div>
-        <progress class="sd-progress" max="100" value="${Math.min(100, Math.max(5, Math.round(pct)))}" aria-label="Tiến trình thẩm định hợp đồng"></progress>
+        <progress class="sd-progress is-animating" max="100" value="${Math.min(100, Math.max(5, Math.round(pct)))}" aria-label="Tiến trình thẩm định hợp đồng"></progress>
         <div class="audit-live-steps">${pills}</div>
       </div>
     `;

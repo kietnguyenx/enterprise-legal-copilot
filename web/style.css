@@ -2994,32 +2994,47 @@ body.resizing-col * {
 
 .att-chip {
   position: relative;
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
-  max-width: min(340px, 100%);
+  width: 100%;
   min-inline-size: 0;
-  padding: 8px 32px 8px 10px;
-  border-radius: 14px;
-  background: #F4F7FF;
-  border: 1px solid #D8E3FF;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #F0FDF9 0%, #ECFDF5 58%, #F0F9FF 100%);
+  border: 1px solid #A7F3D0;
   color: #0F2147;
-  box-shadow: 0 2px 8px rgba(15, 33, 71, 0.05);
-  transition: border-color 0.18s ease, background 0.18s ease;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition: border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+}
+.att-chip.is-staging {
+  border-color: #6EE7B7;
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 .att-chip.is-ready {
-  background: #F8FAFF;
-  border-color: #C7D7FE;
+  background: linear-gradient(135deg, #F8FFFC 0%, #ECFDF5 100%);
+  border-color: #6EE7B7;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.09);
 }
 .att-chip.is-error {
-  background: #FEF2F2;
+  background: linear-gradient(135deg, #FEF2F2 0%, #FFF5F5 100%);
   border-color: #FECACA;
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.08);
+}
+
+.att-top-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-inline-size: 0;
+  width: 100%;
 }
 
 .att-icon-badge {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   display: grid;
   place-items: center;
   font-size: 10px;
@@ -3027,12 +3042,13 @@ body.resizing-col * {
   letter-spacing: 0.04em;
   color: #FFFFFF;
   flex-shrink: 0;
-  background: linear-gradient(135deg, #2F6BFF 0%, #0047FF 100%);
+  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.24);
 }
-.att-icon-badge--pdf { background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%); }
-.att-icon-badge--docx { background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%); }
-.att-icon-badge--img { background: linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%); }
-.att-icon-badge--txt { background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%); }
+.att-icon-badge--pdf { background: linear-gradient(135deg, #F43F5E 0%, #DC2626 100%); box-shadow: 0 3px 10px rgba(220, 38, 38, 0.22); }
+.att-icon-badge--docx { background: linear-gradient(135deg, #10B981 0%, #0D9488 100%); box-shadow: 0 3px 10px rgba(13, 148, 136, 0.24); }
+.att-icon-badge--img { background: linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%); box-shadow: 0 3px 10px rgba(109, 40, 217, 0.22); }
+.att-icon-badge--txt { background: linear-gradient(135deg, #06B6D4 0%, #0284C7 100%); box-shadow: 0 3px 10px rgba(2, 132, 199, 0.22); }
 
 .att-meta {
   display: flex;
@@ -3047,10 +3063,10 @@ body.resizing-col * {
   display: flex;
   white-space: nowrap;
   min-inline-size: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #0F2147;
-  line-height: 1.25;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0F172A;
+  line-height: 1.3;
 }
 .att-filename > span {
   overflow: hidden;
@@ -3061,64 +3077,127 @@ body.resizing-col * {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
-  color: #55627F;
+  font-size: 12px;
+  color: #64748B;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.att-chip.is-ready .att-sub-status {
-  color: #0B5A4E;
-  font-weight: 600;
+
+.att-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
-.att-chip.is-error .att-sub-status {
-  color: #DC2626;
-  font-weight: 600;
+
+.att-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: linear-gradient(135deg, #DCFCE7 0%, #D1FAE5 100%);
+  color: #047857;
+  border: 1px solid #A7F3D0;
+  font-variant-numeric: tabular-nums;
+}
+.att-chip.is-ready .att-status-pill {
+  background: linear-gradient(135deg, #D1FAE5 0%, #CCFBF1 100%);
+  color: #065F46;
+  border-color: #6EE7B7;
+}
+.att-chip.is-error .att-status-pill {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border-color: #FCA5A5;
+}
+
+.att-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10B981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  animation: att-dot-pulse 1.3s ease-out infinite;
+}
+@keyframes att-dot-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+  70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
 }
 
 .att-remove-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  border: none;
-  background: rgba(15, 33, 71, 0.08);
-  color: #334155;
-  font-size: 13px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.85);
+  color: #475569;
+  font-size: 15px;
   line-height: 1;
   display: grid;
   place-items: center;
   cursor: pointer;
   padding: 0;
-  transition: background 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .att-remove-btn:hover {
   background: #EF4444;
+  border-color: #EF4444;
   color: #FFFFFF;
 }
 
-/* Accessible Native <progress> Bar */
+.att-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.att-progress-pct {
+  min-width: 36px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 700;
+  color: #047857;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.att-chip.is-error .att-progress-pct {
+  color: #DC2626;
+}
+
+/* Accessible Native <progress> Bar with Emerald-Teal Gradient Shimmer */
 progress.sd-progress {
   appearance: none;
   border: 0 solid;
   overflow: clip;
   container-type: inline-size;
   inline-size: 100%;
-  block-size: 5px;
+  block-size: 7px;
   display: block;
   --progress-bar-radius: 999px;
-  --progress-bar-track: #DCE6FF;
-  --progress-bar-fill: linear-gradient(90deg, #2F6BFF 0%, #0047FF 100%);
+  --progress-bar-track: #D1FAE5;
+  --progress-bar-fill: linear-gradient(90deg, #059669 0%, #10B981 35%, #34D399 55%, #0D9488 80%, #059669 100%);
   --progress-bar-indeterminate-size: 34%;
   --progress-bar-indeterminate-animation-duration: 1.25s;
   border-radius: var(--progress-bar-radius);
   background: var(--progress-bar-track);
+  box-shadow: inset 0 1px 2px rgba(5, 150, 105, 0.12);
+}
+progress.sd-progress.is-animating {
+  --progress-bar-animation: sd-progress-shimmer 1.6s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   progress.sd-progress {
     --progress-bar-indeterminate-animation-duration: 8s;
+  }
+  progress.sd-progress.is-animating {
+    --progress-bar-animation: none;
   }
 }
 progress.sd-progress:dir(rtl) {
@@ -3135,15 +3214,21 @@ progress.sd-progress::-webkit-progress-bar {
 }
 progress.sd-progress::-webkit-progress-value {
   background: var(--progress-bar-fill);
+  background-size: 200% 100%;
   border-radius: var(--progress-bar-radius);
-  transition: inline-size 0.3s ease;
+  transition: inline-size 0.28s ease;
   animation: var(--progress-bar-animation, revert-rule);
 }
 progress.sd-progress::-moz-progress-bar {
   background: var(--progress-bar-fill);
+  background-size: 200% 100%;
   border-radius: var(--progress-bar-radius);
-  transition: inline-size 0.3s ease;
+  transition: inline-size 0.28s ease;
   animation: var(--progress-bar-animation, revert-rule);
+}
+@keyframes sd-progress-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
 }
 @keyframes sd-progress-indeterminate {
   from, to {
@@ -3152,6 +3237,10 @@ progress.sd-progress::-moz-progress-bar {
   }
   from { translate: -100%; }
   to { translate: 100cqi; }
+}
+@media (max-width: 560px) {
+  .att-top-row { flex-wrap: wrap; }
+  .att-actions-right { width: 100%; justify-content: space-between; }
 }
 
 /* File Attachment Card inside User Chat Bubble */
