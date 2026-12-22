@@ -8,7 +8,7 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-Multimodal%20%26%20Vision%20OCR-4285F4?style=flat&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Ollama](https://img.shields.io/badge/Ollama-Qwen%203.5%20Local-black?style=flat&logo=ollama&logoColor=white)](https://ollama.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Pytest-68%2F68%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
+[![Tests](https://img.shields.io/badge/Pytest-69%2F69%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
 
 **Live Demo:** https://securedocai.onrender.com
 
@@ -157,7 +157,7 @@ docker compose up --build -d
 ## Testing & Benchmarks
 
 ```bash
-# Run all 68 automated tests (Core + Security/QA + Upgrade/MOJ Provenance)
+# Run all 69 automated tests (Core + Security/QA + Upgrade/MOJ Provenance)
 pytest -v
 
 # Run zero-token deterministic CI quality gate (MOJ Provenance + BM25 Recall@5 + PII + Guardrails)
@@ -173,7 +173,7 @@ python -m src.mcp_legal_server
 
 | Suite / Benchmark | Measured Results (2026-12-21) |
 | :--- | :--- |
-| **Automated Tests (`pytest`)** | **68 / 68 PASSED** (MOJ `vbpl.vn` provenance gate on 591 articles, Candidate Index Atomic Swap/Rollback, CI Gate, Langfuse tracing, MCP Server, RBAC/JWT/SSRF security) |
+| **Automated Tests (`pytest`)** | **69 / 69 PASSED** (MOJ `vbpl.vn` provenance gate on 591 articles, Candidate Index Atomic Swap/Rollback, CI Gate, Langfuse tracing, MCP Server, RBAC/JWT/SSRF security) |
 | **Legal RAG Smoke Set (591 MOJ Articles)** | **Dense-only:** Recall@3 `100.0%`, MRR@5 `1.000`, NDCG@5 `1.000` · **BM25-only:** Recall@3 `100.0%`, MRR@5 `0.950`, p95 `12.8 ms` · **Hybrid RRF:** Recall@3 `100.0%`, MRR@5 `0.950`, NDCG@5 `0.963` |
 | **Smart PII Vault & Guardrails** | **100% Pass** on regression tests (masks phone/ID/email/bank accounts without masking contract sums; blocks prompt injection & zero-width bypasses) |
 | **Full Ground-Truth Ablation (>=100 Qs / >=30 Contracts)** | Harness ready (`python scripts/eval_rag.py --dataset <file.json> --require-full`); no estimated metrics reported until human-labeled dataset is evaluated |

@@ -499,27 +499,39 @@
   </div>
 </aside>
 
-<script src="/static/app.js?v=20261221b"></script>
 <script>
-// Bóc tách thông tin người dùng nếu vừa được Supabase OAuth chuyển hướng về
+// Giải mã Base64URL chuẩn RFC 7515 (bổ sung dấu '=' padding để atob() không bao giờ văng lỗi)
+function decodeJwtPayloadSafe(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length < 2) return null;
+  let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+  while (base64.length % 4 !== 0) {
+    base64 += '=';
+  }
+  const jsonPayload = decodeURIComponent(atob(base64).split('').map(c => {
+    return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+  }).join(''));
+  return JSON.parse(jsonPayload);
+}
+window.decodeJwtPayloadSafe = decodeJwtPayloadSafe;
+
+// Bóc tách thông tin người dùng TRƯỚC khi app.js khởi chạy nếu vừa được Supabase OAuth chuyển hướng về
 function parseSupabaseOAuthHash() {
   const hash = window.location.hash;
   if (!hash || !hash.includes('access_token=')) return null;
 
   try {
-    const params = new URLSearchParams(hash.replace('#', ''));
+    const params = new URLSearchParams(hash.replace(/^#/, ''));
     const token = params.get('access_token');
     if (!token) return null;
 
-    const base64Url = token.split('.')[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(atob(base64).split('').map(c => {
-      return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-    }).join(''));
-
-    const data = JSON.parse(jsonPayload);
+    const data = decodeJwtPayloadSafe(token);
+    if (!data) return null;
     const meta = data.user_metadata || {};
-    const email = data.email || meta.email || 'user@example.com';
+    const email = (data.email || meta.email || '').trim();
+    if (!email) return null;
+
     let name = meta.full_name || meta.name || data.name;
     if (!name) {
       name = email.split('@')[0].replace(/[._-]/g, ' ');
@@ -543,9 +555,10 @@ function parseSupabaseOAuthHash() {
 
     localStorage.setItem('securedoc_user', JSON.stringify(userObj));
     localStorage.setItem('securedoc_access_token', token);
-    window.history.replaceState(null, '', window.location.pathname);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
     return userObj;
   } catch (e) {
+    console.warn('Không thể giải mã Supabase OAuth token:', e);
     return null;
   }
 }
@@ -595,6 +608,7 @@ function syncCurrentUserProfile() {
 
   updateDynamicGreeting(user.name);
 }
+window.syncCurrentUserProfile = syncCurrentUserProfile;
 
 // Lời chào động cá nhân hóa theo 3 cấp độ: Khách mới -> Tài khoản mới -> Người dùng quay lại (đã dùng >=1 lần)
 function updateDynamicGreeting(fullName, sessionCount) {
@@ -739,8 +753,10 @@ document.addEventListener('click', (e) => {
   }
 });
 
-document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
+// Chạy đồng bộ ngay lập tức TRƯỚC khi nạp app.js để token OAuth sẵn sàng trong localStorage
 syncCurrentUserProfile();
+document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
+<script src="/static/app.js?v=20261222a"></script>
 </body>
 </html>

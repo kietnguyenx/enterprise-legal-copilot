@@ -20,6 +20,7 @@ sqlalchemy[asyncio]>=2.0.0
 greenlet>=3.0.0
 aiosqlite>=0.20.0
 asyncpg>=0.29.0
+cryptography>=42.0.0
 
 # MLOps, Rate Limiting & Guardrails
 slowapi>=0.1.9

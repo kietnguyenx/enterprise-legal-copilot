@@ -129,7 +129,7 @@ async def db_get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def db_upsert_user(email: str, username: str, role: str = "lawyer", overwrite_name: bool = False) -> bool:
+async def db_upsert_user(email: str, username: str, role: Optional[str] = None, overwrite_name: bool = False) -> bool:
     """Đồng bộ thông tin người dùng đã xác thực vào bảng users"""
     try:
         norm_email = email.strip().lower()[:128]
@@ -137,7 +137,8 @@ async def db_upsert_user(email: str, username: str, role: str = "lawyer", overwr
             result = await db.execute(select(User).where(User.email == norm_email))
             existing = result.scalar_one_or_none()
             if existing:
-                existing.role = role or existing.role
+                if role:
+                    existing.role = role
                 if overwrite_name and username and username.strip():
                     existing.username = username.strip()[:64]
             else:

@@ -590,3 +590,74 @@ def test_provider_ab_comparison_skips_unconfigured_cleanly(monkeypatch):
     summary = run_provider_comparison(models=["gemini-3.5-flash-lite", "openrouter/free", "ollama:qwen3.5"])
     assert summary["clauses_in_sample"] == 4
     assert all(r["status"].startswith("skipped") for r in summary["results"])
+
+
+def test_es256_oauth_jwt_and_frontend_script_order(monkeypatch):
+    import base64
+    import json
+    import time
+    from pathlib import Path
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    from fastapi.testclient import TestClient
+    import server
+    import src.auth as auth_mod
+
+    # 1. Generate an ephemeral ECDSA P-256 keypair simulating Supabase GoTrue ES256 JWKS
+    priv_key = ec.generate_private_key(ec.SECP256R1())
+    pub_nums = priv_key.public_key().public_numbers()
+    b64u = lambda b: base64.urlsafe_b64encode(b).decode("ascii").rstrip("=")
+    mock_jwk = {
+        "kty": "EC",
+        "crv": "P-256",
+        "alg": "ES256",
+        "kid": "test-es256-kid",
+        "x": b64u(pub_nums.x.to_bytes(32, "big")),
+        "y": b64u(pub_nums.y.to_bytes(32, "big")),
+    }
+    monkeypatch.setattr(auth_mod, "_fetch_supabase_jwks", lambda force_refresh=False: {"test-es256-kid": mock_jwk})
+    # Even when SUPABASE_JWT_SECRET (HS256) is configured on Render, ES256 Google OAuth tokens must verify
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", "prod_hs256_secret_key")
+
+    header_b64 = b64u(json.dumps({"alg": "ES256", "typ": "JWT", "kid": "test-es256-kid"}).encode("utf-8"))
+    payload_b64 = b64u(
+        json.dumps(
+            {
+                "sub": "google-oauth-uid-1",
+                "email": "nguyendaoanhkiet2606@gmail.com",
+                "user_metadata": {"full_name": "Nguyễn Kiệt"},
+                "exp": int(time.time()) + 3600,
+            }
+        ).encode("utf-8")
+    )
+    signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
+    der_sig = priv_key.sign(signing_input, ec.ECDSA(hashes.SHA256()))
+    r_int, s_int = decode_dss_signature(der_sig)
+    raw_sig = r_int.to_bytes(32, "big") + s_int.to_bytes(32, "big")
+    valid_es256_token = f"{header_b64}.{payload_b64}.{b64u(raw_sig)}"
+
+    decoded = auth_mod.decode_supabase_jwt(valid_es256_token)
+    assert decoded is not None
+    assert decoded["email"] == "nguyendaoanhkiet2606@gmail.com"
+
+    # Forged ES256 signature must be rejected
+    tampered_sig = ((r_int ^ 1) % (1 << 256)).to_bytes(32, "big") + s_int.to_bytes(32, "big")
+    forged_es256_token = f"{header_b64}.{payload_b64}.{b64u(tampered_sig)}"
+    assert auth_mod.decode_supabase_jwt(forged_es256_token) is None
+
+    # /api/auth/me must recognize the Google OAuth user as authenticated Admin
+    client = TestClient(server.app)
+    me_res = client.get("/api/auth/me", headers={"Authorization": f"Bearer {valid_es256_token}"})
+    assert me_res.status_code == 200
+    me_json = me_res.json()
+    assert me_json["is_authenticated"] is True
+    assert me_json["role"] == "admin"
+
+    # 2. Frontend web/index.html must parse OAuth hash BEFORE loading app.js and pad Base64 '='
+    index_html = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    oauth_pos = index_html.find("function parseSupabaseOAuthHash()")
+    sync_pos = index_html.find("syncCurrentUserProfile();")
+    app_js_pos = index_html.find('<script src="/static/app.js')
+    assert 0 < oauth_pos < sync_pos < app_js_pos
+    assert "base64.length % 4 !== 0" in index_html

@@ -6,9 +6,37 @@
 
   // Tự động đính kèm Supabase JWT Bearer Token / thông tin User cho mọi API nội bộ
   const _nativeFetch = window.fetch.bind(window);
+  function isTokenUsable(token) {
+    if (!token) return false;
+    try {
+      const decodeFn = window.decodeJwtPayloadSafe;
+      let payload = null;
+      if (typeof decodeFn === 'function') {
+        payload = decodeFn(token);
+      } else {
+        const parts = token.split('.');
+        if (parts.length < 2) return false;
+        let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) b64 += '=';
+        payload = JSON.parse(atob(b64));
+      }
+      if (!payload) return false;
+      if (typeof payload.exp === 'number' && (payload.exp * 1000) < Date.now()) {
+        return false;
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function getAuthHeaders(extra = {}) {
     const headers = Object.assign({}, extra);
-    const token = localStorage.getItem('securedoc_access_token');
+    let token = localStorage.getItem('securedoc_access_token');
+    if (token && !isTokenUsable(token)) {
+      localStorage.removeItem('securedoc_access_token');
+      token = null;
+    }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     } else {
@@ -16,7 +44,7 @@
         const rawUser = localStorage.getItem('securedoc_user');
         if (rawUser) {
           const u = JSON.parse(rawUser);
-          if (u && u.email) headers['X-User-Email'] = encodeURIComponent(u.email);
+          if (u && u.email && u.email.includes('@')) headers['X-User-Email'] = encodeURIComponent(u.email);
           if (u && u.name) headers['X-User-Name'] = encodeURIComponent(u.name);
         }
       } catch (e) {}
@@ -1658,7 +1686,14 @@
     btn.classList.remove('is-admin-visible');
   });
   fetch('/api/auth/me')
-    .then(r => r.ok ? r.json() : null)
+    .then(async r => {
+      if (r.status === 401 && localStorage.getItem('securedoc_access_token')) {
+        localStorage.removeItem('securedoc_access_token');
+        const retry = await fetch('/api/auth/me');
+        return retry.ok ? retry.json() : null;
+      }
+      return r.ok ? r.json() : null;
+    })
     .then(me => {
       if (!me) return;
       if (me.role === 'admin') {
@@ -1668,25 +1703,34 @@
         });
       }
       if (!me.is_authenticated && typeof me.guest_remaining_uses === 'number') {
-        document.querySelectorAll('.user-profile-slot .s23, .user-profile-slot .menu-user-email').forEach(el => {
-          el.textContent = `Còn ${me.guest_remaining_uses}/${me.guest_limit || 3} lượt dùng thử`;
-        });
+        let hasSavedAccount = false;
+        try {
+          const raw = localStorage.getItem('securedoc_user');
+          const cur = raw ? JSON.parse(raw) : null;
+          hasSavedAccount = Boolean(cur && cur.email && cur.email.includes('@'));
+        } catch (e) {}
+        if (!hasSavedAccount) {
+          document.querySelectorAll('.user-profile-slot .s23, .user-profile-slot .menu-user-email').forEach(el => {
+            el.textContent = `Còn ${me.guest_remaining_uses}/${me.guest_limit || 3} lượt dùng thử`;
+          });
+        }
       }
-      // Đồng bộ lại tên thật từ Database (tránh bị sai tên thành tiền tố email khi đăng nhập ở InPrivate/máy mới)
+      // Đồng bộ lại tên thật & vai trò từ Database (tránh bị sai tên thành tiền tố email hoặc kẹt trạng thái Khách)
       if (me.is_authenticated && me.name && me.email) {
         try {
           const raw = localStorage.getItem('securedoc_user');
           const cur = raw ? JSON.parse(raw) : {};
-          if (cur.name !== me.name) {
-            const parts = me.name.trim().split(/\s+/);
-            const avatar = parts.length >= 2
-              ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-              : me.name.slice(0, 2).toUpperCase();
-            const updated = Object.assign({}, cur, { name: me.name, email: me.email, avatar });
+          const parts = me.name.trim().split(/\s+/);
+          const avatar = parts.length >= 2
+            ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+            : me.name.slice(0, 2).toUpperCase();
+          const roleLabel = me.role === 'admin' ? 'Quản trị viên (Admin)' : (cur.role || 'Chuyên viên Pháp chế');
+          if (cur.name !== me.name || cur.email !== me.email || cur.role !== roleLabel) {
+            const updated = Object.assign({}, cur, { name: me.name, email: me.email, avatar, role: roleLabel });
             localStorage.setItem('securedoc_user', JSON.stringify(updated));
-            if (typeof window.syncCurrentUserProfile === 'function') {
-              window.syncCurrentUserProfile();
-            }
+          }
+          if (typeof window.syncCurrentUserProfile === 'function') {
+            window.syncCurrentUserProfile();
           }
         } catch (e) {}
       }
