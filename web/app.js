@@ -1292,33 +1292,13 @@
     });
   }
 
-  function nudgeMissingPromptForAttachment(inputEl, att) {
-    if (!inputEl) return;
-    if (att && att.status === 'error') {
-      alert(att.error || 'Tệp đính kèm không hợp lệ. Vui lòng gỡ tệp và chọn lại.');
-      return;
-    }
-    inputEl.placeholder = (att && att.isContract)
-      ? '⚠️ Hãy nhập yêu cầu trước khi gửi (VD: Phân tích rủi ro hợp đồng này)…'
-      : '⚠️ Hãy nhập yêu cầu cho tệp đính kèm trước khi gửi (VD: Tóm tắt nội dung)…';
-    inputEl.focus();
-    const card = inputEl.closest('.card');
-    if (card) {
-      card.classList.add('is-dragover');
-      setTimeout(() => card.classList.remove('is-dragover'), 700);
-    }
-  }
+  const DEFAULT_FILE_ONLY_PROMPT = 'Hãy tóm tắt ngắn gọn nội dung chính của tệp đính kèm này và hỏi tôi cần hỗ trợ gì tiếp theo.';
 
   async function sendFromHome() {
     const text = (homeTextarea.value || '').trim();
     const att = pendingAttachment;
     if (!text && !att) return;
 
-    // Bắt buộc người dùng nhập prompt trước khi gửi tệp đính kèm (tuyệt đối không tự ý chạy phân tích)
-    if (att && !text) {
-      nudgeMissingPromptForAttachment(homeTextarea, att);
-      return;
-    }
     if (att && att.status === 'error') {
       alert(att.error || 'Tệp đính kèm không được hỗ trợ.');
       return;
@@ -1341,12 +1321,13 @@
       // CHỈ chuyển sang giao diện phân tích hợp đồng (Live Audit Canvas) khi ĐỒNG THỜI:
       // (1) Tệp tải lên thực sự là Hợp đồng pháp lý (att.isContract === true)
       // (2) Prompt của người dùng có yêu cầu phân tích / thẩm định / rà soát rủi ro
-      if (att.isContract && isAuditAnalysisPrompt(text)) {
+      if (att.isContract && text && isAuditAnalysisPrompt(text)) {
         await runStreamingDocumentAudit(att, text);
         return;
       }
 
-      // Văn bản Word/PDF thông thường (hoặc câu hỏi trao đổi thường) -> Ở lại chế độ Chat thuần, KHÔNG mở Live Audit Canvas
+      // Gửi file không kèm prompt, hoặc văn bản thông thường, hoặc câu hỏi thường -> Ở lại chế độ Chat thuần (KHÔNG mở Live Audit Canvas)
+      const effectivePrompt = text || DEFAULT_FILE_ONLY_PROMPT;
       window.location.hash = 'audit';
       setAuditChatOnlyMode(true);
       if (auditDocName) auditDocName.textContent = att.fileName;
@@ -1372,7 +1353,7 @@
       if (auditExecSummary) auditExecSummary.textContent = '';
 
       let rawStreamText = '';
-      await streamAiChat(null, text, (chunk) => {
+      await streamAiChat(null, effectivePrompt, (chunk) => {
         rawStreamText += chunk;
         if (auditExecSummary) auditExecSummary.innerHTML = formatMarkdown(rawStreamText);
       }, () => {
@@ -1433,10 +1414,6 @@
     const att = pendingAttachment;
     if (!text && !att) return;
 
-    if (att && !text) {
-      nudgeMissingPromptForAttachment(auditInput, att);
-      return;
-    }
     if (att && att.status === 'error') {
       alert(att.error || 'Tệp đính kèm không được hỗ trợ.');
       return;
@@ -1451,11 +1428,12 @@
         await att.stagePromise;
       }
 
-      if (att.isContract && isAuditAnalysisPrompt(text)) {
+      if (att.isContract && text && isAuditAnalysisPrompt(text)) {
         await runStreamingDocumentAudit(att, text);
         return;
       }
 
+      const effectivePrompt = text || DEFAULT_FILE_ONLY_PROMPT;
       if (auditDocName) auditDocName.textContent = att.fileName;
       if (auditExtraMessages) {
         const userBubble = document.createElement('div');
@@ -1481,7 +1459,7 @@
         }
 
         let rawReply = '';
-        await streamAiChat(currentSessionId, text, (chunk) => {
+        await streamAiChat(currentSessionId, effectivePrompt, (chunk) => {
           rawReply += chunk;
           streamEl.textContent = rawReply;
         }, () => {
