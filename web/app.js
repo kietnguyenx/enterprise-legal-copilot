@@ -790,26 +790,28 @@
     const elapsedText = typeof att.elapsedSec === 'number' ? `${att.elapsedSec.toFixed(1)}s` : '';
 
     let subText = `${meta.label}${att.fileSize ? ' · ' + att.fileSize : ''}`;
-    let pillHtml = `<span class="att-pulse-dot" aria-hidden="true"></span><span>Đang nạp tệp${elapsedText ? ' · ' + elapsedText : ''}</span>`;
+    let statusPillMarkup = '';
 
-    if (att.status === 'ready') {
-      const kindLabel = att.isContract ? 'Hợp đồng pháp lý' : 'Văn bản thường';
-      const piiNote = att.piiTotal > 0 ? ` · Đã che ${att.piiTotal} PII` : '';
-      subText = `${kindLabel}${att.fileSize ? ' · ' + att.fileSize : ''}${piiNote}`;
-      pillHtml = `<span>✓ Sẵn sàng${elapsedText ? ' · ' + elapsedText : ''}</span>`;
+    if (att.status === 'staging') {
+      statusPillMarkup = `<span class="att-status-pill"><span class="att-pulse-dot" aria-hidden="true"></span><span>Đang nạp tệp${elapsedText ? ' · ' + elapsedText : ''}</span></span>`;
+    } else if (att.status === 'ready') {
+      const kindLabel = att.isContract ? 'Hợp đồng' : 'Văn bản';
+      const piiNote = att.piiTotal > 0 ? ` · ${att.piiTotal} PII` : '';
+      subText = `${att.fileSize ? att.fileSize + ' · ' : ''}${kindLabel}${piiNote}`;
     } else if (att.status === 'error') {
       subText = att.error || 'Tệp không hợp lệ';
-      pillHtml = `<span>⚠ Không hỗ trợ</span>`;
+      statusPillMarkup = `<span class="att-status-pill"><span>⚠ Không hỗ trợ</span></span>`;
     }
 
-    const progressRowHtml = att.status === 'error'
-      ? ''
-      : `
+    // Chỉ hiện thanh tiến trình & % trong lúc đang nạp; nạp xong thu gọn thành thẻ đính kèm tinh gọn như Antigravity / ChatGPT
+    const progressRowHtml = att.status === 'staging'
+      ? `
         <div class="att-progress-row">
-          <progress class="sd-progress${att.status === 'staging' ? ' is-animating' : ''}" max="100" value="${pct}" aria-label="Tiến độ nạp tệp đính kèm"></progress>
+          <progress class="sd-progress is-animating" max="100" value="${pct}" aria-label="Tiến độ nạp tệp đính kèm"></progress>
           <span class="att-progress-pct">${pct}%</span>
         </div>
-      `;
+      `
+      : '';
 
     const chipHtml = `
       <div class="att-chip ${stateCls}" role="status" aria-live="polite">
@@ -820,7 +822,7 @@
             <span class="att-sub">${escapeHtml(subText)}</span>
           </span>
           <span class="att-actions-right">
-            <span class="att-status-pill">${pillHtml}</span>
+            ${statusPillMarkup}
             <button type="button" class="att-remove-btn" aria-label="Gỡ tệp đính kèm" title="Gỡ tệp">&times;</button>
           </span>
         </div>
