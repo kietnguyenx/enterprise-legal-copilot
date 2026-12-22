@@ -8,13 +8,13 @@ Quản lý kết nối cơ sở dữ liệu bất đồng bộ (Async Database E
 import os
 import logging
 from pathlib import Path
-from typing import AsyncGenerator, Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List
 from dotenv import load_dotenv
 
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
-from sqlalchemy import select, update, delete, text
+from sqlalchemy import select, delete, text
 
-from src.models import Base, User, Document, AuditSession, HITLFeedback
+from src.models import Base, User, AuditSession, HITLFeedback
 
 load_dotenv()
 logger = logging.getLogger("securedoc.database")
@@ -100,17 +100,6 @@ async def init_db():
                 await conn.run_sync(Base.metadata.create_all)
             await _ensure_audit_session_columns(engine)
             logger.info("✅ Đã chuyển mạch dự phòng sang SQLite Async thành công!")
-
-
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """Dependency cung cấp AsyncSession cho FastAPI routes"""
-    async with AsyncSessionLocal() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
 
 
 # ================= CÁC HÀM TIỆN ÍCH LƯU TRỮ VÀ TRUY VẤN NHANH =================

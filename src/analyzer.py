@@ -398,18 +398,6 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
     return data
 
 
-def chat_followup(
-    context: str,
-    question: str,
-    chat_history: list | None = None,
-    model_name: str = "gemini-3.5-flash",
-    party_role: str = "neutral",
-) -> str:
-    """Trả lời hội thoại toàn bộ một lần (fallback)"""
-    prompt = _build_chat_prompt(context, question, chat_history, party_role=party_role)
-    return call_with_fallback(prompt, primary_model=model_name)
-
-
 def chat_followup_stream(
     context: str,
     question: str,
