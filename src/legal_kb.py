@@ -578,24 +578,28 @@ class LegalRAGEngine:
             return []
         if len(self._bm25_tfs) != len(self.documents):
             self._build_bm25_index()
+        import math
         n = len(self.documents)
-        avgdl = self._bm25_avgdl
+        avgdl = max(self._bm25_avgdl, 1.0)
         dfs = self._bm25_dfs
-        q_terms = set(q_tokens)
-        scored = []
+        q_terms = list(set(q_tokens))
         k1, b = 1.5, 0.75
+        k1_plus_1 = k1 + 1.0
+        one_minus_b = 1.0 - b
+        b_over_avgdl = b / avgdl
+        term_idfs = [(term, math.log(1.0 + (n - dfs.get(term, 0) + 0.5) / (dfs.get(term, 0) + 0.5))) for term in q_terms]
+        digit_terms = [term for term in q_terms if any(ch.isdigit() for ch in term)]
+
+        scored = []
         for idx, (tf, dl) in enumerate(self._bm25_tfs):
             score = 0.0
-            for term in q_terms:
+            dl_norm = k1 * (one_minus_b + b_over_avgdl * dl)
+            for term, idf in term_idfs:
                 freq = tf.get(term, 0)
-                if not freq:
-                    continue
-                df = dfs.get(term, 0)
-                idf = np.log(1 + (n - df + 0.5) / (df + 0.5))
-                score += float(idf * (freq * (k1 + 1)) / (freq + k1 * (1 - b + b * dl / max(avgdl, 1))))
-            # exact numeric / percent tokens receive modest extra weight
-            for term in q_terms:
-                if any(ch.isdigit() for ch in term) and term in tf:
+                if freq:
+                    score += idf * (freq * k1_plus_1) / (freq + dl_norm)
+            for term in digit_terms:
+                if term in tf:
                     score += 1.5
             if score > 0:
                 item = dict(self.documents[idx])

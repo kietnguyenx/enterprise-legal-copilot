@@ -55,6 +55,7 @@ def format_public_session(s: dict, full: bool = False) -> dict:
     if full:
         data.update({
             "file_size": s.get("file_size"),
+            "is_contract": s.get("is_contract", bool(s.get("audit"))),
             "audit": s.get("audit"),
             "pii": s.get("pii"),
             "messages": s.get("messages", []),

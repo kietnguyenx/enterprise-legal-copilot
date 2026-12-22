@@ -13,7 +13,14 @@ _ROLE_GUIDANCE_MAP = {
 }
 
 
-def build_chat_prompt(context: str, question: str, chat_history: list | None = None, rag_section: str = "", party_role: str = "neutral") -> str:
+def build_chat_prompt(
+    context: str,
+    question: str,
+    chat_history: list | None = None,
+    rag_section: str = "",
+    party_role: str = "neutral",
+    is_contract_doc: bool = True,
+) -> str:
     """Xây dựng prompt chuẩn cho cả chế độ thường và chế độ Streaming (như AI Web ChatGPT/Gemini)"""
     role_guidance = _ROLE_GUIDANCE_MAP.get(party_role or "neutral", _ROLE_GUIDANCE_MAP["neutral"])
     history_str = ""
@@ -28,9 +35,21 @@ def build_chat_prompt(context: str, question: str, chat_history: list | None = N
         if recent_turns:
             history_str = "\n".join(recent_turns)
 
+    has_doc = bool(context and context.strip())
+    doc_kind_note = ""
+    if has_doc and not is_contract_doc:
+        doc_kind_note = (
+            "\n    LƯU Ý QUAN TRỌNG VỀ LOẠI TÀI LIỆU: Tệp đang đính kèm là VĂN BẢN THÔNG THƯỜNG "
+            "(báo cáo, tài liệu học thuật/kỹ thuật hoặc ghi chú Word/PDF — KHÔNG phải hợp đồng hay thỏa thuận pháp lý). "
+            "TUYỆT ĐỐI KHÔNG chấm điểm rủi ro hợp đồng, KHÔNG tạo Legal Redline Diff hay bịa kịch bản đàm phán Bên A/Bên B. "
+            "Hãy trả lời trực tiếp, tự nhiên đúng yêu cầu trong prompt của người dùng (ví dụ: tóm tắt, tra cứu ý chính, giải thích nội dung tệp). "
+            "Nếu người dùng yêu cầu 'thẩm định rủi ro hợp đồng' trên tệp này, hãy thông báo lịch sự rằng tệp vừa tải lên là văn bản thông thường "
+            "(không phải hợp đồng pháp lý) nên hệ thống không chuyển sang giao diện Thẩm định Hợp đồng, và hỏi xem họ có muốn tóm tắt nội dung tệp hoặc tải lên bản hợp đồng cần rà soát không.\n"
+        )
+
     doc_section = (
-        f"TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:\n--------------------------------------------------\n{context[:18000]}\n--------------------------------------------------"
-        if context and context.strip()
+        f"TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:\n--------------------------------------------------\n{context[:18000]}\n--------------------------------------------------{doc_kind_note}"
+        if has_doc
         else "Hiện chưa có tài liệu đính kèm (Chế độ hỏi đáp chuyên môn Pháp luật Việt Nam & Hợp đồng)."
     )
 

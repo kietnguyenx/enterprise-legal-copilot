@@ -90,6 +90,108 @@ def extract_document_clauses(text: str) -> list[dict[str, Any]]:
     return clauses
 
 
+_CONTRACT_HEADER_RE = re.compile(
+    r"(?im)^\s*(?:#+\s*)?(?:\*{1,2})?(?:dự\s+thảo\s+|bản\s+|mẫu\s+)?"
+    r"(?:hợp\s+đồng|thỏa\s+thuận|thoả\s+thuận|biên\s+bản\s+thỏa\s+thuận|phụ\s+lục\s+hợp\s+đồng|"
+    r"cam\s+kết\s+bảo\s+mật|non[\s\-]?disclosure\s+agreement|memorandum\s+of\s+understanding|"
+    r"service\s+level\s+agreement|[\w\s]{0,32}\b(?:contract|agreement)\b)"
+)
+_CONTRACT_FILENAME_RE = re.compile(
+    r"(?i)(?:^|[_\-\s])(hd|hop[\s_\-]?dong|thoa[\s_\-]?thuan|phu[\s_\-]?luc|contract|agreement|nda|mou|sla)(?:[_\-\s.]|$)"
+)
+_COUNTERPARTY_PAIRS = (
+    ("bên a", "bên b"),
+    ("bên thuê", "bên cho thuê"),
+    ("bên mua", "bên bán"),
+    ("bên giao", "bên nhận"),
+    ("bên sử dụng dịch vụ", "bên cung cấp"),
+    ("người sử dụng lao động", "người lao động"),
+    ("party a", "party b"),
+    ("disclosing party", "receiving party"),
+    ("lessor", "lessee"),
+)
+_CONTRACT_MECHANIC_TERMS = (
+    "phạt vi phạm",
+    "bồi thường thiệt hại",
+    "chấm dứt hợp đồng",
+    "đơn phương chấm dứt",
+    "bất khả kháng",
+    "giải quyết tranh chấp",
+    "hiệu lực hợp đồng",
+    "đại diện theo pháp luật",
+    "quyền và nghĩa vụ",
+    "nghĩa vụ thanh toán",
+    "thời hạn hợp đồng",
+    "bảo mật thông tin",
+    "breach of contract",
+    "governing law",
+    "indemnification",
+    "limitation of liability",
+)
+_NON_CONTRACT_REPORT_MARKERS = (
+    "đồ án tốt nghiệp",
+    "báo cáo đồ án",
+    "báo cáo thực tập",
+    "luận văn",
+    "khóa luận",
+    "tiểu luận",
+    "giảng viên hướng dẫn",
+    "sinh viên thực hiện",
+    "lời cảm ơn",
+    "tài liệu tham khảo",
+    "chương 1",
+    "chương 2",
+    "chương 3",
+    "curriculum vitae",
+    "kinh nghiệm làm việc",
+)
+
+
+def classify_contract_document(text: str, file_name: str = "") -> dict[str, Any]:
+    """
+    Phân loại xác định (0-token) xem tài liệu tải lên có thực sự là Hợp đồng / Thỏa thuận pháp lý
+    hay chỉ là văn bản Word/PDF thông thường (báo cáo đồ án, tài liệu kỹ thuật, ghi chú, CV...).
+    Chỉ kích hoạt Live Audit Canvas khi is_contract == True.
+    """
+    raw = unicodedata.normalize("NFC", text or "")
+    lower = raw.lower()
+    head_slice = raw[:2500]
+    clauses = extract_document_clauses(raw)
+    clause_count = len(clauses)
+
+    score = 0
+    has_header = bool(_CONTRACT_HEADER_RE.search(head_slice)) or bool(_CONTRACT_FILENAME_RE.search(file_name or ""))
+    if has_header:
+        score += 4
+
+    has_parties = any((p1 in lower and p2 in lower) for p1, p2 in _COUNTERPARTY_PAIRS)
+    if has_parties:
+        score += 3
+
+    if clause_count >= 2:
+        score += 2
+    elif clause_count == 1:
+        score += 1
+
+    mech_hits = sum(1 for term in _CONTRACT_MECHANIC_TERMS if term in lower)
+    if mech_hits >= 4:
+        score += 2
+    elif mech_hits >= 2:
+        score += 1
+
+    report_hits = sum(1 for marker in _NON_CONTRACT_REPORT_MARKERS if marker in lower)
+    if report_hits >= 2 and not (has_header and has_parties):
+        score -= 4
+
+    is_contract = score >= 4
+    return {
+        "is_contract": is_contract,
+        "doc_kind": "contract" if is_contract else "general_document",
+        "score": score,
+        "clauses_detected": clause_count,
+    }
+
+
 def format_clause_checklist_for_prompt(extracted_clauses: list[dict[str, Any]]) -> str:
     """Tạo danh sách Checklist bắt buộc đưa vào Prompt để LLM rà soát đủ từng Điều."""
     if not extracted_clauses:

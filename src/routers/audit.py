@@ -25,7 +25,7 @@ from src.telemetry import get_telemetry, AuditTraceContext
 from src.prompts import PROMPT_VERSION
 from src.database import db_save_session, db_upsert_user
 from src.analyzer import audit_document, chat_followup_stream
-from src.legal_verifier import extract_document_clauses
+from src.legal_verifier import classify_contract_document, extract_document_clauses
 from src.services.session_service import SESSIONS, _lock, save_store, format_public_session
 from src.version_diff import compare_contract_texts
 
@@ -244,7 +244,10 @@ async def stage_upload_file(
         cleaned, pii = raw_text, {}
     pii_ms = (time.perf_counter() - t_pii) * 1000.0
 
-    clauses_detected = len(extract_document_clauses(cleaned))
+    classification = classify_contract_document(cleaned, file_name=file_name)
+    clauses_detected = classification["clauses_detected"]
+    is_contract = classification["is_contract"]
+    doc_kind = classification["doc_kind"]
     staged_id = "stg_" + uuid.uuid4().hex[:12]
     human_size = format_human_size(len(data))
     owner_key = _stage_owner_key(request, user)
@@ -262,6 +265,8 @@ async def stage_upload_file(
             "cleaned": cleaned,
             "pii": pii,
             "pii_vault": vault,
+            "is_contract": is_contract,
+            "doc_kind": doc_kind,
             "clauses_detected": clauses_detected,
             "ingest_ms": round(ingest_ms, 2),
             "pii_ms": round(pii_ms, 2),
@@ -274,6 +279,8 @@ async def stage_upload_file(
         "file_name": file_name,
         "file_size": human_size,
         "char_count": len(cleaned),
+        "is_contract": is_contract,
+        "doc_kind": doc_kind,
         "clauses_detected": clauses_detected,
         "pii": pii,
         "pii_total": pii_total,
@@ -335,6 +342,7 @@ async def upload_and_stream_audit(
                 cleaned = staged_entry["cleaned"]
                 pii = staged_entry["pii"]
                 vault = staged_entry["pii_vault"]
+                is_contract_flag = bool(staged_entry.get("is_contract", True))
                 ingest_ms = float(staged_entry.get("ingest_ms", 0.0))
                 pii_ms = float(staged_entry.get("pii_ms", 0.0))
                 # Nếu người dùng tắt/bật lại PII Guard sau khi đã stage file
@@ -357,6 +365,16 @@ async def upload_and_stream_audit(
                 else:
                     cleaned, pii, vault = raw_text, {}, {}
                 pii_ms = (time.perf_counter() - t1) * 1000.0
+                is_contract_flag = classify_contract_document(cleaned, file_name=f_name)["is_contract"]
+
+            if not is_contract_flag:
+                yield _emit_ndjson(
+                    {
+                        "event": "error",
+                        "detail": "Tài liệu vừa tải lên là văn bản thông thường (không phải hợp đồng pháp lý) nên hệ thống không chạy bảng chấm điểm rủi ro hợp đồng.",
+                    }
+                )
+                return
 
             pii_total = sum(pii.values()) if isinstance(pii, dict) else 0
             yield _emit_ndjson(
@@ -501,6 +519,8 @@ async def run_audit_on_existing_session(
 
     if not cleaned or not cleaned.strip():
         raise HTTPException(400, "Phiên này chưa có tài liệu đính kèm để chấm điểm rủi ro.")
+    if not classify_contract_document(cleaned, file_name=f_name)["is_contract"]:
+        raise HTTPException(400, "Tài liệu này là văn bản thông thường, không phải hợp đồng pháp lý nên không áp dụng bảng chấm điểm rủi ro.")
 
     selected_model = resolve_model(model)
     selected_role = party_role if party_role in {"neutral", "party_a", "party_b", "employee"} else "neutral"
@@ -628,6 +648,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                 doc_pii, doc_vault = {}, {}
             session["file_name"] = staged_entry["file_name"]
             session["file_size"] = staged_entry["file_size"]
+            session["is_contract"] = bool(staged_entry.get("is_contract", False))
             session["doc_context"] = doc_text
             session["pii"] = doc_pii
             session["pii_vault"] = doc_vault

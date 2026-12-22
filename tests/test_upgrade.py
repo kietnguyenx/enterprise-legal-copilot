@@ -815,3 +815,82 @@ def test_background_file_staging_streaming_audit_and_batched_rag(monkeypatch):
     upgrade_res = client.post(f"/api/sessions/{chat_sid}/audit?party_role=party_b", headers=owner_headers)
     assert upgrade_res.status_code == 200
     assert upgrade_res.json()["audit"]["risk_score"] == 76
+
+
+def test_non_contract_word_report_and_video_rejected_from_contract_audit(monkeypatch):
+    import json
+    from fastapi.testclient import TestClient
+    import server
+    import src.analyzer as analyzer_mod
+    from src.legal_verifier import classify_contract_document
+
+    iot_report = (
+        "BÁO CÁO ĐỒ ÁN TỐT NGHIỆP\n"
+        "Đề tài: Phát triển hệ thống giám sát thiết bị công nghiệp IoT và Machine Learning\n"
+        "Sinh viên thực hiện: Nguyễn Văn A - Giảng viên hướng dẫn: TS. Trần B\n"
+        "Chương 1: Tổng quan đề tài và phạm vi nghiên cứu\n"
+        "Mục 1.1: Giới thiệu kiến trúc MQTT và ESP32\n"
+        "Chương 2: Thiết kế hệ thống phần cứng và firmware\n"
+        "Tài liệu tham khảo\n"
+    )
+    cls_report = classify_contract_document(iot_report, file_name="BaoCaoIOT.docx")
+    assert cls_report["is_contract"] is False
+    assert cls_report["doc_kind"] == "general_document"
+
+    real_contract = (
+        "HỢP ĐỒNG THUÊ VĂN PHÒNG\n"
+        "Bên A (Bên cho thuê): Công ty TNHH X\nBên B (Bên thuê): Công ty Cổ phần Y\n"
+        "Điều 1: Đối tượng và thời hạn thuê\n"
+        "Điều 2: Giá thuê và phương thức thanh toán\n"
+        "Điều 3: Phạt vi phạm và bồi thường thiệt hại\n"
+    )
+    cls_contract = classify_contract_document(real_contract, file_name="BaoCao.docx")
+    assert cls_contract["is_contract"] is True
+    assert cls_contract["doc_kind"] == "contract"
+
+    client = TestClient(server.app)
+    headers = {"X-User-Email": "alice@law.vn", "X-User-Name": "Alice"}
+
+    # 1. Video file upload must be rejected immediately with 400
+    vid_res = client.post(
+        "/api/upload/stage",
+        files={"file": ("demo_recording.mp4", b"\x00\x00\x00\x20ftypisom_fake_video_bytes_123456", "video/mp4")},
+        headers=headers,
+    )
+    assert vid_res.status_code == 400
+
+    # 2. Normal report staged -> is_contract=False -> /api/upload/stream refuses fake contract audit
+    stg_rep = client.post(
+        "/api/upload/stage",
+        files={"file": ("BaoCaoIOT.txt", iot_report.encode("utf-8"), "text/plain")},
+        headers=headers,
+    )
+    assert stg_rep.status_code == 200
+    rep_meta = stg_rep.json()
+    assert rep_meta["is_contract"] is False
+
+    stream_rep = client.post("/api/upload/stream", data={"staged_id": rep_meta["staged_id"]}, headers=headers)
+    events = [json.loads(line) for line in stream_rep.text.splitlines() if line.strip()]
+    assert any(e.get("event") == "error" and "văn bản thông thường" in e.get("detail", "") for e in events)
+
+    # 3. Chatting normally with non-contract report works in plain Chat Mode, and /audit upgrade is blocked (400)
+    monkeypatch.setattr(
+        analyzer_mod,
+        "stream_with_fallback",
+        lambda prompt, primary_model="gemini-3.5-flash": iter(["Đây là báo cáo kỹ thuật IoT gồm 2 chương."]),
+    )
+    stg_rep2 = client.post(
+        "/api/upload/stage",
+        files={"file": ("BaoCaoIOT.txt", iot_report.encode("utf-8"), "text/plain")},
+        headers=headers,
+    ).json()
+    chat_rep = client.post(
+        "/api/chat",
+        json={"staged_id": stg_rep2["staged_id"], "message": "Tóm tắt nội dung báo cáo này"},
+        headers=headers,
+    )
+    assert chat_rep.status_code == 200
+    assert "báo cáo kỹ thuật IoT" in chat_rep.text
+    rep_sid = chat_rep.headers.get("X-Session-Id")
+    up_rep = client.post(f"/api/sessions/{rep_sid}/audit", headers=headers)
+    assert up_rep.status_code == 400

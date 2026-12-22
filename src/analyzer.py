@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from src.legal_kb import get_rag_engine
 from src.legal_verifier import (
+    classify_contract_document,
     extract_document_clauses,
     format_clause_checklist_for_prompt,
     retrieve_laws_multi_query,
@@ -40,18 +41,29 @@ def _audit_cache_key(cleaned_text: str, model_name: str, party_role: str) -> str
 
 def _build_chat_prompt(context: str, question: str, chat_history: list | None = None, party_role: str = "neutral") -> str:
     """Helper bọc lại build_chat_prompt kèm bước tìm kiếm Vector RAG nếu phát hiện từ khóa pháp lý"""
+    is_contract_doc = True
+    if context and context.strip():
+        is_contract_doc = classify_contract_document(context)["is_contract"]
+
     rag_section = ""
     legal_keywords = ["luật", "quy định", "phạt", "bồi thường", "chấm dứt", "hủy bỏ", "đặt cọc", "lãi suất", "nda", "bảo mật", "khoản", "điều"]
-    if any(k in question.lower() for k in legal_keywords):
+    if is_contract_doc and any(k in question.lower() for k in legal_keywords):
         try:
             rag_engine = get_rag_engine()
             matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=5)
             if matched_laws:
-                rag_section = f"\nCĂN CỨ PHÁP LÝ LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
+                rag_section = f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
         except Exception:
             pass
 
-    return build_chat_prompt(context, question, chat_history, rag_section=rag_section, party_role=party_role)
+    return build_chat_prompt(
+        context,
+        question,
+        chat_history,
+        rag_section=rag_section,
+        party_role=party_role,
+        is_contract_doc=is_contract_doc,
+    )
 
 
 def _build_rag_query_from_document(cleaned_text: str) -> str:
