@@ -2971,3 +2971,301 @@ body.resizing-col * {
   .view-audit #btn-word-redline,
   .view-audit #btn-export-docx { flex: 1 1 135px; justify-content: center; }
 }
+
+/* ================= LLM-STYLE FILE ATTACHMENT CHIP & NATIVE PROGRESS ================= */
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.composer-attachments[hidden] {
+  display: none !important;
+}
+.composer-attachments--audit {
+  margin-bottom: 8px;
+}
+
+.is-dragover {
+  border-color: #2F6BFF !important;
+  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.16), 0 12px 30px rgba(47, 107, 255, 0.12) !important;
+  background: linear-gradient(180deg, #F8FBFF 0%, #EEF4FF 100%) !important;
+}
+
+.att-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(340px, 100%);
+  min-inline-size: 0;
+  padding: 8px 32px 8px 10px;
+  border-radius: 14px;
+  background: #F4F7FF;
+  border: 1px solid #D8E3FF;
+  color: #0F2147;
+  box-shadow: 0 2px 8px rgba(15, 33, 71, 0.05);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.att-chip.is-ready {
+  background: #F8FAFF;
+  border-color: #C7D7FE;
+}
+.att-chip.is-error {
+  background: #FEF2F2;
+  border-color: #FECACA;
+}
+
+.att-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #2F6BFF 0%, #0047FF 100%);
+}
+.att-icon-badge--pdf { background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%); }
+.att-icon-badge--docx { background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%); }
+.att-icon-badge--img { background: linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%); }
+.att-icon-badge--txt { background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%); }
+
+.att-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+/* Truncate filename while keeping file extension visible */
+.att-filename {
+  display: flex;
+  white-space: nowrap;
+  min-inline-size: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0F2147;
+  line-height: 1.25;
+}
+.att-filename > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.att-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #55627F;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.att-chip.is-ready .att-sub-status {
+  color: #0B5A4E;
+  font-weight: 600;
+}
+.att-chip.is-error .att-sub-status {
+  color: #DC2626;
+  font-weight: 600;
+}
+
+.att-remove-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(15, 33, 71, 0.08);
+  color: #334155;
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.att-remove-btn:hover {
+  background: #EF4444;
+  color: #FFFFFF;
+}
+
+/* Accessible Native <progress> Bar */
+progress.sd-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  container-type: inline-size;
+  inline-size: 100%;
+  block-size: 5px;
+  display: block;
+  --progress-bar-radius: 999px;
+  --progress-bar-track: #DCE6FF;
+  --progress-bar-fill: linear-gradient(90deg, #2F6BFF 0%, #0047FF 100%);
+  --progress-bar-indeterminate-size: 34%;
+  --progress-bar-indeterminate-animation-duration: 1.25s;
+  border-radius: var(--progress-bar-radius);
+  background: var(--progress-bar-track);
+}
+@media (prefers-reduced-motion: reduce) {
+  progress.sd-progress {
+    --progress-bar-indeterminate-animation-duration: 8s;
+  }
+}
+progress.sd-progress:dir(rtl) {
+  --progress-bar-indeterminate-animation: sd-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear reverse;
+}
+progress.sd-progress:indeterminate {
+  --progress-bar-animation: var(
+    --progress-bar-indeterminate-animation,
+    sd-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear
+  );
+}
+progress.sd-progress::-webkit-progress-bar {
+  background: transparent;
+}
+progress.sd-progress::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s ease;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+progress.sd-progress::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s ease;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+@keyframes sd-progress-indeterminate {
+  from, to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from { translate: -100%; }
+  to { translate: 100cqi; }
+}
+
+/* File Attachment Card inside User Chat Bubble */
+.user-file-bubble-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #FFFFFF;
+  margin-bottom: 6px;
+  max-width: 100%;
+  text-align: left;
+}
+.user-file-bubble-badge {
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+.user-file-bubble-info {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+.user-file-bubble-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.user-file-bubble-size {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+/* Live Multi-Stage AI Processing Card */
+.audit-live-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}
+.audit-live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0F2147;
+}
+.audit-live-pct {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0047FF;
+}
+.audit-live-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.audit-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: #F1F5F9;
+  color: #64748B;
+  border: 1px solid #E2E8F0;
+}
+.audit-step-pill.is-active {
+  background: #EFF6FF;
+  color: #0047FF;
+  border-color: #BFDBFE;
+}
+.audit-step-pill.is-done {
+  background: #ECFDF5;
+  color: #065F46;
+  border-color: #A7F3D0;
+}
+
+.btn-upgrade-canvas {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid #BFDBFE;
+  background: linear-gradient(180deg, #F8FBFF 0%, #EFF6FF 100%);
+  color: #0047FF;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.btn-upgrade-canvas:hover {
+  background: #0047FF;
+  color: #FFFFFF;
+  border-color: #0047FF;
+}
+.btn-upgrade-canvas:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}

@@ -9,6 +9,7 @@ import uuid
 import asyncio
 import hashlib
 import threading
+from collections import OrderedDict
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -24,6 +25,7 @@ from src.telemetry import get_telemetry, AuditTraceContext
 from src.prompts import PROMPT_VERSION
 from src.database import db_save_session, db_upsert_user
 from src.analyzer import audit_document, chat_followup_stream
+from src.legal_verifier import extract_document_clauses
 from src.services.session_service import SESSIONS, _lock, save_store, format_public_session
 from src.version_diff import compare_contract_texts
 
@@ -32,6 +34,35 @@ router = APIRouter(tags=["Document Ingestion & Chat Audit"])
 GUEST_FREE_LIMIT = 3
 _GUEST_MAX_TRACKED_IPS = 5000
 _GUEST_USAGE: dict[str, int] = {}
+
+_STAGED_FILES: "OrderedDict[str, dict]" = OrderedDict()
+_STAGED_LOCK = threading.Lock()
+_MAX_STAGED_FILES = 100
+_STAGED_TTL_SEC = 1800.0
+
+
+def _stage_owner_key(request: Request, user: AuthUser) -> str:
+    return f"user:{user.id}" if user.is_authenticated else f"ip:{get_real_client_ip(request)}"
+
+
+def _prune_staged_files_unlocked():
+    now = time.time()
+    expired = [k for k, v in _STAGED_FILES.items() if (now - float(v.get("created_at", 0))) > _STAGED_TTL_SEC]
+    for k in expired:
+        _STAGED_FILES.pop(k, None)
+    while len(_STAGED_FILES) > _MAX_STAGED_FILES:
+        _STAGED_FILES.popitem(last=False)
+
+
+def _pop_staged_entry(staged_id: str, owner_key: str) -> dict:
+    with _STAGED_LOCK:
+        _prune_staged_files_unlocked()
+        entry = _STAGED_FILES.get(staged_id)
+        if not entry:
+            raise HTTPException(404, "Tệp đính kèm tạm thời đã hết hạn. Vui lòng đính kèm lại tệp.")
+        if entry.get("owner_key") != owner_key:
+            raise HTTPException(403, "Bạn không có quyền truy cập tệp đính kèm này.")
+        return _STAGED_FILES.pop(staged_id)
 
 
 def _get_client_ip(request: Request) -> str:
@@ -157,7 +188,15 @@ async def upload(
         "audit": audit,
         "pii": pii,
         "pii_vault": vault,
-        "messages": [{"role": "user", "type": "file", "file_name": buf.name}],
+        "messages": [
+            {
+                "role": "user",
+                "type": "file",
+                "file_name": buf.name,
+                "file_size": format_human_size(len(data)),
+                "content": f"Thẩm định rủi ro tài liệu {buf.name}",
+            }
+        ],
         "updated": time.time(),
     }
     with _lock:
@@ -168,6 +207,316 @@ async def upload(
     await db_save_session(session)
 
     return format_public_session(session, full=True)
+
+
+@router.post("/api/upload/stage")
+@limiter.limit("25/minute")
+async def stage_upload_file(
+    request: Request,
+    file: UploadFile = File(...),
+    pii_guard: bool = Form(True),
+    user: AuthUser = Depends(get_current_user),
+):
+    """
+    Pre-upload ngầm tức thì ngay khi người dùng chọn/kéo-thả tệp vào khung chat (giống ChatGPT/Claude/Gemini):
+    Bóc tách văn bản (ETL/OCR) + ẩn PII sẵn trong ~100ms để khi bấm Gửi không còn độ trễ upload.
+    """
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File vượt quá 15 MB")
+
+    file_name = file.filename or "tai_lieu"
+    buf = io.BytesIO(data)
+    buf.name = file_name
+
+    t_ingest = time.perf_counter()
+    try:
+        raw_text = await asyncio.to_thread(extract_text, buf)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    ingest_ms = (time.perf_counter() - t_ingest) * 1000.0
+
+    t_pii = time.perf_counter()
+    vault = {}
+    if pii_guard:
+        cleaned, pii, vault = redact_pii_vault(raw_text)
+    else:
+        cleaned, pii = raw_text, {}
+    pii_ms = (time.perf_counter() - t_pii) * 1000.0
+
+    clauses_detected = len(extract_document_clauses(cleaned))
+    staged_id = "stg_" + uuid.uuid4().hex[:12]
+    human_size = format_human_size(len(data))
+    owner_key = _stage_owner_key(request, user)
+
+    with _STAGED_LOCK:
+        _prune_staged_files_unlocked()
+        _STAGED_FILES[staged_id] = {
+            "staged_id": staged_id,
+            "owner_key": owner_key,
+            "file_name": file_name,
+            "file_size": human_size,
+            "bytes_len": len(data),
+            "pii_guard": pii_guard,
+            "raw_text": raw_text if not pii_guard else "",
+            "cleaned": cleaned,
+            "pii": pii,
+            "pii_vault": vault,
+            "clauses_detected": clauses_detected,
+            "ingest_ms": round(ingest_ms, 2),
+            "pii_ms": round(pii_ms, 2),
+            "created_at": time.time(),
+        }
+
+    pii_total = sum(pii.values()) if isinstance(pii, dict) else 0
+    return {
+        "staged_id": staged_id,
+        "file_name": file_name,
+        "file_size": human_size,
+        "char_count": len(cleaned),
+        "clauses_detected": clauses_detected,
+        "pii": pii,
+        "pii_total": pii_total,
+        "ingest_ms": round(ingest_ms, 1),
+    }
+
+
+@router.post("/api/upload/stream")
+@limiter.limit("12/minute")
+async def upload_and_stream_audit(
+    request: Request,
+    staged_id: str = Form(None),
+    file: UploadFile = File(None),
+    model: str = Form(None),
+    pii_guard: bool = Form(True),
+    party_role: str = Form("neutral"),
+    custom_prompt: str = Form(""),
+    user: AuthUser = Depends(get_current_user),
+):
+    """
+    Thẩm định hợp đồng với luồng tiến trình thời gian thực NDJSON (Server-Streaming Progress Stages),
+    tái sử dụng kết quả đã pre-stage để chuyển cảnh tức thì 0ms.
+    """
+    _consume_guest_quota_or_raise(request, user)
+    if user.is_authenticated:
+        await db_upsert_user(email=user.email, username=user.name, role=user.role)
+
+    selected_model = resolve_model(model)
+    if party_role not in {"neutral", "party_a", "party_b", "employee"}:
+        raise HTTPException(400, "party_role không hợp lệ")
+
+    owner_key = _stage_owner_key(request, user)
+    staged_entry = None
+    raw_file_bytes = b""
+    raw_file_name = "tai_lieu"
+
+    if staged_id:
+        staged_entry = _pop_staged_entry(staged_id, owner_key)
+    elif file is not None:
+        raw_file_bytes = await file.read()
+        if len(raw_file_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "File vượt quá 15 MB")
+        raw_file_name = file.filename or "tai_lieu"
+    else:
+        raise HTTPException(400, "Thiếu tệp tải lên hoặc mã staged_id.")
+
+    async def event_stream():
+        sid = uuid.uuid4().hex[:12]
+        loop = asyncio.get_running_loop()
+        q: asyncio.Queue = asyncio.Queue()
+
+        def _emit_ndjson(obj: dict) -> str:
+            return json.dumps(obj, ensure_ascii=False) + "\n"
+
+        try:
+            if staged_entry is not None:
+                f_name = staged_entry["file_name"]
+                f_size = staged_entry["file_size"]
+                cleaned = staged_entry["cleaned"]
+                pii = staged_entry["pii"]
+                vault = staged_entry["pii_vault"]
+                ingest_ms = float(staged_entry.get("ingest_ms", 0.0))
+                pii_ms = float(staged_entry.get("pii_ms", 0.0))
+                # Nếu người dùng tắt/bật lại PII Guard sau khi đã stage file
+                if not pii_guard and staged_entry.get("pii_guard") and vault:
+                    from src.privacy import restore_pii_from_vault
+                    cleaned = restore_pii_from_vault(cleaned, vault)
+                    pii, vault = {}, {}
+            else:
+                f_name = raw_file_name
+                f_size = format_human_size(len(raw_file_bytes))
+                yield _emit_ndjson({"event": "ingest", "progress": 18, "file_name": f_name, "file_size": f_size})
+                buf = io.BytesIO(raw_file_bytes)
+                buf.name = f_name
+                t0 = time.perf_counter()
+                raw_text = await asyncio.to_thread(extract_text, buf)
+                ingest_ms = (time.perf_counter() - t0) * 1000.0
+                t1 = time.perf_counter()
+                if pii_guard:
+                    cleaned, pii, vault = redact_pii_vault(raw_text)
+                else:
+                    cleaned, pii, vault = raw_text, {}, {}
+                pii_ms = (time.perf_counter() - t1) * 1000.0
+
+            pii_total = sum(pii.values()) if isinstance(pii, dict) else 0
+            yield _emit_ndjson(
+                {
+                    "event": "pii",
+                    "progress": 34,
+                    "file_name": f_name,
+                    "file_size": f_size,
+                    "pii": pii,
+                    "pii_total": pii_total,
+                }
+            )
+
+            trace = AuditTraceContext(
+                "contract_upload_audit_stream",
+                prompt_version=PROMPT_VERSION,
+                perspective_lens=party_role,
+                model_name=selected_model,
+                cache_hit=False,
+                session_id=sid,
+                user_id=user.id,
+            )
+            trace.add_span("ETL/OCR", duration_ms=ingest_ms, metadata={"file_name": f_name, "pre_staged": bool(staged_entry)})
+            trace.add_span("PII Redact", duration_ms=pii_ms, metadata={"pii_guard": pii_guard, "masked_counts": pii})
+
+            def _stage_cb(stage_name: str, info: dict):
+                prog_map = {"clauses": 48, "rag": 64, "llm": 80, "verified": 94, "cache_hit": 95}
+                payload = {"event": stage_name, "progress": prog_map.get(stage_name, 70)}
+                payload.update(info)
+                loop.call_soon_threadsafe(q.put_nowait, ("stage", payload))
+
+            def _worker():
+                t_llm = time.perf_counter()
+                try:
+                    res = audit_document(
+                        cleaned,
+                        model_name=selected_model,
+                        party_role=party_role,
+                        trace=trace,
+                        on_stage=_stage_cb,
+                    )
+                    elapsed = (time.perf_counter() - t_llm) * 1000.0
+                    loop.call_soon_threadsafe(q.put_nowait, ("done", (res, elapsed)))
+                except Exception as exc:
+                    loop.call_soon_threadsafe(q.put_nowait, ("err", exc))
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+            audit_res = None
+            llm_ms = 0.0
+            while True:
+                kind, item = await q.get()
+                if kind == "stage":
+                    yield _emit_ndjson(item)
+                elif kind == "done":
+                    audit_res, llm_ms = item
+                    break
+                elif kind == "err":
+                    trace.finish(metadata={"error": str(item)})
+                    yield _emit_ndjson({"event": "error", "detail": f"AI không thẩm định được tài liệu: {item}"})
+                    return
+
+            trace.finish(metadata={"file_name": f_name, "risk_score": audit_res.get("risk_score")})
+            get_telemetry().record_request(
+                endpoint="/api/upload/stream",
+                model_name=selected_model,
+                input_text=cleaned[:20000],
+                output_text=json.dumps(audit_res, ensure_ascii=False),
+                latency_breakdown={"ingest_ms": ingest_ms, "pii_ms": pii_ms, "llm_ms": llm_ms},
+                is_cache_hit=bool(audit_res.get("cache_hit")),
+                prompt_version=PROMPT_VERSION,
+                perspective_lens=party_role,
+                trace_id=trace.trace_id,
+            )
+
+            user_msg_text = (custom_prompt or "").strip() or f"Thẩm định rủi ro tài liệu {f_name}"
+            session = {
+                "id": sid,
+                "owner_id": user.id,
+                "owner_email": user.email,
+                "title": f"Thẩm định {f_name.rsplit('.', 1)[0]}"[:60],
+                "file_name": f_name,
+                "file_size": f_size,
+                "prompt_version": PROMPT_VERSION,
+                "doc_context": cleaned,
+                "audit": audit_res,
+                "pii": pii,
+                "pii_vault": vault,
+                "messages": [
+                    {
+                        "role": "user",
+                        "type": "file",
+                        "file_name": f_name,
+                        "file_size": f_size,
+                        "content": user_msg_text,
+                    }
+                ],
+                "updated": time.time(),
+            }
+            with _lock:
+                SESSIONS[sid] = session
+                save_store()
+            await db_save_session(session)
+
+            yield _emit_ndjson(
+                {
+                    "event": "complete",
+                    "progress": 100,
+                    "session": format_public_session(session, full=True),
+                }
+            )
+        except ValueError as ve:
+            yield _emit_ndjson({"event": "error", "detail": str(ve)})
+        except Exception as exc:
+            yield _emit_ndjson({"event": "error", "detail": f"Lỗi xử lý tài liệu: {exc}"})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="application/x-ndjson; charset=utf-8",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/api/sessions/{sid}/audit")
+@limiter.limit("10/minute")
+async def run_audit_on_existing_session(
+    sid: str,
+    request: Request,
+    model: str | None = None,
+    party_role: str = "neutral",
+    user: AuthUser = Depends(get_current_user),
+):
+    """Nâng cấp phiên hỏi đáp có đính kèm tệp sang bảng chấm điểm rủi ro đầy đủ (Live Audit Canvas) chỉ với 1 cú nhấp."""
+    with _lock:
+        session = SESSIONS.get(sid)
+        if not session:
+            raise HTTPException(404, "Không tìm thấy phiên làm việc.")
+        if not can_access_session(session, user):
+            raise HTTPException(403, "Bạn không có quyền truy cập phiên này.")
+        cleaned = session.get("doc_context", "")
+        f_name = session.get("file_name") or "tai_lieu"
+
+    if not cleaned or not cleaned.strip():
+        raise HTTPException(400, "Phiên này chưa có tài liệu đính kèm để chấm điểm rủi ro.")
+
+    selected_model = resolve_model(model)
+    selected_role = party_role if party_role in {"neutral", "party_a", "party_b", "employee"} else "neutral"
+    audit_res = await asyncio.to_thread(
+        audit_document,
+        cleaned,
+        model_name=selected_model,
+        party_role=selected_role,
+    )
+    with _lock:
+        session["audit"] = audit_res
+        session["updated"] = time.time()
+        save_store()
+        snap = dict(session)
+    await db_save_session(snap)
+    return format_public_session(snap, full=True)
 
 
 @router.post("/api/contracts/compare")
@@ -198,6 +547,7 @@ async def compare_contract_versions(
 
 class ChatRequest(BaseModel):
     session_id: str | None = None
+    staged_id: str | None = None
     message: str
     model: str | None = None
     pii_guard: bool = True
@@ -214,6 +564,10 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         raise HTTPException(400, "Tin nhắn trống")
     if len(text) > 10000:
         raise HTTPException(400, "Tin nhắn vượt quá giới hạn tối đa 10.000 ký tự.")
+
+    staged_entry = None
+    if req.staged_id:
+        staged_entry = _pop_staged_entry(req.staged_id, _stage_owner_key(request, user))
 
     # 1. Input Guardrails: Chống Prompt Injection & Jailbreak Defense
     is_safe, guard_cat, guard_msg = check_input_guardrails(text)
@@ -244,12 +598,18 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                 raise HTTPException(403, "Bạn không có quyền trò chuyện trong phiên thẩm định này")
         else:
             sid = uuid.uuid4().hex[:12]
+            default_title = (
+                f"{staged_entry['file_name'].rsplit('.', 1)[0]} · {text[:26]}"[:60]
+                if staged_entry
+                else (text[:48] + ("…" if len(text) > 48 else ""))
+            )
             session = {
                 "id": sid,
                 "owner_id": user.id,
                 "owner_email": user.email,
-                "title": text[:48] + ("…" if len(text) > 48 else ""),
-                "file_name": None,
+                "title": default_title,
+                "file_name": staged_entry["file_name"] if staged_entry else None,
+                "file_size": staged_entry["file_size"] if staged_entry else None,
                 "doc_context": "",
                 "audit": None,
                 "pii": None,
@@ -258,8 +618,34 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             }
             SESSIONS[sid] = session
 
+        if staged_entry is not None:
+            doc_text = staged_entry["cleaned"]
+            doc_pii = staged_entry["pii"]
+            doc_vault = staged_entry["pii_vault"]
+            if not req.pii_guard and staged_entry.get("pii_guard") and doc_vault:
+                from src.privacy import restore_pii_from_vault
+                doc_text = restore_pii_from_vault(doc_text, doc_vault)
+                doc_pii, doc_vault = {}, {}
+            session["file_name"] = staged_entry["file_name"]
+            session["file_size"] = staged_entry["file_size"]
+            session["doc_context"] = doc_text
+            session["pii"] = doc_pii
+            session["pii_vault"] = doc_vault
+            pii_count += sum(doc_pii.values()) if isinstance(doc_pii, dict) else 0
+
         history = list(session["messages"])
-        session["messages"].append({"role": "user", "type": "text", "content": text})
+        if staged_entry is not None:
+            session["messages"].append(
+                {
+                    "role": "user",
+                    "type": "file",
+                    "file_name": staged_entry["file_name"],
+                    "file_size": staged_entry["file_size"],
+                    "content": text,
+                }
+            )
+        else:
+            session["messages"].append({"role": "user", "type": "text", "content": text})
         session["updated"] = time.time()
         save_store()
 

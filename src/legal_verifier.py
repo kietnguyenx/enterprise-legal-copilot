@@ -106,9 +106,26 @@ def format_clause_checklist_for_prompt(extracted_clauses: list[dict[str, Any]]) 
 def retrieve_laws_multi_query(rag_engine, cleaned_text: str, extracted_clauses: list[dict[str, Any]], max_laws: int = 6) -> list[dict]:
     """
     Agent 2 (Clause-Level Multi-Query RAG):
-    Truy xuất pháp luật Việt Nam theo từng điều khoản + tổng thể văn bản, khử trùng lặp và giữ top điều luật liên quan nhất.
-    Giúp hợp đồng nhiều chủ đề (Phạt vi phạm + Chấm dứt + Bảo mật + SHTT) không bị sót căn cứ luật.
+    Truy xuất pháp luật Việt Nam theo từng điều khoản + tổng thể văn bản trong 1 batch duy nhất,
+    khử trùng lặp và giữ top điều luật liên quan nhất.
     """
+    # 1. Truy vấn tổng thể (đầu + giữa + cuối hợp đồng)
+    if len(cleaned_text) <= 5500:
+        overview_query = cleaned_text
+    else:
+        mid = len(cleaned_text) // 2
+        overview_query = cleaned_text[:2000] + "\n" + cleaned_text[mid - 750 : mid + 750] + "\n" + cleaned_text[-2000:]
+
+    query_specs: list[tuple[str, int]] = [(overview_query, 4)]
+    for cl in extracted_clauses[:10]:
+        clause_query = f"{cl.get('title', '')} {cl.get('body', '')[:500]}".strip()
+        if len(clause_query) >= 20:
+            query_specs.append((clause_query, 2))
+
+    # Ưu tiên batch API (1 lần gọi embedding thay vì 11-13 lần tuần tự)
+    if hasattr(rag_engine, "retrieve_many_queries"):
+        return rag_engine.retrieve_many_queries(query_specs, max_laws=max_laws)
+
     best_by_id: dict[str, dict] = {}
 
     def _merge(items: list[dict]):
@@ -118,19 +135,8 @@ def retrieve_laws_multi_query(rag_engine, cleaned_text: str, extracted_clauses: 
             if not prev or float(item.get("relevance_score", 0)) > float(prev.get("relevance_score", 0)):
                 best_by_id[key] = dict(item)
 
-    # 1. Truy vấn tổng thể (đầu + giữa + cuối hợp đồng)
-    if len(cleaned_text) <= 5500:
-        overview_query = cleaned_text
-    else:
-        mid = len(cleaned_text) // 2
-        overview_query = cleaned_text[:2000] + "\n" + cleaned_text[mid - 750 : mid + 750] + "\n" + cleaned_text[-2000:]
-    _merge(rag_engine.retrieve_relevant_laws(overview_query, top_k=4))
-
-    # 2. Truy vấn chuyên sâu theo từng Điều khoản bóc tách được (tối đa 12 điều đầu/quan trọng)
-    for cl in extracted_clauses[:12]:
-        clause_query = f"{cl.get('title', '')} {cl.get('body', '')[:600]}".strip()
-        if len(clause_query) >= 20:
-            _merge(rag_engine.retrieve_relevant_laws(clause_query, top_k=2))
+    for q_text, k in query_specs:
+        _merge(rag_engine.retrieve_relevant_laws(q_text, top_k=k))
 
     ranked = sorted(best_by_id.values(), key=lambda x: float(x.get("relevance_score", 0)), reverse=True)
     return ranked[:max_laws]

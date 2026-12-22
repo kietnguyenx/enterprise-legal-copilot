@@ -119,8 +119,11 @@ def api_get_cache_stats(user: AuthUser = Depends(get_current_user)):
 
 @router.post("/api/cache/clear")
 def api_clear_cache(_admin: AuthUser = Depends(require_admin)):
-    """Xóa bộ nhớ đệm ngữ nghĩa (Chỉ dành cho Admin)"""
+    """Xóa bộ nhớ đệm ngữ nghĩa & cache thẩm định tài liệu (Chỉ dành cho Admin)"""
     get_semantic_cache().clear()
+    from src.analyzer import _AUDIT_RESULT_CACHE, _AUDIT_CACHE_LOCK
+    with _AUDIT_CACHE_LOCK:
+        _AUDIT_RESULT_CACHE.clear()
     return {"status": "cleared"}
 
 

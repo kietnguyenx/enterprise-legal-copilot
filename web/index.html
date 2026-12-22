@@ -133,7 +133,8 @@
 </div>
 <div class="s81">
 <div class="s82"><button class="chip quick-chip" data-prompt="Thẩm định rủi ro hợp đồng, chấm điểm từng điều khoản và đề xuất sửa đổi.">Audit Risk</button><button class="chip quick-chip" data-prompt="Đối chiếu điều khoản hợp đồng với quy định pháp luật hiện hành.">Legal Check</button><button class="chip quick-chip" data-prompt="Nghiên cứu sâu các kịch bản đàm phán hợp đồng thương mại.">Deep Research</button><div class="role-dropdown role-dropdown--up" data-role-dropdown><input type="hidden" id="audit-party-role" value="neutral"><button type="button" class="chip role-trigger role-trigger--compact" id="audit-role-btn" aria-haspopup="listbox" aria-expanded="false" title="Chọn góc nhìn phân tích hợp đồng"><svg class="i role-trigger-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 8h14M7 8l-3 6h6l-3-6zm10 0l-3 6h6l-3-6z"/></svg><span class="role-trigger-prefix">Góc nhìn:</span><span class="role-trigger-value" id="audit-role-label">Trung lập</span><svg class="i role-trigger-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="role-menu" id="audit-role-menu" role="listbox" aria-label="Chọn góc nhìn phân tích"><div class="role-menu-head">Góc nhìn phân tích</div><button type="button" class="role-option is-active" data-role-value="neutral" role="option" aria-selected="true"><span class="role-opt-body"><span class="role-opt-title">Trung lập</span><span class="role-opt-desc">Đánh giá khách quan cả hai bên</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><button type="button" class="role-option" data-role-value="party_a" role="option" aria-selected="false"><span class="role-opt-body"><span class="role-opt-title">Bên A</span><span class="role-opt-desc">Bên giao, cho thuê, doanh nghiệp</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><button type="button" class="role-option" data-role-value="party_b" role="option" aria-selected="false"><span class="role-opt-body"><span class="role-opt-title">Bên B</span><span class="role-opt-desc">Bên nhận, khách hàng, đối tác</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><button type="button" class="role-option" data-role-value="employee" role="option" aria-selected="false"><span class="role-opt-body"><span class="role-opt-title">Người lao động</span><span class="role-opt-desc">Bảo vệ quyền lợi theo BLLĐ 2019</span></span><svg class="i role-opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button></div></div></div>
-<div class="card s83"><input type="text" id="audit-input" class="s84" placeholder="Hỏi sâu hơn về Điều 5…" style="border:none;outline:none;background:transparent;width:100%;font-family:inherit;font-size:14px;color:#0F2147;"><button aria-label="Đính kèm" class="ib btn-attach-trigger" id="audit-attach-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/></svg></button><button aria-label="Gửi" class="s85" id="audit-send-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l15-8-6 16-2-7z"/></svg></button></div></div>
+<div id="audit-attachment-tray" class="composer-attachments composer-attachments--audit" hidden></div>
+<div class="card s83" id="audit-composer-card"><input type="text" id="audit-input" class="s84" placeholder="Hỏi sâu hơn về Điều 5…" style="border:none;outline:none;background:transparent;width:100%;font-family:inherit;font-size:14px;color:#0F2147;"><button aria-label="Đính kèm" class="ib btn-attach-trigger" id="audit-attach-btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 01-7-7L14 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7"/></svg></button><button aria-label="Gửi" class="s85" id="audit-send-btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l15-8-6 16-2-7z"/></svg></button></div></div>
 </section>
 
 <!-- Draggable Splitter Resizer -->
@@ -357,7 +358,8 @@
 <h1 class="s31"><span id="hero-greeting-line">Xin chào, Minh Khoa</span><br><em class="s32" id="hero-tagline">Hôm nay ta thẩm định hợp đồng nào?</em></h1>
 <p class="s33" id="hero-subtitle">Trò chuyện tự do với AI, hoặc tải hợp đồng (.pdf, .docx, ảnh scan) lên để chấm điểm rủi ro pháp lý.</p>
 </div>
-<div class="card s34">
+<div class="card s34" id="home-composer-card">
+<div id="home-attachment-tray" class="composer-attachments" hidden></div>
 <label for="q" class="s35">Câu hỏi</label>
 <textarea id="q" rows="2" placeholder="Đặt câu hỏi, hoặc kéo thả hợp đồng (.pdf, .docx, .png, .jpg) vào đây…" class="s36"></textarea>
 <div class="s37">
@@ -757,6 +759,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261222a"></script>
+<script src="/static/app.js?v=20261222b"></script>
 </body>
 </html>

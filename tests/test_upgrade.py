@@ -661,3 +661,157 @@ def test_es256_oauth_jwt_and_frontend_script_order(monkeypatch):
     app_js_pos = index_html.find('<script src="/static/app.js')
     assert 0 < oauth_pos < sync_pos < app_js_pos
     assert "base64.length % 4 !== 0" in index_html
+
+
+def test_background_file_staging_streaming_audit_and_batched_rag(monkeypatch):
+    import json
+    import numpy as np
+    from fastapi.testclient import TestClient
+    import server
+    import src.analyzer as analyzer_mod
+    from src.legal_kb import get_rag_engine
+
+    # 1. Verify LegalRAGEngine.retrieve_many_queries batches all queries into ONE embed_content call
+    rag = get_rag_engine()
+    embed_calls = []
+
+    class _FakeEmb:
+        def __init__(self, vec):
+            self.values = vec
+
+    class _FakeResp:
+        def __init__(self, embs):
+            self.embeddings = embs
+
+    class _FakeModels:
+        def embed_content(self, model, contents):
+            embed_calls.append(contents)
+            dim = rag.embeddings.shape[1] if (rag.embeddings is not None and len(rag.embeddings)) else 3072
+            items = contents if isinstance(contents, list) else [contents]
+            return _FakeResp([_FakeEmb(np.zeros(dim, dtype=np.float32)) for _ in items])
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    monkeypatch.setattr(rag, "_client", _FakeClient())
+    batched_laws = rag.retrieve_many_queries(
+        [("Phạt vi phạm hợp đồng thương mại 30%", 3), ("Đơn phương chấm dứt hợp đồng thuê", 2), ("Bảo mật dữ liệu cá nhân", 2)],
+        max_laws=5,
+    )
+    assert len(batched_laws) >= 1
+    assert len(embed_calls) == 1
+    assert isinstance(embed_calls[0], list) and len(embed_calls[0]) == 3
+
+    # 2. Stub LLM calls so streaming audit & chat-with-file run deterministically offline
+    def _fake_call_llm(prompt, primary_model="gemini-3.5-flash", json_mode=False):
+        if "findings" in prompt:
+            return json.dumps(
+                {
+                    "findings": [
+                        {
+                            "issue": "Phạt vượt trần 8%",
+                            "counterparty_argument": "Yêu cầu phạt 30% tổng giá trị",
+                            "clause_ref": "Điều 2",
+                            "proposed_guardrail": "Giới hạn tối đa 8% theo Điều 301 LTM",
+                            "severity": "high",
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            )
+        return json.dumps(
+            {
+                "risk_score": 76,
+                "risk_level": "HIGH RISK",
+                "executive_summary": "Hợp đồng dịch vụ có điều khoản phạt 30% vượt trần pháp luật.",
+                "recommendation": "Đưa mức phạt Điều 2 về tối đa 8% theo Điều 301 Luật Thương mại 2005.",
+                "risk_counts": {"high": 1, "medium": 0, "low": 1},
+                "clauses_reviewed": 2,
+                "clauses": [
+                    {"ref": "Điều 1", "topic": "Phạm vi dịch vụ", "status": "Thấp", "action": "Chấp nhận", "note": "Hợp lệ"},
+                    {"ref": "Điều 2", "topic": "Phạt vi phạm 30%", "status": "Cao", "action": "Đề xuất sửa", "note": "Vượt trần 8% Điều 301 LTM"},
+                ],
+                "quote_ref": "Điều 2",
+                "source_quote": "Bên B chịu phạt <mark>30% tổng giá trị hợp đồng</mark> nếu chậm tiến độ.",
+                "redline_diff": {
+                    "clause_title": "Điều 2",
+                    "original": "Bên B chịu phạt 30% tổng giá trị hợp đồng nếu chậm tiến độ.",
+                    "revised": "Bên B chịu phạt tối đa 8% giá trị phần nghĩa vụ bị vi phạm nếu chậm tiến độ.",
+                },
+                "negotiation_scenarios": {
+                    "aggressive": {"title": "Cứng rắn", "strategy": "Xóa phạt"},
+                    "balanced": {"title": "Cân bằng", "strategy": "Trần 8%"},
+                    "conservative": {"title": "Dự phòng", "strategy": "Giới hạn thiệt hại"},
+                },
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(analyzer_mod, "call_with_fallback", _fake_call_llm)
+    monkeypatch.setattr(
+        analyzer_mod,
+        "stream_with_fallback",
+        lambda prompt, primary_model="gemini-3.5-flash": iter(["Tóm tắt nhanh: ", "Tài liệu gồm 2 điều khoản chính."]),
+    )
+    with analyzer_mod._AUDIT_CACHE_LOCK:
+        analyzer_mod._AUDIT_RESULT_CACHE.clear()
+
+    client = TestClient(server.app)
+    owner_headers = {"X-User-Email": "alice@law.vn", "X-User-Name": "Alice"}
+    other_headers = {"X-User-Email": "bob@law.vn", "X-User-Name": "Bob"}
+    sample_contract = (
+        "HỢP ĐỒNG DỊCH VỤ\nLiên hệ: 0912345678\n"
+        "Điều 1: Phạm vi dịch vụ\nBên B cung cấp giải pháp phần mềm cho Bên A.\n"
+        "Điều 2: Phạt vi phạm\nBên B chịu phạt 30% tổng giá trị hợp đồng nếu chậm tiến độ.\n"
+    ).encode("utf-8")
+
+    # Stage 1 -> verify user isolation + NDJSON streaming audit
+    stg1 = client.post(
+        "/api/upload/stage",
+        files={"file": ("hop_dong_dich_vu.txt", sample_contract, "text/plain")},
+        data={"pii_guard": "true"},
+        headers=owner_headers,
+    )
+    assert stg1.status_code == 200
+    stg1_json = stg1.json()
+    assert stg1_json["staged_id"].startswith("stg_")
+    assert stg1_json["pii_total"] >= 1
+    assert stg1_json["clauses_detected"] == 2
+
+    # Another user must NOT be able to consume owner's staged_id
+    hijack = client.post("/api/upload/stream", data={"staged_id": stg1_json["staged_id"]}, headers=other_headers)
+    assert hijack.status_code == 403
+
+    stream_res = client.post(
+        "/api/upload/stream",
+        data={"staged_id": stg1_json["staged_id"], "party_role": "party_b"},
+        headers=owner_headers,
+    )
+    assert stream_res.status_code == 200
+    events = [json.loads(line) for line in stream_res.text.splitlines() if line.strip()]
+    event_names = [e["event"] for e in events]
+    assert "pii" in event_names
+    assert "complete" in event_names
+    done_ev = next(e for e in events if e["event"] == "complete")
+    assert done_ev["session"]["audit"]["risk_score"] == 76
+
+    # Stage 2 -> fast conversational chat-with-file + 1-click upgrade to Live Audit Canvas
+    stg2 = client.post(
+        "/api/upload/stage",
+        files={"file": ("BaoCaoIOT.txt", sample_contract, "text/plain")},
+        data={"pii_guard": "true"},
+        headers=owner_headers,
+    ).json()
+    chat_res = client.post(
+        "/api/chat",
+        json={"staged_id": stg2["staged_id"], "message": "Tóm tắt tài liệu này giúp tôi", "party_role": "neutral"},
+        headers=owner_headers,
+    )
+    assert chat_res.status_code == 200
+    assert "Tóm tắt nhanh" in chat_res.text
+    chat_sid = chat_res.headers.get("X-Session-Id")
+    assert chat_sid
+
+    upgrade_res = client.post(f"/api/sessions/{chat_sid}/audit?party_role=party_b", headers=owner_headers)
+    assert upgrade_res.status_code == 200
+    assert upgrade_res.json()["audit"]["risk_score"] == 76

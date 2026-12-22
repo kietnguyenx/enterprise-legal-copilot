@@ -416,10 +416,20 @@
     if (auditDocName) auditDocName.textContent = docTitle;
     if (audit.party_role) setPartyRole(audit.party_role);
 
-    // First user message
+    // First user message (hiển thị kèm thẻ tệp đính kèm chuẩn LLM nếu phiên có file)
     const firstUser = (s.messages || []).find(m => m.role === 'user');
     if (auditFirstUserMsg) {
-      auditFirstUserMsg.textContent = firstUser ? firstUser.content : 'Thẩm định rủi ro hợp đồng này giúp tôi (Audit Risk).';
+      if (firstUser && (firstUser.type === 'file' || s.file_name)) {
+        auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(
+          firstUser.file_name || s.file_name,
+          firstUser.file_size || s.file_size || '',
+          firstUser.content || `Thẩm định tài liệu ${firstUser.file_name || s.file_name}`
+        );
+      } else {
+        auditFirstUserMsg.textContent = (firstUser && firstUser.content)
+          ? firstUser.content
+          : 'Thẩm định rủi ro hợp đồng này giúp tôi (Audit Risk).';
+      }
     }
 
     // PII Card
@@ -451,7 +461,11 @@
         auditExecSummary.innerHTML = sanitizeSafeHighlightHtml(rawExec);
       } else {
         const firstAi = (s.messages || []).find(m => m.role === 'assistant');
-        auditExecSummary.innerHTML = firstAi ? formatMarkdown(firstAi.content || '') : '';
+        const baseHtml = firstAi ? formatMarkdown(firstAi.content || '') : '';
+        const upgradeBtnHtml = s.file_name
+          ? `<div><button type="button" class="btn-upgrade-canvas" data-upgrade-sid="${escapeHtml(s.id)}">⚡ Chấm điểm rủi ro toàn diện (Mở Live Audit Canvas)</button></div>`
+          : '';
+        auditExecSummary.innerHTML = baseHtml + upgradeBtnHtml;
       }
     }
     if (countHigh) countHigh.textContent = counts.high ?? 0;
@@ -643,7 +657,7 @@
       `).join('');
     }
 
-    // Extra messages with HITL actions
+    // Extra messages
     const allMsgs = s.messages || [];
     const extraStartIdx = (!hasAuditData && allMsgs.length >= 2 && allMsgs[1]?.role === 'assistant') ? 2 : 1;
     const extraMsgs = allMsgs.slice(extraStartIdx);
@@ -651,6 +665,9 @@
       if (extraMsgs.length) {
         auditExtraMessages.innerHTML = extraMsgs.map((m, idx) => {
           if (m.role === 'user') {
+            if (m.type === 'file' && m.file_name) {
+              return `<div class="s69" style="margin-top:10px">${renderUserFileBubbleHtml(m.file_name, m.file_size || '', m.content || '')}</div>`;
+            }
             return `<div class="s69" style="margin-top:10px">${escapeHtml(m.content || '')}</div>`;
           } else {
             return `
@@ -667,86 +684,452 @@
     }
   }
 
-  // ================= 4. FILE UPLOAD =================
+  // ================= 4. LLM-STYLE INSTANT FILE ATTACHMENT & STREAMING AUDIT =================
+  const homeAttachmentTray = document.getElementById('home-attachment-tray');
+  const auditAttachmentTray = document.getElementById('audit-attachment-tray');
+  const homeComposerCard = document.getElementById('home-composer-card');
+  const auditComposerCard = document.getElementById('audit-composer-card');
+  const DEFAULT_HOME_PLACEHOLDER = homeTextarea ? homeTextarea.placeholder : '';
+  const DEFAULT_AUDIT_RISK_PROMPT = 'Thẩm định rủi ro hợp đồng, chấm điểm từng điều khoản và đề xuất sửa đổi.';
+
+  let pendingAttachment = null;
+
+  function formatClientBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function splitFileNameParts(fileName) {
+    const raw = String(fileName || 'tai_lieu');
+    const dot = raw.lastIndexOf('.');
+    if (dot <= 0 || dot === raw.length - 1) return { stem: raw, ext: '' };
+    return { stem: raw.slice(0, dot), ext: raw.slice(dot) };
+  }
+
+  function getFileTypeMeta(fileName) {
+    const lower = String(fileName || '').toLowerCase();
+    if (lower.endsWith('.pdf')) return { label: 'PDF', cls: 'att-icon-badge--pdf' };
+    if (lower.endsWith('.docx') || lower.endsWith('.doc')) return { label: 'DOCX', cls: 'att-icon-badge--docx' };
+    if (/\.(png|jpe?g|webp)$/.test(lower)) return { label: 'OCR', cls: 'att-icon-badge--img' };
+    return { label: 'TXT', cls: 'att-icon-badge--txt' };
+  }
+
+  function renderUserFileBubbleHtml(fileName, fileSize, promptText) {
+    const meta = getFileTypeMeta(fileName);
+    const sizeHtml = fileSize ? `<span class="user-file-bubble-size">${escapeHtml(fileSize)}</span>` : '';
+    const textHtml = promptText ? `<div style="margin-top:4px">${escapeHtml(promptText)}</div>` : '';
+    return `
+      <div class="user-file-bubble-card">
+        <span class="user-file-bubble-badge">${escapeHtml(meta.label)}</span>
+        <span class="user-file-bubble-info">
+          <span class="user-file-bubble-name">${escapeHtml(fileName || 'Tài liệu')}</span>
+          ${sizeHtml}
+        </span>
+      </div>
+      ${textHtml}
+    `;
+  }
+
+  function applyPiiCountsToBanner(piiObj) {
+    if (!auditPiiCard) return;
+    auditPiiCard.style.display = 'flex';
+    const counts = piiObj && typeof piiObj === 'object' ? piiObj : {};
+    const total = Object.values(counts).reduce((a, b) => a + (Number(b) || 0), 0);
+    if (total > 0) {
+      if (auditPiiSummary) auditPiiSummary.textContent = `PII Guard đã ẩn ${total} thông tin nhạy cảm`;
+      const pills = [];
+      if (counts.phone) pills.push(`<span class="pii">[PHONE_${counts.phone}]</span>`);
+      if (counts.id) pills.push(`<span class="pii">[ID_${counts.id}]</span>`);
+      if (counts.email) pills.push(`<span class="pii">[EMAIL_${counts.email}]</span>`);
+      if (counts.bank) pills.push(`<span class="pii">[BANK_${counts.bank}]</span>`);
+      if (auditPiiTokens) {
+        auditPiiTokens.innerHTML = pills.join(' ') + (total > 4 ? ` <span class="s72">+${total - 4}</span>` : '');
+      }
+    } else {
+      if (auditPiiSummary) auditPiiSummary.textContent = piiGuardEnabled ? 'PII Guard đang bật (Zero-Retention)' : 'PII Guard đang tắt';
+      if (auditPiiTokens) auditPiiTokens.innerHTML = piiGuardEnabled ? '<span class="pii">[ĐÃ BẢO VỆ AN TOÀN]</span>' : '<span class="pii">[CHƯA CHE PII]</span>';
+    }
+  }
+
+  function clearPendingAttachment() {
+    pendingAttachment = null;
+    renderAttachmentTrays();
+    if (homeTextarea) homeTextarea.placeholder = DEFAULT_HOME_PLACEHOLDER;
+  }
+
+  function renderAttachmentTrays() {
+    const trays = [homeAttachmentTray, auditAttachmentTray].filter(Boolean);
+    if (!pendingAttachment) {
+      trays.forEach(t => {
+        t.hidden = true;
+        t.innerHTML = '';
+      });
+      return;
+    }
+
+    const att = pendingAttachment;
+    const { stem, ext } = splitFileNameParts(att.fileName);
+    const meta = getFileTypeMeta(att.fileName);
+    const stateCls = att.status === 'ready' ? 'is-ready' : (att.status === 'error' ? 'is-error' : 'is-staging');
+
+    let statusText = 'Đang đọc văn bản…';
+    if (att.status === 'ready') {
+      const piiNote = att.piiTotal > 0 ? `Đã che ${att.piiTotal} PII` : 'Sẵn sàng';
+      statusText = `${att.fileSize ? att.fileSize + ' · ' : ''}${piiNote} ✓`;
+    } else if (att.status === 'error') {
+      statusText = att.error || 'Tệp không hợp lệ';
+    } else if (att.fileSize) {
+      statusText = `${att.fileSize} · Đang đọc tệp…`;
+    }
+
+    const progressHtml = att.status === 'staging'
+      ? `<progress class="sd-progress" aria-label="Đang đọc tệp đính kèm"></progress>`
+      : '';
+
+    const chipHtml = `
+      <div class="att-chip ${stateCls}" role="status" aria-live="polite">
+        <span class="att-icon-badge ${meta.cls}">${escapeHtml(meta.label)}</span>
+        <span class="att-meta">
+          <span class="att-filename"><span>${escapeHtml(stem)}</span>${escapeHtml(ext)}</span>
+          <span class="att-sub"><span class="att-sub-status">${escapeHtml(statusText)}</span></span>
+          ${progressHtml}
+        </span>
+        <button type="button" class="att-remove-btn" aria-label="Gỡ tệp đính kèm" title="Gỡ tệp">&times;</button>
+      </div>
+    `;
+
+    trays.forEach(t => {
+      t.hidden = false;
+      t.innerHTML = chipHtml;
+      const rmBtn = t.querySelector('.att-remove-btn');
+      if (rmBtn) {
+        rmBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          clearPendingAttachment();
+        });
+      }
+    });
+  }
+
+  function stageAttachment(file) {
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      alert('Tệp vượt quá giới hạn tối đa 15 MB.');
+      return;
+    }
+
+    const token = Symbol('att');
+    const att = {
+      token,
+      file,
+      fileName: file.name || 'tai_lieu',
+      fileSize: formatClientBytes(file.size),
+      status: 'staging',
+      stagedId: null,
+      pii: null,
+      piiTotal: 0,
+      clausesDetected: 0,
+      error: null,
+      stagePromise: null,
+    };
+    pendingAttachment = att;
+    renderAttachmentTrays();
+
+    const isAuditView = window.location.hash === '#audit';
+    if (isAuditView && auditInput) {
+      auditInput.placeholder = 'Nhập câu hỏi về tệp đính kèm, hoặc nhấn Enter để thẩm định toàn diện…';
+      auditInput.focus();
+    } else if (homeTextarea) {
+      homeTextarea.placeholder = 'Nhập câu hỏi riêng cho tệp này, hoặc nhấn Enter để thẩm định rủi ro toàn diện…';
+      homeTextarea.focus();
+    }
+
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('pii_guard', piiGuardEnabled ? 'true' : 'false');
+
+    att.stagePromise = fetch('/api/upload/stage', { method: 'POST', body: fd })
+      .then(async res => {
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || 'Không đọc được tệp này');
+        }
+        return res.json();
+      })
+      .then(data => {
+        att.stagedId = data.staged_id;
+        att.fileSize = data.file_size || att.fileSize;
+        att.pii = data.pii || {};
+        att.piiTotal = data.pii_total || 0;
+        att.clausesDetected = data.clauses_detected || 0;
+        att.status = 'ready';
+        if (pendingAttachment && pendingAttachment.token === token) {
+          renderAttachmentTrays();
+        }
+        return data;
+      })
+      .catch(err => {
+        att.status = 'error';
+        att.error = err.message || 'Lỗi đọc tệp';
+        if (pendingAttachment && pendingAttachment.token === token) {
+          renderAttachmentTrays();
+        }
+        return null;
+      });
+  }
+
   document.querySelectorAll('.btn-attach-trigger').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
-      if (globalFileInput) globalFileInput.click();
+      if (globalFileInput) {
+        globalFileInput.value = '';
+        globalFileInput.click();
+      }
     });
   });
 
   if (globalFileInput) {
     globalFileInput.addEventListener('change', () => {
       if (globalFileInput.files && globalFileInput.files[0]) {
-        uploadFile(globalFileInput.files[0]);
+        stageAttachment(globalFileInput.files[0]);
+        globalFileInput.value = '';
       }
     });
   }
 
-  // Drag & drop on Home textarea
-  if (homeTextarea) {
-    ['dragenter', 'dragover'].forEach(name => {
-      homeTextarea.addEventListener(name, (e) => {
+  // Kéo & thả tệp (Drag & Drop) trên cả khung chat Trang chủ lẫn khung chat Audit
+  [homeComposerCard, auditComposerCard, homeTextarea].filter(Boolean).forEach(zone => {
+    ['dragenter', 'dragover'].forEach(evName => {
+      zone.addEventListener(evName, (e) => {
         e.preventDefault();
-        homeTextarea.style.background = 'rgba(47,107,255,0.06)';
+        e.stopPropagation();
+        const card = zone.closest('.card') || zone;
+        card.classList.add('is-dragover');
       });
     });
-    ['dragleave', 'drop'].forEach(name => {
-      homeTextarea.addEventListener(name, (e) => {
+    ['dragleave', 'drop'].forEach(evName => {
+      zone.addEventListener(evName, (e) => {
         e.preventDefault();
-        homeTextarea.style.background = 'transparent';
+        e.stopPropagation();
+        const card = zone.closest('.card') || zone;
+        card.classList.remove('is-dragover');
       });
     });
-    homeTextarea.addEventListener('drop', (e) => {
+    zone.addEventListener('drop', (e) => {
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-        uploadFile(e.dataTransfer.files[0]);
+        stageAttachment(e.dataTransfer.files[0]);
       }
     });
+  });
+
+  // Hỗ trợ Ctrl+V dán trực tiếp ảnh chụp hợp đồng / file từ Clipboard như ChatGPT & Claude
+  document.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file') {
+        const pastedFile = items[i].getAsFile();
+        if (pastedFile) {
+          e.preventDefault();
+          stageAttachment(pastedFile);
+          return;
+        }
+      }
+    }
+  });
+
+  function renderLiveAuditProgressHtml(stepIndex, headlineText, pct) {
+    const steps = [
+      '1. Đọc tệp & OCR',
+      '2. PII Token Vault',
+      '3. Đối chiếu 591 Luật',
+      '4. Chấm điểm & Redline',
+    ];
+    const pills = steps.map((lbl, idx) => {
+      let cls = '';
+      let icon = '○';
+      if (idx < stepIndex) {
+        cls = 'is-done';
+        icon = '✓';
+      } else if (idx === stepIndex) {
+        cls = 'is-active';
+        icon = '●';
+      }
+      return `<span class="audit-step-pill ${cls}">${icon} ${escapeHtml(lbl)}</span>`;
+    }).join('');
+
+    return `
+      <div class="audit-live-progress" role="status" aria-live="polite">
+        <div class="audit-live-head">
+          <span>${escapeHtml(headlineText)}</span>
+          <span class="audit-live-pct">${Math.min(100, Math.max(5, Math.round(pct)))}%</span>
+        </div>
+        <progress class="sd-progress" max="100" value="${Math.min(100, Math.max(5, Math.round(pct)))}" aria-label="Tiến trình thẩm định hợp đồng"></progress>
+        <div class="audit-live-steps">${pills}</div>
+      </div>
+    `;
   }
 
-  async function uploadFile(file) {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('model', selectedModel);
-    formData.append('pii_guard', piiGuardEnabled ? 'true' : 'false');
+  async function runStreamingDocumentAudit(att, customPrompt = '') {
+    const promptDisplay = customPrompt || `Thẩm định rủi ro tài liệu ${att.fileName}`;
     const role = homePartyRoleSelect?.value || partyRoleSelect?.value || 'neutral';
-    formData.append('party_role', role);
 
-    const origPlaceholder = homeTextarea ? homeTextarea.placeholder : '';
-    if (homeTextarea) homeTextarea.placeholder = `⏳ Đang tải lên và thẩm định ${file.name}...`;
+    // Chuyển cảnh TỨC THÌ (0ms) sang không gian hội thoại thay vì treo ở trang chủ
+    window.location.hash = 'audit';
+    setAuditChatOnlyMode(true);
+    if (auditDocName) auditDocName.textContent = att.fileName;
+    if (auditFirstUserMsg) {
+      auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(att.fileName, att.fileSize, promptDisplay);
+    }
+    applyPiiCountsToBanner(att.pii);
+    const riskGridEl = document.querySelector('.view-audit .s74');
+    const summaryHeadingEl = auditExecSummary?.parentElement?.querySelector('.h');
+    if (riskGridEl) riskGridEl.style.display = 'none';
+    if (summaryHeadingEl) summaryHeadingEl.textContent = 'SecureDoc AI · Đang thẩm định';
+    if (auditRecText) auditRecText.textContent = '';
+    if (auditCursor) auditCursor.style.display = 'none';
+    if (auditExtraMessages) auditExtraMessages.innerHTML = '';
+
+    if (auditExecSummary) {
+      auditExecSummary.innerHTML = renderLiveAuditProgressHtml(
+        att.status === 'ready' ? 1 : 0,
+        att.status === 'ready'
+          ? `Đã đọc xong ${att.fileName} · Đang kích hoạt PII Vault & đối chiếu luật…`
+          : `Đang đọc văn bản & nhận diện cấu trúc ${att.fileName}…`,
+        att.status === 'ready' ? 28 : 14
+      );
+    }
+
+    if (att.status === 'staging' && att.stagePromise) {
+      await att.stagePromise;
+    }
+    if (att.status === 'error' && !att.stagedId) {
+      if (auditExecSummary) {
+        auditExecSummary.innerHTML = `<span style="color:#DC2626;font-weight:600;">⚠️ Không thể đọc tệp ${escapeHtml(att.fileName)}: ${escapeHtml(att.error || 'Định dạng không hỗ trợ')}</span>`;
+      }
+      return;
+    }
+
+    const fd = new FormData();
+    if (att.stagedId) {
+      fd.append('staged_id', att.stagedId);
+    } else {
+      fd.append('file', att.file);
+    }
+    fd.append('model', selectedModel);
+    fd.append('pii_guard', piiGuardEnabled ? 'true' : 'false');
+    fd.append('party_role', role);
+    if (customPrompt) fd.append('custom_prompt', customPrompt);
 
     try {
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      });
+      const res = await fetch('/api/upload/stream', { method: 'POST', body: fd });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         if (res.status === 401) {
           if (String(err.detail || '').includes('GUEST_LIMIT_REACHED')) {
             const modal = document.getElementById('guest-limit-modal');
-            if (modal) {
-              modal.style.display = 'flex';
-              return;
-            }
-          } else {
-            localStorage.removeItem('securedoc_access_token');
-            throw new Error(err.detail || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+            if (modal) modal.style.display = 'flex';
+            if (auditExecSummary) auditExecSummary.textContent = '🔒 Bạn đã dùng hết 3 lượt trải nghiệm miễn phí. Vui lòng đăng nhập để tiếp tục.';
+            return;
+          }
+          localStorage.removeItem('securedoc_access_token');
+        }
+        throw new Error(err.detail || 'Lỗi khi thẩm định tài liệu');
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let completedSession = null;
+
+      const handleStageEvent = (ev) => {
+        if (!ev || !ev.event) return;
+        if (ev.event === 'ingest' && auditExecSummary) {
+          auditExecSummary.innerHTML = renderLiveAuditProgressHtml(0, `Đang bóc tách nội dung ${ev.file_name || att.fileName}…`, ev.progress || 18);
+        } else if (ev.event === 'pii') {
+          applyPiiCountsToBanner(ev.pii);
+          if (auditExecSummary) {
+            const piiMsg = ev.pii_total > 0 ? `Đã mã hóa ${ev.pii_total} dữ liệu nhạy cảm` : 'Đã kiểm tra an toàn PII';
+            auditExecSummary.innerHTML = renderLiveAuditProgressHtml(1, `${piiMsg} · Đang phân tích cấu trúc điều khoản…`, ev.progress || 34);
+          }
+        } else if (ev.event === 'clauses' && auditExecSummary) {
+          const cText = ev.clauses_detected > 0 ? `Phát hiện ${ev.clauses_detected} điều khoản` : 'Đã phân đoạn văn bản';
+          auditExecSummary.innerHTML = renderLiveAuditProgressHtml(2, `${cText} · Đang truy xuất kho 591 điều luật Bộ Tư pháp…`, ev.progress || 48);
+        } else if (ev.event === 'rag' && auditExecSummary) {
+          const lawPreview = Array.isArray(ev.laws) && ev.laws.length ? ` (${ev.laws.slice(0, 2).join(', ')})` : '';
+          auditExecSummary.innerHTML = renderLiveAuditProgressHtml(3, `Đã đối chiếu ${ev.laws_count || 5} điều luật${lawPreview} · AI đang chấm điểm rủi ro & Redline…`, ev.progress || 66);
+        } else if (ev.event === 'llm' && auditExecSummary) {
+          auditExecSummary.innerHTML = renderLiveAuditProgressHtml(3, `Đang tổng hợp điểm rủi ro, Redline & Ma trận 3 kịch bản đàm phán…`, ev.progress || 82);
+        } else if (ev.event === 'verified' && auditExecSummary) {
+          auditExecSummary.innerHTML = renderLiveAuditProgressHtml(4, `Đã kiểm chứng trích dẫn nguyên văn · Đang mở Live Audit Canvas…`, 96);
+        } else if (ev.event === 'cache_hit' && auditExecSummary) {
+          auditExecSummary.innerHTML = renderLiveAuditProgressHtml(4, `Khớp bộ nhớ đệm tài liệu · Hoàn tất tức thì!`, 98);
+        } else if (ev.event === 'complete' && ev.session) {
+          completedSession = ev.session;
+        } else if (ev.event === 'error') {
+          throw new Error(ev.detail || 'AI không thẩm định được tài liệu');
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let nlIdx;
+        while ((nlIdx = buffer.indexOf('\n')) !== -1) {
+          const line = buffer.slice(0, nlIdx).trim();
+          buffer = buffer.slice(nlIdx + 1);
+          if (line) {
+            handleStageEvent(JSON.parse(line));
           }
         }
-        throw new Error(err.detail || 'Lỗi khi tải file lên');
       }
-      const data = await res.json();
-      currentSessionId = data.id;
-      await loadSessions();
-      applySessionToViews(data);
-      window.location.hash = 'audit';
-    } catch (e) {
-      alert(`Không thể thẩm định tài liệu: ${e.message}`);
-    } finally {
-      if (homeTextarea) homeTextarea.placeholder = origPlaceholder;
+      if (buffer.trim()) {
+        handleStageEvent(JSON.parse(buffer.trim()));
+      }
+
+      if (completedSession) {
+        currentSessionId = completedSession.id;
+        applySessionToViews(completedSession);
+        loadSessions();
+      }
+    } catch (err) {
+      if (auditExecSummary) {
+        auditExecSummary.innerHTML = `<span style="color:#DC2626;font-weight:600;">⚠️ Không thể thẩm định tài liệu: ${escapeHtml(err.message)}</span>`;
+      }
     }
   }
+
+  // Nút nâng cấp 1-click từ phiên Chat đính kèm tệp sang Bảng chấm điểm Live Audit Canvas
+  document.addEventListener('click', async (e) => {
+    const upBtn = e.target.closest('.btn-upgrade-canvas');
+    if (!upBtn) return;
+    const sid = upBtn.dataset.upgradeSid || currentSessionId;
+    if (!sid) return;
+    const origLabel = upBtn.textContent;
+    upBtn.disabled = true;
+    upBtn.textContent = '⏳ Đang chấm điểm rủi ro & tạo Live Audit Canvas…';
+    try {
+      const role = partyRoleSelect?.value || homePartyRoleSelect?.value || 'neutral';
+      const params = new URLSearchParams({ model: selectedModel, party_role: role });
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/audit?${params.toString()}`, { method: 'POST' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || 'Không thể tạo bảng chấm điểm');
+      }
+      const updatedSession = await res.json();
+      currentSessionId = updatedSession.id;
+      applySessionToViews(updatedSession);
+      loadSessions();
+    } catch (err) {
+      upBtn.disabled = false;
+      upBtn.textContent = origLabel;
+      alert(`Không thể chấm điểm rủi ro: ${err.message}`);
+    }
+  });
 
   // ================= 5. SEND MESSAGE HANDLERS =================
   // A. Home Send
@@ -765,8 +1148,62 @@
 
   async function sendFromHome() {
     const text = (homeTextarea.value || '').trim();
-    if (!text) return;
+    const att = pendingAttachment;
+    if (!text && !att) return;
+
     homeTextarea.value = '';
+    if (att) {
+      clearPendingAttachment();
+      // Nếu người dùng không gõ câu hỏi riêng (hoặc chọn sẵn thẻ Audit Risk) -> Chạy thẩm định Live Audit Canvas đầy đủ
+      if (!text || text === DEFAULT_AUDIT_RISK_PROMPT) {
+        await runStreamingDocumentAudit(att, text);
+        return;
+      }
+
+      // Ngược lại: Người dùng đính kèm tệp VÀ hỏi câu hỏi riêng (giống ChatGPT / Claude / Gemini) -> Stream trả lời ngay trong ~1.5s!
+      window.location.hash = 'audit';
+      setAuditChatOnlyMode(true);
+      if (auditDocName) auditDocName.textContent = att.fileName;
+      if (auditFirstUserMsg) {
+        auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(att.fileName, att.fileSize, text);
+      }
+      applyPiiCountsToBanner(att.pii);
+      const riskGridEl = document.querySelector('.view-audit .s74');
+      const summaryHeadingEl = auditExecSummary?.parentElement?.querySelector('.h');
+      if (riskGridEl) riskGridEl.style.display = 'none';
+      if (summaryHeadingEl) summaryHeadingEl.textContent = 'SecureDoc AI';
+      if (auditExecSummary) auditExecSummary.textContent = att.status === 'staging' ? 'Đang đọc tệp đính kèm…' : '';
+      if (auditRecText) auditRecText.textContent = '';
+      if (auditCursor) auditCursor.style.display = 'inline-block';
+      if (auditExtraMessages) auditExtraMessages.innerHTML = '';
+
+      if (att.status === 'staging' && att.stagePromise) {
+        await att.stagePromise;
+        applyPiiCountsToBanner(att.pii);
+      }
+      if (att.status === 'error' || !att.stagedId) {
+        if (auditCursor) auditCursor.style.display = 'none';
+        if (auditExecSummary) {
+          auditExecSummary.innerHTML = `<span style="color:#DC2626;font-weight:600;">⚠️ Không thể đọc tệp ${escapeHtml(att.fileName)}: ${escapeHtml(att.error || 'Định dạng không hỗ trợ')}</span>`;
+        }
+        return;
+      }
+      if (auditExecSummary) auditExecSummary.textContent = '';
+
+      let rawStreamText = '';
+      await streamAiChat(null, text, (chunk) => {
+        rawStreamText += chunk;
+        if (auditExecSummary) auditExecSummary.innerHTML = formatMarkdown(rawStreamText);
+      }, () => {
+        if (auditCursor) auditCursor.style.display = 'none';
+        const upBtn = currentSessionId
+          ? `<div><button type="button" class="btn-upgrade-canvas" data-upgrade-sid="${escapeHtml(currentSessionId)}">⚡ Chấm điểm rủi ro toàn diện (Mở Live Audit Canvas)</button></div>`
+          : '';
+        if (auditExecSummary) auditExecSummary.innerHTML = formatMarkdown(rawStreamText) + upBtn;
+        loadSessions();
+      }, att.stagedId);
+      return;
+    }
 
     window.location.hash = 'audit';
     setAuditChatOnlyMode(true);
@@ -811,8 +1248,61 @@
 
   async function sendFromAudit() {
     const text = (auditInput.value || '').trim();
-    if (!text) return;
+    const att = pendingAttachment;
+    if (!text && !att) return;
     auditInput.value = '';
+
+    if (att) {
+      clearPendingAttachment();
+      if (!text || text === DEFAULT_AUDIT_RISK_PROMPT) {
+        await runStreamingDocumentAudit(att, text);
+        return;
+      }
+
+      if (auditDocName) auditDocName.textContent = att.fileName;
+      if (auditExtraMessages) {
+        const userBubble = document.createElement('div');
+        userBubble.className = 's69';
+        userBubble.style.marginTop = '10px';
+        userBubble.innerHTML = renderUserFileBubbleHtml(att.fileName, att.fileSize, text);
+        auditExtraMessages.appendChild(userBubble);
+
+        const aiCard = document.createElement('div');
+        aiCard.className = 'card s73';
+        aiCard.style.marginTop = '10px';
+        aiCard.innerHTML = `<p class="h">SecureDoc AI</p><div class="ai-stream-content" style="font-size:14px;line-height:1.6;color:#0F2147;"></div><span class="cursor-blink"></span>`;
+        auditExtraMessages.appendChild(aiCard);
+
+        const streamEl = aiCard.querySelector('.ai-stream-content');
+        const cursorEl = aiCard.querySelector('.cursor-blink');
+
+        if (att.status === 'staging' && att.stagePromise) {
+          streamEl.textContent = 'Đang đọc tệp đính kèm…';
+          await att.stagePromise;
+          streamEl.textContent = '';
+        }
+        applyPiiCountsToBanner(att.pii);
+        if (att.status === 'error' || !att.stagedId) {
+          if (cursorEl) cursorEl.remove();
+          streamEl.innerHTML = `<span style="color:#DC2626;font-weight:600;">⚠️ Không thể đọc tệp ${escapeHtml(att.fileName)}: ${escapeHtml(att.error || 'Định dạng không hỗ trợ')}</span>`;
+          return;
+        }
+
+        let rawReply = '';
+        await streamAiChat(currentSessionId, text, (chunk) => {
+          rawReply += chunk;
+          streamEl.textContent = rawReply;
+        }, () => {
+          if (cursorEl) cursorEl.remove();
+          const upBtn = currentSessionId
+            ? `<div><button type="button" class="btn-upgrade-canvas" data-upgrade-sid="${escapeHtml(currentSessionId)}">⚡ Chấm điểm rủi ro toàn diện (Mở Live Audit Canvas)</button></div>`
+            : '';
+          streamEl.innerHTML = formatMarkdown(rawReply) + upBtn;
+          loadSessions();
+        }, att.stagedId);
+      }
+      return;
+    }
 
     if (auditExtraMessages) {
       const userBubble = document.createElement('div');
@@ -841,18 +1331,21 @@
   }
 
   // ================= 6. STREAM AI CHAT =================
-  async function streamAiChat(sessionId, message, onChunk, onDone) {
+  async function streamAiChat(sessionId, message, onChunk, onDone, stagedId = null) {
     try {
+      const payload = {
+        session_id: sessionId,
+        message: message,
+        model: selectedModel,
+        pii_guard: piiGuardEnabled,
+        party_role: homePartyRoleSelect?.value || partyRoleSelect?.value || 'neutral',
+      };
+      if (stagedId) payload.staged_id = stagedId;
+
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          session_id: sessionId,
-          message: message,
-          model: selectedModel,
-          pii_guard: piiGuardEnabled,
-          party_role: homePartyRoleSelect?.value || partyRoleSelect?.value || 'neutral',
-        }),
+        body: JSON.stringify(payload),
       });
 
       const newSid = res.headers.get('X-Session-Id');
@@ -1130,6 +1623,7 @@
   // New Conversation buttons & Brand Logo navigation to Home
   const navigateToHome = (e) => {
     if (e) e.preventDefault();
+    clearPendingAttachment();
     if (homeTextarea) homeTextarea.value = '';
     if (typeof window.updateDynamicGreeting === 'function') {
       window.updateDynamicGreeting();

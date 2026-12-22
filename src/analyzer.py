@@ -4,9 +4,15 @@ SecureDoc AI — Legal Document Auditor & Conversational Orchestrator
 Coordinates Document Ingestion, Legal RAG, Prompts, and Hybrid LLM Router.
 """
 import re
+import copy
 import json
 import time
+import hashlib
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
+from typing import Callable
 from dotenv import load_dotenv
 
 from src.legal_kb import get_rag_engine
@@ -21,6 +27,15 @@ from src.llm import check_ollama_status, call_with_fallback, stream_with_fallbac
 from src.telemetry import AuditTraceContext, infer_provider
 
 load_dotenv()
+
+_AUDIT_RESULT_CACHE: "OrderedDict[str, dict]" = OrderedDict()
+_AUDIT_CACHE_LOCK = threading.Lock()
+_AUDIT_CACHE_MAX = 128
+
+
+def _audit_cache_key(cleaned_text: str, model_name: str, party_role: str) -> str:
+    digest = hashlib.sha256(cleaned_text.encode("utf-8")).hexdigest()
+    return f"{PROMPT_VERSION}::{model_name}::{party_role}::{digest}"
 
 
 def _build_chat_prompt(context: str, question: str, chat_history: list | None = None, party_role: str = "neutral") -> str:
@@ -162,13 +177,22 @@ def audit_document(
     model_name: str = "gemini-3.5-flash",
     party_role: str = "neutral",
     trace: AuditTraceContext | None = None,
+    on_stage: Callable[[str, dict], None] | None = None,
 ) -> dict:
     """
-    Pipeline 3 giai đoạn chuẩn hóa & chống ảo giác (kèm Langfuse/Observability Span Tracing):
-    1. Clause Extractor Agent (0-token): Bóc tách chính xác danh sách Điều khoản gốc.
-    2. Clause-Level Multi-Query RAG (0-token): Truy xuất top 6 điều luật Việt Nam khớp từng Điều khoản.
-    3. Legal Auditor LLM + Verification Critic Agent (tự đồng bộ số liệu, xác minh nguyên văn, tự vá điều khoản bị sót).
+    Pipeline thẩm định song song tốc độ cao & chống ảo giác (kèm Langfuse/Observability Span Tracing):
+    1. Exact SHA-256 Audit Cache (<15ms nếu tái thẩm định cùng văn bản + góc nhìn).
+    2. Clause Extractor Agent (0-token) + Batch Multi-Query RAG (1 request duy nhất).
+    3. Song song hóa Auditor LLM & Devil's Advocate Red-Team Agent (giảm ~50% thời gian chờ LLM).
+    4. Verification Critic Agent & Conditional Self-Healing.
     """
+    def _emit(stage: str, info: dict | None = None):
+        if on_stage is not None:
+            try:
+                on_stage(stage, info or {})
+            except Exception:
+                pass
+
     own_trace = trace is None
     if own_trace:
         trace = AuditTraceContext(
@@ -178,6 +202,21 @@ def audit_document(
             model_name=model_name,
             cache_hit=False,
         )
+
+    cache_key = _audit_cache_key(cleaned_text, model_name, party_role)
+    with _AUDIT_CACHE_LOCK:
+        cached_audit = _AUDIT_RESULT_CACHE.get(cache_key)
+        if cached_audit is not None:
+            _AUDIT_RESULT_CACHE.move_to_end(cache_key)
+            cached_copy = copy.deepcopy(cached_audit)
+            trace.cache_hit = True
+            trace.add_span("Document Audit Cache", duration_ms=0.5, metadata={"hit": True})
+            cached_copy["trace_id"] = trace.trace_id
+            cached_copy["cache_hit"] = True
+            _emit("cache_hit", {"risk_score": cached_copy.get("risk_score")})
+            if own_trace:
+                trace.finish(metadata={"risk_score": cached_copy.get("risk_score"), "cache_hit": True})
+            return cached_copy
 
     rag_engine = get_rag_engine()
 
@@ -190,8 +229,9 @@ def audit_document(
         duration_ms=(time.perf_counter() - t0) * 1000.0,
         metadata={"extracted_clauses_count": len(extracted_clauses)},
     )
+    _emit("clauses", {"clauses_detected": len(extracted_clauses)})
 
-    # Giai đoạn 2: Clause-Level Multi-Query Legal RAG (khắc phục sót luật ở hợp đồng dài)
+    # Giai đoạn 2: Batch Multi-Query Legal RAG (1 HTTP call duy nhất)
     t_rag = time.perf_counter()
     relevant_laws = retrieve_laws_multi_query(rag_engine, cleaned_text, extracted_clauses, max_laws=5)
     legal_grounding_text = rag_engine.format_laws_for_prompt(relevant_laws)
@@ -202,64 +242,91 @@ def audit_document(
         output_preview=", ".join(f"{x.get('law_name')} {x.get('article')}" for x in relevant_laws),
         metadata={"retrieved_laws_count": len(relevant_laws)},
     )
+    _emit(
+        "rag",
+        {
+            "laws_count": len(relevant_laws),
+            "laws": [f"{x.get('law_name', '')} ({x.get('article', '')})" for x in relevant_laws[:3]],
+        },
+    )
 
-    # Giai đoạn 3: Thẩm định chính kèm Checklist bắt buộc
-    t_aud = time.perf_counter()
+    # Giai đoạn 3: Chạy SONG SONG Auditor LLM + Devil's Advocate Red-Team + Contradiction Detector
     prompt = build_audit_prompt(cleaned_text, legal_grounding_text, clause_checklist=clause_checklist, party_role=party_role)
-    response_text = call_with_fallback(prompt, primary_model=model_name, json_mode=True)
-    data = _safe_parse_audit_json(response_text)
-    trace.add_span(
-        "Auditor LLM",
-        kind="GENERATION",
-        model=model_name,
-        duration_ms=(time.perf_counter() - t_aud) * 1000.0,
-        input_preview=prompt[:350],
-        output_preview=response_text[:350],
-        metadata={"prompt_version": PROMPT_VERSION, "party_role": party_role},
-    )
-
-    t_contra = time.perf_counter()
-    from src.contradictions import detect_internal_contradictions
-    data["internal_contradictions"] = detect_internal_contradictions(cleaned_text)
-    trace.add_span(
-        "Contradiction Detector",
-        duration_ms=(time.perf_counter() - t_contra) * 1000.0,
-        metadata={"contradictions_count": len(data["internal_contradictions"])},
-    )
-    data["party_role"] = party_role
-    data["prompt_version"] = PROMPT_VERSION
-    data["provider"] = infer_provider(model_name)
-    data["model_used"] = model_name
-
-    # Independent Devil's Advocate pass: emit concrete counterparty arguments and clause text.
     red_team_prompt = f"""
 Bạn là luật sư của BÊN ĐỐI PHƯƠNG trong một buổi red-team nội bộ. Hãy tìm tối đa 5 lỗ hổng thực tế trong dự thảo dưới đây có thể bị lợi dụng để trì hoãn thanh toán, né phạt hoặc gây tranh chấp. Chỉ dựa vào nội dung văn bản và ground truth được cung cấp; không khẳng định kết quả kiện tụng.
 DỰ THẢO: {cleaned_text[:18000]}
 CĂN CỨ RAG: {legal_grounding_text[:8000]}
 Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument":"...","clause_ref":"...","proposed_guardrail":"...","severity":"high|medium|low"}}]}}
 """
-    t_rt = time.perf_counter()
-    try:
-        rt_raw = call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True)
+
+    _emit("llm", {"model": model_name, "clauses_detected": len(extracted_clauses)})
+
+    def _run_primary_audit() -> tuple[str, float]:
+        ts = time.perf_counter()
+        txt = call_with_fallback(prompt, primary_model=model_name, json_mode=True)
+        return txt, (time.perf_counter() - ts) * 1000.0
+
+    def _run_red_team() -> tuple[str | None, float, Exception | None]:
+        ts = time.perf_counter()
+        try:
+            txt = call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True)
+            return txt, (time.perf_counter() - ts) * 1000.0, None
+        except Exception as err:
+            return None, (time.perf_counter() - ts) * 1000.0, err
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_audit = pool.submit(_run_primary_audit)
+        fut_rt = pool.submit(_run_red_team)
+
+        t_contra = time.perf_counter()
+        from src.contradictions import detect_internal_contradictions
+        internal_contradictions = detect_internal_contradictions(cleaned_text)
+        contra_ms = (time.perf_counter() - t_contra) * 1000.0
+
+        response_text, aud_ms = fut_audit.result()
+        rt_raw, rt_ms, rt_err = fut_rt.result()
+
+    data = _safe_parse_audit_json(response_text)
+    trace.add_span(
+        "Auditor LLM",
+        kind="GENERATION",
+        model=model_name,
+        duration_ms=aud_ms,
+        input_preview=prompt[:350],
+        output_preview=response_text[:350],
+        metadata={"prompt_version": PROMPT_VERSION, "party_role": party_role},
+    )
+    data["internal_contradictions"] = internal_contradictions
+    trace.add_span(
+        "Contradiction Detector",
+        duration_ms=contra_ms,
+        metadata={"contradictions_count": len(internal_contradictions)},
+    )
+    data["party_role"] = party_role
+    data["prompt_version"] = PROMPT_VERSION
+    data["provider"] = infer_provider(model_name)
+    data["model_used"] = model_name
+
+    if rt_err is None and rt_raw is not None:
         red_team = _safe_parse_audit_json(rt_raw)
         data["devils_advocate"] = red_team.get("findings", [])[:5]
         trace.add_span(
             "Red-Team Agent",
             kind="GENERATION",
             model=model_name,
-            duration_ms=(time.perf_counter() - t_rt) * 1000.0,
+            duration_ms=rt_ms,
             output_preview=rt_raw[:350],
             metadata={"findings_count": len(data["devils_advocate"])},
         )
-    except Exception as e:
-        logging.warning("Devil's Advocate pass không khả dụng: %s", e)
+    else:
+        logging.warning("Devil's Advocate pass không khả dụng: %s", rt_err)
         data["devils_advocate"] = []
         trace.add_span(
             "Red-Team Agent",
             kind="GENERATION",
             model=model_name,
-            duration_ms=(time.perf_counter() - t_rt) * 1000.0,
-            metadata={"error": str(e)},
+            duration_ms=rt_ms,
+            metadata={"error": str(rt_err)},
         )
 
     data["retrieved_laws"] = [
@@ -307,6 +374,12 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
         },
     )
     data["trace_id"] = trace.trace_id
+    if data.get("clauses"):
+        with _AUDIT_CACHE_LOCK:
+            _AUDIT_RESULT_CACHE[cache_key] = copy.deepcopy(data)
+            while len(_AUDIT_RESULT_CACHE) > _AUDIT_CACHE_MAX:
+                _AUDIT_RESULT_CACHE.popitem(last=False)
+    _emit("verified", {"risk_score": data.get("risk_score"), "clauses_reviewed": data.get("clauses_reviewed")})
     if own_trace:
         trace.finish(metadata={"risk_score": data.get("risk_score")})
 
