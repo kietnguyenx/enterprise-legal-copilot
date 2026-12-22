@@ -2996,45 +2996,47 @@ body.resizing-col * {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   min-inline-size: 0;
   box-sizing: border-box;
-  padding: 11px 13px;
-  border-radius: 15px;
-  background: linear-gradient(135deg, #F5F8FF 0%, #ECF3FF 58%, #F4F7FF 100%);
-  border: 1px solid #C5D8FF;
-  color: #0F2147;
-  box-shadow: 0 4px 16px rgba(47, 107, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  transition: width 0.22s ease, padding 0.22s ease, border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  color: #0F172A;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  transition: width 0.2s ease, padding 0.2s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 .att-chip.is-staging {
-  border-color: #93B8FF;
-  box-shadow: 0 6px 20px rgba(47, 107, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  background: #FAFCFF;
+  border-color: #DCE7FA;
+  box-shadow: 0 4px 16px rgba(47, 107, 255, 0.07);
 }
-/* Khi nạp xong: thu gọn thành thẻ pill gọn gàng như Antigravity / ChatGPT / Claude, không tràn khung và không hiện thanh % */
+/* Nạp xong: thẻ đính kèm tối giản, sạch sẽ chuẩn ChatGPT / Gemini / Claude (không viền xanh gắt, không chữ thừa) */
 .att-chip.is-ready {
   width: fit-content;
-  max-width: min(310px, 100%);
-  padding: 7px 10px;
+  max-width: min(268px, 100%);
+  padding: 8px 14px 8px 9px;
   gap: 0;
-  border-radius: 13px;
-  background: linear-gradient(180deg, #F8FAFF 0%, #EEF4FF 100%);
-  border-color: #D2E0FF;
-  box-shadow: 0 2px 8px rgba(15, 33, 71, 0.06);
+  border-radius: 14px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .att-chip.is-ready:hover {
-  border-color: #9BB8FF;
-  box-shadow: 0 4px 12px rgba(47, 107, 255, 0.12);
+  background: #F1F5F9;
+  border-color: #CBD5E1;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
 }
 .att-chip.is-error {
   width: fit-content;
   max-width: 100%;
-  padding: 8px 12px;
+  padding: 8px 14px 8px 10px;
   gap: 0;
-  background: linear-gradient(135deg, #FEF2F2 0%, #FFF5F5 100%);
-  border-color: #FECACA;
-  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.08);
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  box-shadow: none;
 }
 
 .att-top-row {
@@ -3046,29 +3048,28 @@ body.resizing-col * {
 }
 
 .att-icon-badge {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   display: grid;
   place-items: center;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
   color: #FFFFFF;
   flex-shrink: 0;
-  background: linear-gradient(135deg, #2F6BFF 0%, #0047FF 100%);
-  box-shadow: 0 3px 10px rgba(47, 107, 255, 0.24);
+  background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
 }
-.att-chip.is-ready .att-icon-badge {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  font-size: 9px;
+.att-icon-badge svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.att-icon-badge--pdf { background: linear-gradient(135deg, #F43F5E 0%, #DC2626 100%); box-shadow: 0 3px 10px rgba(220, 38, 38, 0.20); }
-.att-icon-badge--docx { background: linear-gradient(135deg, #3B82F6 0%, #0047FF 100%); box-shadow: 0 3px 10px rgba(0, 71, 255, 0.24); }
-.att-icon-badge--img { background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%); box-shadow: 0 3px 10px rgba(79, 70, 229, 0.22); }
-.att-icon-badge--txt { background: linear-gradient(135deg, #0EA5E9 0%, #2563EB 100%); box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22); }
+.att-icon-badge--pdf { background: linear-gradient(135deg, #F43F5E 0%, #E11D48 100%); }
+.att-icon-badge--docx { background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%); }
+.att-icon-badge--img { background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%); }
+.att-icon-badge--txt { background: linear-gradient(135deg, #14B8A6 0%, #0D9488 100%); }
 
 .att-meta {
   display: flex;
@@ -3084,9 +3085,10 @@ body.resizing-col * {
   white-space: nowrap;
   min-inline-size: 0;
   font-size: 13px;
-  font-weight: 700;
-  color: #0F2147;
+  font-weight: 600;
+  color: #0F172A;
   line-height: 1.3;
+  letter-spacing: -0.005em;
 }
 .att-filename > span {
   overflow: hidden;
@@ -3096,9 +3098,10 @@ body.resizing-col * {
 .att-sub {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: 11.5px;
-  color: #55627F;
+  font-weight: 500;
+  color: #64748B;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3111,22 +3114,22 @@ body.resizing-col * {
 .att-actions-right {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .att-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
-  background: linear-gradient(135deg, #E6EEFF 0%, #DCE8FF 100%);
-  color: #0047FF;
-  border: 1px solid #BDD2FF;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #DBEAFE;
   font-variant-numeric: tabular-nums;
 }
 .att-chip.is-error .att-status-pill {
@@ -3136,39 +3139,58 @@ body.resizing-col * {
 }
 
 .att-pulse-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #2F6BFF;
-  box-shadow: 0 0 0 0 rgba(47, 107, 255, 0.55);
+  background: #2563EB;
+  box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.5);
   animation: att-dot-pulse 1.3s ease-out infinite;
 }
 @keyframes att-dot-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(47, 107, 255, 0.55); }
-  70% { box-shadow: 0 0 0 6px rgba(47, 107, 255, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(47, 107, 255, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.5); }
+  70% { box-shadow: 0 0 0 5px rgba(37, 99, 235, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
 }
 
+/* Nút gỡ file nổi tinh tế ở góc trên phải chuẩn ChatGPT / Gemini / Claude */
 .att-remove-btn {
-  width: 22px;
-  height: 22px;
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  border: 1px solid rgba(15, 33, 71, 0.1);
-  background: rgba(255, 255, 255, 0.88);
-  color: #55627F;
-  font-size: 14px;
+  border: 2px solid #FFFFFF;
+  background: #0F172A;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1;
   display: grid;
   place-items: center;
   cursor: pointer;
   padding: 0;
-  flex-shrink: 0;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  transition: transform 0.15s ease, background 0.15s ease;
 }
 .att-remove-btn:hover {
   background: #EF4444;
+  transform: scale(1.08);
+}
+.att-chip.is-staging .att-remove-btn {
+  position: static;
+  width: 22px;
+  height: 22px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #64748B;
+  box-shadow: none;
+}
+.att-chip.is-staging .att-remove-btn:hover {
+  background: #EF4444;
   border-color: #EF4444;
   color: #FFFFFF;
+  transform: none;
 }
 
 .att-progress-row {
@@ -3178,11 +3200,11 @@ body.resizing-col * {
   width: 100%;
 }
 .att-progress-pct {
-  min-width: 36px;
+  min-width: 34px;
   text-align: right;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: #0047FF;
+  color: #2563EB;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -3194,16 +3216,15 @@ progress.sd-progress {
   overflow: clip;
   container-type: inline-size;
   inline-size: 100%;
-  block-size: 6px;
+  block-size: 5px;
   display: block;
   --progress-bar-radius: 999px;
-  --progress-bar-track: #DCE7FF;
+  --progress-bar-track: #E2E8F0;
   --progress-bar-fill: linear-gradient(90deg, #0047FF 0%, #2F6BFF 35%, #60A5FA 55%, #2563EB 80%, #0047FF 100%);
   --progress-bar-indeterminate-size: 34%;
   --progress-bar-indeterminate-animation-duration: 1.25s;
   border-radius: var(--progress-bar-radius);
   background: var(--progress-bar-track);
-  box-shadow: inset 0 1px 2px rgba(0, 71, 255, 0.12);
 }
 progress.sd-progress.is-animating {
   --progress-bar-animation: sd-progress-shimmer 1.6s linear infinite;

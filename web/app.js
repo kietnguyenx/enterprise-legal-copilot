@@ -793,17 +793,18 @@
     let statusPillMarkup = '';
 
     if (att.status === 'staging') {
-      statusPillMarkup = `<span class="att-status-pill"><span class="att-pulse-dot" aria-hidden="true"></span><span>Đang nạp tệp${elapsedText ? ' · ' + elapsedText : ''}</span></span>`;
+      statusPillMarkup = `<span class="att-status-pill"><span class="att-pulse-dot" aria-hidden="true"></span><span>Đang nạp${elapsedText ? ' · ' + elapsedText : ''}</span></span>`;
     } else if (att.status === 'ready') {
-      const kindLabel = att.isContract ? 'Hợp đồng' : 'Văn bản';
-      const piiNote = att.piiTotal > 0 ? ` · ${att.piiTotal} PII` : '';
-      subText = `${att.fileSize ? att.fileSize + ' · ' : ''}${kindLabel}${piiNote}`;
+      subText = `${meta.label}${att.fileSize ? ' · ' + att.fileSize : ''}`;
     } else if (att.status === 'error') {
       subText = att.error || 'Tệp không hợp lệ';
-      statusPillMarkup = `<span class="att-status-pill"><span>⚠ Không hỗ trợ</span></span>`;
     }
 
-    // Chỉ hiện thanh tiến trình & % trong lúc đang nạp; nạp xong thu gọn thành thẻ đính kèm tinh gọn như Antigravity / ChatGPT
+    const fileIconSvg = meta.label === 'OCR'
+      ? `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>`
+      : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>`;
+
+    // Chỉ hiện thanh tiến trình & % trong lúc đang nạp; nạp xong thu gọn tối giản chuẩn ChatGPT / Gemini / Claude
     const progressRowHtml = att.status === 'staging'
       ? `
         <div class="att-progress-row">
@@ -816,7 +817,7 @@
     const chipHtml = `
       <div class="att-chip ${stateCls}" role="status" aria-live="polite">
         <div class="att-top-row">
-          <span class="att-icon-badge ${meta.cls}">${escapeHtml(meta.label)}</span>
+          <span class="att-icon-badge ${meta.cls}">${fileIconSvg}</span>
           <span class="att-meta">
             <span class="att-filename"><span>${escapeHtml(stem)}</span>${escapeHtml(ext)}</span>
             <span class="att-sub">${escapeHtml(subText)}</span>
