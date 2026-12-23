@@ -3353,31 +3353,38 @@ progress.sd-progress::-moz-progress-bar {
   }
 }
 
-/* ================= COMPACT SIDEBAR SEARCH BUTTON & CHATGPT SEARCH DIALOG ================= */
-.side .nav-search-btn {
-  margin-top: 8px !important;
+/* ================= GHOST ACTION NAV BUTTONS (KHÔNG NHẦM LÀ Ô INPUT) & SEARCH DIALOG ================= */
+.side .nav-search-btn,
+.side .nav-ghost-btn {
+  margin-top: 6px !important;
   min-height: 38px !important;
-  padding: 0 11px 0 12px !important;
-  border-radius: 12px !important;
-  background: rgba(255, 255, 255, 0.08) !important;
-  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  padding: 0 11px !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
   font-size: 13.5px !important;
   font-weight: 500 !important;
-  color: rgba(236, 243, 255, 0.92) !important;
+  color: rgba(232, 240, 255, 0.88) !important;
   display: flex !important;
   align-items: center !important;
-  gap: 9px !important;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease !important;
+  gap: 10px !important;
+  transition: background 0.15s ease, color 0.15s ease !important;
 }
-.side .nav-search-btn:hover {
-  background: rgba(255, 255, 255, 0.16) !important;
-  border-color: rgba(255, 255, 255, 0.26) !important;
+.side .nav-search-btn:hover,
+.side .nav-ghost-btn:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
   color: #FFFFFF !important;
 }
-.side .nav-search-btn .i {
+.side .nav-search-btn:focus-visible,
+.side .nav-ghost-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(147, 197, 253, 0.7);
+}
+.side .nav-search-btn .i,
+.side .nav-ghost-btn .i {
   width: 16px;
   height: 16px;
-  opacity: 0.85;
+  opacity: 0.88;
   flex-shrink: 0;
 }
 .nav-search-label,
@@ -3778,26 +3785,35 @@ dialog.search-palette-dialog::backdrop {
   border-radius: 7px;
   border: none;
   background: transparent;
-  color: rgba(214, 226, 255, 0.85);
+  color: rgba(214, 226, 255, 0.82);
   display: grid;
   place-items: center;
   cursor: pointer;
   padding: 0;
+  outline: none;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .side-row-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.16);
   color: #FFFFFF;
 }
+.side-row-icon-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(147, 197, 253, 0.72);
+}
+/* Ghim thẳng đứng tô trắng đặc khi đã ghim */
 .side-row-icon-btn.is-pinned {
-  color: #93C5FD;
+  color: #FFFFFF;
+}
+.side-row-icon-btn.is-pinned svg path {
+  fill: #FFFFFF;
+  stroke: #FFFFFF;
 }
 .side-row-icon-btn svg {
   width: 14px;
   height: 14px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 1.9;
+  stroke-width: 1.85;
   stroke-linecap: round;
   stroke-linejoin: round;
 }

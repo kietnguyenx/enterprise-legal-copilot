@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261223e">
+<link rel="stylesheet" href="/static/style.css?v=20261223f">
 </head>
 <body>
 
@@ -60,24 +60,24 @@
     <a href="#home" class="s10 brand-logo-link" id="audit-brand-logo" title="Về trang chủ SecureDoc AI"><svg width="40" height="40" viewBox="0 0 64 64" role="img" aria-label="SecureDoc AI" class="s11"><defs><linearGradient id="gi-audit-wide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".5" stop-color="#9CC3FF"/><stop offset="1" stop-color="#4D88FF"/></linearGradient></defs><path d="M28 10Q30 34 54 36Q30 38 28 62Q26 38 2 36Q26 34 28 10Z" fill="url(#gi-audit-wide)"/><path d="M28 10Q30 34 54 36Q30 38 28 62Q26 38 2 36Q26 34 28 10Z" fill="#fff" transform="translate(28 36) scale(.42) translate(-28 -36)"/><path d="M50 5Q51.3 12.7 59 14Q51.3 15.3 50 23Q48.7 15.3 41 14Q48.7 12.7 50 5Z" fill="url(#gi-audit-wide)"/></svg>SecureDoc<span class="s12">&nbsp;AI</span></a>
     <button aria-label="Đóng sidebar" class="s13 btn-side-collapse" id="btn-collapse-audit-side" title="Thu gọn thanh bên"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
   </div>
-  <a href="#home" class="s14 btn-full-new has-hover-kbd" id="btn-audit-full-new" style="text-decoration:none;" title="Cuộc trò chuyện mới (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">New Conversation</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></a>
-  <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-audit-full-search" title="Tìm kiếm cuộc trò chuyện (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Tìm kiếm</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
-  <button class="nav s15 btn-open-inspector" id="btn-audit-full-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
+  <a href="#home" class="s14 btn-full-new has-hover-kbd" id="btn-audit-full-new" style="text-decoration:none;" title="Tạo phiên làm việc mới (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">Phiên làm việc mới</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></a>
+  <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-audit-full-search" title="Tra cứu phiên làm việc (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Tra cứu phiên</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
+  <button class="nav s15 nav-ghost-btn btn-open-inspector" id="btn-audit-full-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
   <div class="side-scroll-area">
     <div id="audit-pinned-section" class="side-group" hidden>
-      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Đã ghim</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Ưu tiên</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div id="audit-pinned-list" class="side-group-list"></div>
     </div>
     <div id="audit-projects-section" class="side-group side-group--spaced">
       <div class="side-section-head">
-        <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Thư mục hồ sơ</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
-      <div id="audit-projects-list" class="side-group-list"><div class="side-empty-hint">Không có dự án</div></div>
+      <div id="audit-projects-list" class="side-group-list"><div class="side-empty-hint">Chưa có thư mục nào</div></div>
     </div>
     <div class="side-group side-group--spaced">
-      <div class="side-section-label">Gần đây</div>
+      <div class="side-section-label">Phiên gần đây</div>
       <div id="audit-history-list" class="side-group-list">
-        <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+        <div class="side-empty-hint">Chưa có phiên nào.</div>
       </div>
     </div>
   </div>
@@ -282,24 +282,24 @@
     <a href="#home" class="s10 brand-logo-link" id="home-brand-logo" title="Về trang chủ SecureDoc AI"><svg width="40" height="40" viewBox="0 0 64 64" role="img" aria-label="SecureDoc AI" class="s11"><defs><linearGradient id="gi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".5" stop-color="#9CC3FF"/><stop offset="1" stop-color="#4D88FF"/></linearGradient></defs><path d="M28 10Q30 34 54 36Q30 38 28 62Q26 38 2 36Q26 34 28 10Z" fill="url(#gi)"/><path d="M28 10Q30 34 54 36Q30 38 28 62Q26 38 2 36Q26 34 28 10Z" fill="#fff" transform="translate(28 36) scale(.42) translate(-28 -36)"/><path d="M50 5Q51.3 12.7 59 14Q51.3 15.3 50 23Q48.7 15.3 41 14Q48.7 12.7 50 5Z" fill="url(#gi)"/></svg>SecureDoc<span class="s12">&nbsp;AI</span></a>
     <button aria-label="Đóng sidebar" class="s13 btn-side-collapse" id="btn-close-home-side" title="Thu gọn thanh bên"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
   </div>
-  <button class="s14 btn-full-new has-hover-kbd" id="btn-home-new" title="Cuộc trò chuyện mới (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">New Conversation</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></button>
-  <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-home-search" title="Tìm kiếm cuộc trò chuyện (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Tìm kiếm</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
-  <button class="nav s15 btn-open-inspector" id="btn-home-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
+  <button class="s14 btn-full-new has-hover-kbd" id="btn-home-new" title="Tạo phiên làm việc mới (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">Phiên làm việc mới</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></button>
+  <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-home-search" title="Tra cứu phiên làm việc (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Tra cứu phiên</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
+  <button class="nav s15 nav-ghost-btn btn-open-inspector" id="btn-home-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
   <div class="side-scroll-area">
     <div id="home-pinned-section" class="side-group" hidden>
-      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Đã ghim</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Ưu tiên</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div id="home-pinned-list" class="side-group-list"></div>
     </div>
     <div id="home-projects-section" class="side-group side-group--spaced">
       <div class="side-section-head">
-        <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Thư mục hồ sơ</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
-      <div id="home-projects-list" class="side-group-list"><div class="side-empty-hint">Không có dự án</div></div>
+      <div id="home-projects-list" class="side-group-list"><div class="side-empty-hint">Chưa có thư mục nào</div></div>
     </div>
     <div class="side-group side-group--spaced">
-      <div class="side-section-label">Gần đây</div>
+      <div class="side-section-label">Phiên gần đây</div>
       <div id="home-recent-list" class="side-group-list">
-        <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+        <div class="side-empty-hint">Chưa có phiên nào.</div>
       </div>
     </div>
   </div>
@@ -409,14 +409,14 @@
 </div></div>
 </div>
 
-<!-- ===== WORKSPACE ACTION DIALOG (Tạo dự án / Đặt lại tên chuẩn ChatGPT) ===== -->
+<!-- ===== WORKSPACE ACTION DIALOG (Tạo thư mục hồ sơ / Đổi tiêu đề phiên) ===== -->
 <dialog id="workspace-action-dialog" class="workspace-action-dialog" closedby="any" aria-labelledby="ws-dialog-title">
   <form id="ws-dialog-form" class="ws-dialog-inner" method="dialog">
     <div class="ws-dialog-head">
-      <h2 id="ws-dialog-title" class="ws-dialog-title">Tạo dự án</h2>
+      <h2 id="ws-dialog-title" class="ws-dialog-title">Tạo thư mục hồ sơ</h2>
       <button type="button" id="ws-dialog-close" class="ws-dialog-close" aria-label="Đóng">&times;</button>
     </div>
-    <label for="ws-dialog-input" id="ws-dialog-label" class="ws-dialog-label">Tên dự án</label>
+    <label for="ws-dialog-input" id="ws-dialog-label" class="ws-dialog-label">Tên thư mục</label>
     <div class="ws-dialog-field">
       <span id="ws-dialog-field-icon" class="ws-dialog-field-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
@@ -425,27 +425,27 @@
     </div>
     <div id="ws-dialog-tip" class="ws-dialog-tip">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
-      <span>Dự án lưu giữ các cuộc trò chuyện, hợp đồng và tài liệu liên quan ở cùng một nơi để bạn dễ dàng tra cứu và quản lý gọn gàng.</span>
+      <span>Gom nhóm các hợp đồng, phụ lục và phiên trao đổi cùng đối tác vào một thư mục để tra cứu xuyên suốt.</span>
     </div>
     <div class="ws-dialog-footer">
       <button type="button" id="ws-dialog-cancel" class="ws-dialog-btn-cancel">Hủy</button>
-      <button type="submit" id="ws-dialog-submit" class="ws-dialog-btn-submit" disabled>Tạo dự án</button>
+      <button type="submit" id="ws-dialog-submit" class="ws-dialog-btn-submit" disabled>Tạo thư mục</button>
     </div>
   </form>
 </dialog>
 
-<!-- ===== SESSION CONTEXT MENU (Ghim / Đặt lại tên / Chuyển đến dự án / Xoá) ===== -->
-<div id="session-context-menu" class="session-ctx-menu" hidden role="menu" aria-label="Tùy chọn cuộc trò chuyện"></div>
+<!-- ===== SESSION CONTEXT MENU ===== -->
+<div id="session-context-menu" class="session-ctx-menu" hidden role="menu" aria-label="Tùy chọn phiên làm việc"></div>
 
-<!-- ===== CHAT SEARCH PALETTE DIALOG (Chuẩn ChatGPT) ===== -->
-<dialog id="chat-search-dialog" class="search-palette-dialog" closedby="any" aria-label="Tìm kiếm cuộc trò chuyện">
+<!-- ===== QUICK WORKSPACE SEARCH DIALOG ===== -->
+<dialog id="chat-search-dialog" class="search-palette-dialog" closedby="any" aria-label="Tra cứu nhanh phiên làm việc">
   <div class="search-palette-head">
     <svg class="search-palette-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-    <input type="search" id="chat-search-input" class="search-palette-input" placeholder="Tìm kiếm cuộc trò chuyện…" autocomplete="off" autofocus>
-    <button type="button" id="btn-close-chat-search" class="search-palette-close" aria-label="Đóng tìm kiếm">&times;</button>
+    <input type="search" id="chat-search-input" class="search-palette-input" placeholder="Tra cứu nhanh phiên làm việc &amp; hợp đồng…" autocomplete="off" autofocus>
+    <button type="button" id="btn-close-chat-search" class="search-palette-close" aria-label="Đóng tra cứu">&times;</button>
   </div>
   <div class="search-palette-body">
-    <div class="search-palette-section-title" id="chat-search-section-title">Trò chuyện gần đây</div>
+    <div class="search-palette-section-title" id="chat-search-section-title">Phiên làm việc gần đây</div>
     <div id="chat-search-results" class="search-palette-list"></div>
   </div>
 </dialog>
@@ -824,6 +824,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261223e"></script>
+<script src="/static/app.js?v=20261223f"></script>
 </body>
 </html>
