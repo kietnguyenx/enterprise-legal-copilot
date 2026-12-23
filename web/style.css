@@ -1,7 +1,7 @@
 /* SecureDoc AI – style.css
    Gồm 2 màn hình: .view-home (Trang chủ) và .view-audit (Chat + Live Audit Canvas).
    Mọi selector đều được gắn tiền tố theo màn hình để không bị xung đột. */
-body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0F2147}
+body{margin:0;font-family:'Be Vietnam Pro','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#0F2147;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
 
 /* Điều hướng thuần CSS: index.html = Trang chủ, index.html#audit = Thẩm định tài liệu */
 .view{display:block}
@@ -3596,22 +3596,37 @@ dialog.search-palette-dialog::backdrop {
   display: none !important;
 }
 .side-group {
-  margin-bottom: 10px;
+  margin-bottom: 6px;
+}
+.side-group--spaced {
+  margin-top: 16px;
+}
+.side-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.side-section-label {
+  padding: 4px 10px 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(203, 218, 255, 0.85);
+  letter-spacing: 0.01em;
 }
 .side-group-toggle {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 5px 10px;
   border-radius: 9px;
   border: none;
   background: transparent;
-  color: #C7D8FF;
+  color: rgba(203, 218, 255, 0.88);
   font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;
 }
@@ -3716,16 +3731,17 @@ dialog.search-palette-dialog::backdrop {
   padding: 7px 6px 7px 10px;
   border: none;
   background: transparent;
-  color: rgba(236, 243, 255, 0.92);
+  color: rgba(240, 245, 255, 0.9);
   font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 13.2px;
+  font-weight: 400;
+  letter-spacing: 0.005em;
   text-align: left;
   cursor: pointer;
 }
 .side-chat-row.is-active .side-chat-open {
   color: #FFFFFF;
-  font-weight: 600;
+  font-weight: 500;
 }
 .side-chat-dot {
   width: 6px;
@@ -3867,4 +3883,194 @@ dialog.search-palette-dialog::backdrop {
 .session-ctx-chevron {
   margin-left: auto;
   opacity: 0.55;
+}
+
+/* ================= CHATGPT-STYLE CREATE PROJECT / RENAME MODAL DIALOG ================= */
+dialog.workspace-action-dialog {
+  padding: 0;
+  border: 1px solid #E2E8F0;
+  border-radius: 22px;
+  width: min(470px, calc(100vw - 28px));
+  background: #FFFFFF;
+  color: #0F2147;
+  box-shadow: 0 24px 64px rgba(5, 22, 65, 0.24), 0 4px 16px rgba(15, 33, 71, 0.08);
+  margin: auto;
+  overflow: hidden;
+}
+dialog.workspace-action-dialog[open] {
+  display: block;
+}
+dialog.workspace-action-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.workspace-action-dialog::backdrop {
+  background: rgba(7, 20, 56, 0.48);
+  backdrop-filter: blur(5px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.ws-dialog-inner {
+  padding: 20px 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ws-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ws-dialog-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #0F2147;
+  letter-spacing: -0.01em;
+}
+.ws-dialog-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #64748B;
+  font-size: 21px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.ws-dialog-close:hover {
+  background: #F1F5F9;
+  color: #0F2147;
+}
+.ws-dialog-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: -6px;
+}
+.ws-dialog-field {
+  display: flex;
+  align-items: center;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 13px;
+  background: #F8FAFC;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.ws-dialog-field:focus-within {
+  border-color: #2F6BFF;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.15);
+}
+.ws-dialog-field-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-right: 1px solid #E2E8F0;
+  color: #475569;
+  flex-shrink: 0;
+}
+.ws-dialog-field-icon svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ws-dialog-input {
+  flex: 1;
+  min-inline-size: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #0F2147;
+}
+.ws-dialog-input::placeholder {
+  color: #94A3B8;
+  font-weight: 400;
+}
+.ws-dialog-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #F4F7FF;
+  border: 1px solid #E2EBFF;
+  color: #475569;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.ws-dialog-tip[hidden] {
+  display: none !important;
+}
+.ws-dialog-tip svg {
+  width: 18px;
+  height: 18px;
+  stroke: #2F6BFF;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.ws-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+.ws-dialog-btn-cancel {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #475569;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.ws-dialog-btn-cancel:hover {
+  background: #F1F5F9;
+  color: #0F2147;
+}
+.ws-dialog-btn-submit {
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(180deg, #2F6BFF 0%, #0047FF 100%);
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 71, 255, 0.22);
+  transition: opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+.ws-dialog-btn-submit:hover:not(:disabled) {
+  box-shadow: 0 8px 20px rgba(0, 71, 255, 0.3);
+}
+.ws-dialog-btn-submit:disabled {
+  background: #CBD5E1;
+  color: #FFFFFF;
+  box-shadow: none;
+  cursor: not-allowed;
 }

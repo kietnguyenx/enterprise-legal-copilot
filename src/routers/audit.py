@@ -618,11 +618,12 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                 raise HTTPException(403, "Bạn không có quyền trò chuyện trong phiên thẩm định này")
         else:
             sid = uuid.uuid4().hex[:12]
-            default_title = (
-                f"{staged_entry['file_name'].rsplit('.', 1)[0]} · {text[:26]}"[:60]
-                if staged_entry
-                else (text[:48] + ("…" if len(text) > 48 else ""))
-            )
+            if staged_entry:
+                stem_name = staged_entry["file_name"].rsplit(".", 1)[0]
+                is_auto_file_prompt = text.startswith("Hãy tóm tắt ngắn gọn nội dung chính")
+                default_title = stem_name[:60] if is_auto_file_prompt else f"{stem_name} · {text[:26]}"[:60]
+            else:
+                default_title = text[:48] + ("…" if len(text) > 48 else "")
             session = {
                 "id": sid,
                 "owner_id": user.id,

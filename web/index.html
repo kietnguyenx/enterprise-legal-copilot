@@ -11,8 +11,8 @@
 <link rel="alternate icon" type="image/x-icon" href="/favicon.ico?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261223d">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=20261223e">
 </head>
 <body>
 
@@ -65,16 +65,20 @@
   <button class="nav s15 btn-open-inspector" id="btn-audit-full-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
   <div class="side-scroll-area">
     <div id="audit-pinned-section" class="side-group" hidden>
-      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Pinned</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Đã ghim</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div id="audit-pinned-list" class="side-group-list"></div>
     </div>
-    <div id="audit-projects-section" class="side-group" hidden>
-      <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-      <div id="audit-projects-list" class="side-group-list"></div>
+    <div id="audit-projects-section" class="side-group side-group--spaced">
+      <div class="side-section-head">
+        <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+      <div id="audit-projects-list" class="side-group-list"><div class="side-empty-hint">Không có dự án</div></div>
     </div>
-    <div class="lbl side-recent-lbl">Gần đây</div>
-    <div id="audit-history-list" class="side-group-list">
-      <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+    <div class="side-group side-group--spaced">
+      <div class="side-section-label">Gần đây</div>
+      <div id="audit-history-list" class="side-group-list">
+        <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+      </div>
     </div>
   </div>
   <div class="s16" style="flex:1"></div>
@@ -283,16 +287,20 @@
   <button class="nav s15 btn-open-inspector" id="btn-home-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
   <div class="side-scroll-area">
     <div id="home-pinned-section" class="side-group" hidden>
-      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Pinned</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Đã ghim</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div id="home-pinned-list" class="side-group-list"></div>
     </div>
-    <div id="home-projects-section" class="side-group" hidden>
-      <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-      <div id="home-projects-list" class="side-group-list"></div>
+    <div id="home-projects-section" class="side-group side-group--spaced">
+      <div class="side-section-head">
+        <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+      <div id="home-projects-list" class="side-group-list"><div class="side-empty-hint">Không có dự án</div></div>
     </div>
-    <div class="lbl side-recent-lbl">Gần đây</div>
-    <div id="home-recent-list" class="side-group-list">
-      <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+    <div class="side-group side-group--spaced">
+      <div class="side-section-label">Gần đây</div>
+      <div id="home-recent-list" class="side-group-list">
+        <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+      </div>
     </div>
   </div>
   <div class="s16" style="flex:1"></div>
@@ -400,6 +408,31 @@
 </aside>
 </div></div>
 </div>
+
+<!-- ===== WORKSPACE ACTION DIALOG (Tạo dự án / Đặt lại tên chuẩn ChatGPT) ===== -->
+<dialog id="workspace-action-dialog" class="workspace-action-dialog" closedby="any" aria-labelledby="ws-dialog-title">
+  <form id="ws-dialog-form" class="ws-dialog-inner" method="dialog">
+    <div class="ws-dialog-head">
+      <h2 id="ws-dialog-title" class="ws-dialog-title">Tạo dự án</h2>
+      <button type="button" id="ws-dialog-close" class="ws-dialog-close" aria-label="Đóng">&times;</button>
+    </div>
+    <label for="ws-dialog-input" id="ws-dialog-label" class="ws-dialog-label">Tên dự án</label>
+    <div class="ws-dialog-field">
+      <span id="ws-dialog-field-icon" class="ws-dialog-field-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      </span>
+      <input type="text" id="ws-dialog-input" class="ws-dialog-input" placeholder="VD: Hợp đồng thuê văn phòng Q4" maxlength="80" autocomplete="off" autofocus>
+    </div>
+    <div id="ws-dialog-tip" class="ws-dialog-tip">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+      <span>Dự án lưu giữ các cuộc trò chuyện, hợp đồng và tài liệu liên quan ở cùng một nơi để bạn dễ dàng tra cứu và quản lý gọn gàng.</span>
+    </div>
+    <div class="ws-dialog-footer">
+      <button type="button" id="ws-dialog-cancel" class="ws-dialog-btn-cancel">Hủy</button>
+      <button type="submit" id="ws-dialog-submit" class="ws-dialog-btn-submit" disabled>Tạo dự án</button>
+    </div>
+  </form>
+</dialog>
 
 <!-- ===== SESSION CONTEXT MENU (Ghim / Đặt lại tên / Chuyển đến dự án / Xoá) ===== -->
 <div id="session-context-menu" class="session-ctx-menu" hidden role="menu" aria-label="Tùy chọn cuộc trò chuyện"></div>
@@ -791,6 +824,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261223d"></script>
+<script src="/static/app.js?v=20261223e"></script>
 </body>
 </html>

@@ -273,7 +273,71 @@
 
   const SESSION_META_STORAGE_KEY = 'securedoc_session_meta_v1';
   const sessionCtxMenu = document.getElementById('session-context-menu');
+  const wsDialog = document.getElementById('workspace-action-dialog');
+  const wsDialogForm = document.getElementById('ws-dialog-form');
+  const wsDialogTitle = document.getElementById('ws-dialog-title');
+  const wsDialogLabel = document.getElementById('ws-dialog-label');
+  const wsDialogFieldIcon = document.getElementById('ws-dialog-field-icon');
+  const wsDialogInput = document.getElementById('ws-dialog-input');
+  const wsDialogTip = document.getElementById('ws-dialog-tip');
+  const wsDialogSubmit = document.getElementById('ws-dialog-submit');
+  const wsDialogClose = document.getElementById('ws-dialog-close');
+  const wsDialogCancel = document.getElementById('ws-dialog-cancel');
   let activeMenuSessionId = null;
+  let wsDialogSubmitHandler = null;
+
+  function openWorkspaceActionModal({ mode = 'create-project', initialValue = '', onSubmit }) {
+    if (!wsDialog || !wsDialogInput) return;
+    const isRename = mode === 'rename';
+    if (wsDialogTitle) wsDialogTitle.textContent = isRename ? 'Đặt lại tên cuộc trò chuyện' : 'Tạo dự án';
+    if (wsDialogLabel) wsDialogLabel.textContent = isRename ? 'Tên cuộc trò chuyện' : 'Tên dự án';
+    if (wsDialogInput) {
+      wsDialogInput.value = initialValue || '';
+      wsDialogInput.placeholder = isRename ? 'Nhập tên mới cho cuộc trò chuyện…' : 'VD: Hợp đồng thuê văn phòng Q4';
+    }
+    if (wsDialogFieldIcon) {
+      wsDialogFieldIcon.innerHTML = isRename
+        ? `<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`
+        : `<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+    }
+    if (wsDialogTip) wsDialogTip.hidden = isRename;
+    if (wsDialogSubmit) {
+      wsDialogSubmit.textContent = isRename ? 'Lưu tên mới' : 'Tạo dự án';
+      wsDialogSubmit.disabled = !(wsDialogInput.value || '').trim();
+    }
+    wsDialogSubmitHandler = onSubmit || null;
+    if (!wsDialog.open) wsDialog.showModal();
+    wsDialogInput.focus();
+    wsDialogInput.select();
+  }
+
+  if (wsDialogInput && wsDialogSubmit) {
+    wsDialogInput.addEventListener('input', () => {
+      wsDialogSubmit.disabled = !wsDialogInput.value.trim();
+    });
+  }
+  if (wsDialogClose && wsDialog) wsDialogClose.addEventListener('click', () => wsDialog.close());
+  if (wsDialogCancel && wsDialog) wsDialogCancel.addEventListener('click', () => wsDialog.close());
+  if (wsDialogForm && wsDialog) {
+    wsDialogForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const val = (wsDialogInput ? wsDialogInput.value : '').trim();
+      if (!val) return;
+      const fn = wsDialogSubmitHandler;
+      wsDialogSubmitHandler = null;
+      wsDialog.close();
+      if (typeof fn === 'function') await fn(val);
+    });
+  }
+  if (wsDialog && !('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutWs = (e) => {
+      const r = wsDialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let wsDownOut = false;
+    wsDialog.addEventListener('pointerdown', (e) => { wsDownOut = isOutWs(e); });
+    wsDialog.addEventListener('pointerup', (e) => { if (wsDownOut && isOutWs(e)) wsDialog.close(); });
+  }
 
   function loadLocalSessionMeta() {
     try {
@@ -428,15 +492,21 @@
         if (act === 'pin') {
           await mutateSessionMeta(sid, { pinned: !pinned });
         } else if (act === 'rename') {
-          const nextTitle = prompt('Đặt lại tên cuộc trò chuyện:', s.title || s.file_name || '');
-          if (nextTitle && nextTitle.trim()) {
-            await mutateSessionMeta(sid, { title: nextTitle.trim() });
-          }
+          openWorkspaceActionModal({
+            mode: 'rename',
+            initialValue: s.title || s.file_name || '',
+            onSubmit: async (nextTitle) => {
+              await mutateSessionMeta(sid, { title: nextTitle });
+            },
+          });
         } else if (act === 'new-project') {
-          const projName = prompt('Nhập tên dự án mới (VD: Hợp đồng thuê văn phòng):');
-          if (projName && projName.trim()) {
-            await mutateSessionMeta(sid, { project: projName.trim() });
-          }
+          openWorkspaceActionModal({
+            mode: 'create-project',
+            initialValue: '',
+            onSubmit: async (projName) => {
+              await mutateSessionMeta(sid, { project: projName });
+            },
+          });
         } else if (act === 'move-project') {
           const pName = item.dataset.proj || '';
           if (pName) await mutateSessionMeta(sid, { project: pName });
@@ -553,10 +623,10 @@
         }
       }
 
-      // 2. Dự án (Projects): chỉ hiện khi người dùng chủ động đưa ít nhất 1 cuộc trò chuyện vào dự án
+      // 2. Dự án (Projects): chia mục rõ ràng, hiện "Không có dự án" khi trống hoặc danh sách thư mục dự án khi đã tạo
       if (projSec && projList) {
+        projSec.hidden = false;
         if (projectMap.size > 0) {
-          projSec.hidden = false;
           projList.innerHTML = Array.from(projectMap.entries()).map(([projName, items]) => `
             <div class="side-proj-folder">
               <div class="side-proj-head">${folderIcon}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(projName)}</span></div>
@@ -565,8 +635,7 @@
           `).join('');
           bindSidebarSessionRows(projList);
         } else {
-          projSec.hidden = true;
-          projList.innerHTML = '';
+          projList.innerHTML = `<div class="side-empty-hint">Không có dự án</div>`;
         }
       }
 
