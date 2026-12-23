@@ -50,6 +50,8 @@ def format_public_session(s: dict, full: bool = False) -> dict:
         "title": s["title"],
         "subtitle": get_subtitle(s),
         "file_name": s.get("file_name"),
+        "pinned": bool(s.get("pinned", False)),
+        "project": s.get("project") or "",
         "updated": s.get("updated", 0),
     }
     if full:

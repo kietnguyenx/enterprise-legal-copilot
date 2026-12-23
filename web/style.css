@@ -3575,3 +3575,296 @@ dialog.search-palette-dialog::backdrop {
   font-size: 13.5px;
   color: #64748B;
 }
+
+/* ================= SIDEBAR PINNED, PROJECTS & SESSION CONTEXT MENU ================= */
+.side-scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 10px;
+  padding-right: 2px;
+}
+.side-scroll-area::-webkit-scrollbar {
+  width: 4px;
+}
+.side-scroll-area::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+}
+
+.side-group[hidden] {
+  display: none !important;
+}
+.side-group {
+  margin-bottom: 10px;
+}
+.side-group-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #C7D8FF;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.side-group-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #FFFFFF;
+}
+.side-group-caret {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s ease;
+}
+.side-group.is-collapsed .side-group-caret {
+  transform: rotate(-90deg);
+}
+.side-group.is-collapsed .side-group-list {
+  display: none;
+}
+
+.side-recent-lbl {
+  margin: 10px 0 4px !important;
+  padding: 0 10px !important;
+  font-size: 11.5px !important;
+}
+.side-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-empty-hint {
+  font-size: 12px;
+  color: rgba(214, 226, 255, 0.56);
+  padding: 6px 10px;
+}
+
+.side-proj-folder {
+  margin-bottom: 4px;
+}
+.side-proj-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: rgba(235, 243, 255, 0.92);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease;
+}
+.side-proj-head:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.side-proj-head svg {
+  width: 15px;
+  height: 15px;
+  stroke: #9CC3FF;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.side-proj-items {
+  padding-left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* Conversation row with hover Pin & More (...) actions */
+.side-chat-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  padding: 2px 4px 2px 0;
+  transition: background 0.14s ease;
+}
+.side-chat-row:hover,
+.side-chat-row.is-active,
+.side-chat-row.is-menu-open {
+  background: rgba(255, 255, 255, 0.13);
+}
+.side-chat-open {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 6px 7px 10px;
+  border: none;
+  background: transparent;
+  color: rgba(236, 243, 255, 0.92);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.side-chat-row.is-active .side-chat-open {
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.side-chat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(190, 212, 255, 0.72);
+  flex-shrink: 0;
+}
+.side-chat-title {
+  flex: 1;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-chat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+  flex-shrink: 0;
+}
+.side-chat-row:hover .side-chat-actions,
+.side-chat-row:focus-within .side-chat-actions,
+.side-chat-row.is-menu-open .side-chat-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.side-row-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: rgba(214, 226, 255, 0.85);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.side-row-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+}
+.side-row-icon-btn.is-pinned {
+  color: #93C5FD;
+}
+.side-row-icon-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Floating Context Menu (Ghim / Đặt lại tên / Chuyển đến dự án / Xoá) */
+.session-ctx-menu {
+  position: fixed;
+  z-index: 100050;
+  min-width: 215px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 18px 46px rgba(5, 22, 65, 0.22), 0 4px 12px rgba(15, 33, 71, 0.08);
+  color: #0F2147;
+}
+.session-ctx-menu[hidden] {
+  display: none !important;
+}
+.session-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #0F2147;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.session-ctx-item:hover {
+  background: #F1F5FF;
+  color: #0047FF;
+}
+.session-ctx-item.is-danger {
+  color: #DC2626;
+}
+.session-ctx-item.is-danger:hover {
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+.session-ctx-item svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.session-ctx-sep {
+  height: 1px;
+  background: #EEF2F7;
+  margin: 5px 4px;
+}
+.session-ctx-sub {
+  position: relative;
+}
+.session-ctx-submenu {
+  display: none;
+  position: absolute;
+  top: -6px;
+  left: calc(100% + 6px);
+  min-width: 185px;
+  padding: 6px;
+  border-radius: 13px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 14px 36px rgba(5, 22, 65, 0.2);
+  z-index: 100051;
+}
+.session-ctx-sub:hover > .session-ctx-submenu,
+.session-ctx-sub.is-open > .session-ctx-submenu {
+  display: block;
+}
+.session-ctx-chevron {
+  margin-left: auto;
+  opacity: 0.55;
+}

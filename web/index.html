@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261223c">
+<link rel="stylesheet" href="/static/style.css?v=20261223d">
 </head>
 <body>
 
@@ -63,13 +63,19 @@
   <a href="#home" class="s14 btn-full-new has-hover-kbd" id="btn-audit-full-new" style="text-decoration:none;" title="Cuộc trò chuyện mới (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">New Conversation</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></a>
   <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-audit-full-search" title="Tìm kiếm cuộc trò chuyện (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Tìm kiếm</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
   <button class="nav s15 btn-open-inspector" id="btn-audit-full-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
-  <div class="lbl">Pinned Projects</div>
-  <div id="audit-pinned-list" class="pinned-list-container">
-    <div style="font-size:12px;color:rgba(214,226,255,0.62);padding:8px 14px;">Chưa có tài liệu đã lưu.</div>
-  </div>
-  <div class="lbl">Lịch sử trò chuyện</div>
-  <div id="audit-history-list" class="pinned-list-container" style="max-height:240px;overflow-y:auto;">
-    <div style="font-size:12px;color:rgba(214,226,255,0.62);padding:8px 14px;">Chưa có lịch sử trò chuyện.</div>
+  <div class="side-scroll-area">
+    <div id="audit-pinned-section" class="side-group" hidden>
+      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Pinned</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div id="audit-pinned-list" class="side-group-list"></div>
+    </div>
+    <div id="audit-projects-section" class="side-group" hidden>
+      <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div id="audit-projects-list" class="side-group-list"></div>
+    </div>
+    <div class="lbl side-recent-lbl">Gần đây</div>
+    <div id="audit-history-list" class="side-group-list">
+      <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+    </div>
   </div>
   <div class="s16" style="flex:1"></div>
   <div class="user-profile-slot" style="position:relative;margin-top:14px;">
@@ -275,9 +281,19 @@
   <button class="s14 btn-full-new has-hover-kbd" id="btn-home-new" title="Cuộc trò chuyện mới (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">New Conversation</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></button>
   <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-home-search" title="Tìm kiếm cuộc trò chuyện (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Tìm kiếm</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
   <button class="nav s15 btn-open-inspector" id="btn-home-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
-  <div class="lbl">Pinned Projects</div>
-  <div id="home-pinned-list">
-    <div style="font-size:12px;color:rgba(214,226,255,0.62);padding:8px 14px;">Chưa có tài liệu đã lưu.</div>
+  <div class="side-scroll-area">
+    <div id="home-pinned-section" class="side-group" hidden>
+      <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Pinned</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div id="home-pinned-list" class="side-group-list"></div>
+    </div>
+    <div id="home-projects-section" class="side-group" hidden>
+      <button type="button" class="side-group-toggle" data-toggle-group="projects" aria-expanded="true"><span>Dự án</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div id="home-projects-list" class="side-group-list"></div>
+    </div>
+    <div class="lbl side-recent-lbl">Gần đây</div>
+    <div id="home-recent-list" class="side-group-list">
+      <div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>
+    </div>
   </div>
   <div class="s16" style="flex:1"></div>
   <div class="user-profile-slot" style="position:relative;margin-top:14px;">
@@ -384,6 +400,9 @@
 </aside>
 </div></div>
 </div>
+
+<!-- ===== SESSION CONTEXT MENU (Ghim / Đặt lại tên / Chuyển đến dự án / Xoá) ===== -->
+<div id="session-context-menu" class="session-ctx-menu" hidden role="menu" aria-label="Tùy chọn cuộc trò chuyện"></div>
 
 <!-- ===== CHAT SEARCH PALETTE DIALOG (Chuẩn ChatGPT) ===== -->
 <dialog id="chat-search-dialog" class="search-palette-dialog" closedby="any" aria-label="Tìm kiếm cuộc trò chuyện">
@@ -772,6 +791,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261223c"></script>
+<script src="/static/app.js?v=20261223d"></script>
 </body>
 </html>

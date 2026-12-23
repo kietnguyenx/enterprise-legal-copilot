@@ -5,7 +5,7 @@ Endpoints for listing, retrieving, and deleting audit sessions.
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from src.auth import AuthUser, get_current_user, can_access_session
-from src.database import db_delete_sessions
+from src.database import db_delete_sessions, db_save_session
 from src.services.session_service import SESSIONS, _lock, save_store, format_public_session, get_session_by_id
 
 router = APIRouter(tags=["Sessions Management"])
@@ -13,6 +13,12 @@ router = APIRouter(tags=["Sessions Management"])
 
 class DeleteRequest(BaseModel):
     ids: list[str] | None = None
+
+
+class SessionUpdateRequest(BaseModel):
+    title: str | None = None
+    pinned: bool | None = None
+    project: str | None = None
 
 
 @router.get("/api/sessions")
@@ -32,6 +38,27 @@ def get_session(sid: str, user: AuthUser = Depends(get_current_user)):
         if not can_access_session(session, user):
             raise HTTPException(403, "Bạn không có quyền truy cập phiên thẩm định này")
         return format_public_session(session, full=True)
+
+
+@router.patch("/api/sessions/{sid}")
+async def update_session(sid: str, req: SessionUpdateRequest, user: AuthUser = Depends(get_current_user)):
+    """Cập nhật tên, trạng thái Ghim (Pinned) hoặc Dự án (Project) của phiên làm việc."""
+    with _lock:
+        session = get_session_by_id(sid)
+        if not can_access_session(session, user):
+            raise HTTPException(403, "Bạn không có quyền chỉnh sửa phiên thẩm định này")
+        if req.title is not None:
+            cleaned_title = req.title.strip()[:80]
+            if cleaned_title:
+                session["title"] = cleaned_title
+        if req.pinned is not None:
+            session["pinned"] = bool(req.pinned)
+        if req.project is not None:
+            session["project"] = req.project.strip()[:60]
+        save_store()
+        snap = dict(session)
+    await db_save_session(snap)
+    return format_public_session(snap)
 
 
 @router.post("/api/sessions/delete")

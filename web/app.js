@@ -271,54 +271,320 @@
     }
   }
 
+  const SESSION_META_STORAGE_KEY = 'securedoc_session_meta_v1';
+  const sessionCtxMenu = document.getElementById('session-context-menu');
+  let activeMenuSessionId = null;
+
+  function loadLocalSessionMeta() {
+    try {
+      const raw = localStorage.getItem(SESSION_META_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveLocalSessionMeta(metaMap) {
+    try {
+      localStorage.setItem(SESSION_META_STORAGE_KEY, JSON.stringify(metaMap || {}));
+    } catch (e) {}
+  }
+
+  function getEffectiveSessionMeta(s) {
+    const localMap = loadLocalSessionMeta();
+    const local = localMap[s.id] || {};
+    const pinned = (typeof local.pinned === 'boolean') ? local.pinned : Boolean(s.pinned);
+    const project = (typeof local.project === 'string') ? local.project : (s.project || '');
+    return { pinned, project };
+  }
+
+  async function mutateSessionMeta(sid, patch) {
+    const localMap = loadLocalSessionMeta();
+    const prev = localMap[sid] || {};
+    const next = Object.assign({}, prev);
+    if (typeof patch.pinned === 'boolean') next.pinned = patch.pinned;
+    if (typeof patch.project === 'string') next.project = patch.project;
+    localMap[sid] = next;
+    saveLocalSessionMeta(localMap);
+
+    const target = sessionsCache.find(x => x.id === sid);
+    if (target) {
+      if (typeof patch.title === 'string' && patch.title.trim()) target.title = patch.title.trim();
+      if (typeof patch.pinned === 'boolean') target.pinned = patch.pinned;
+      if (typeof patch.project === 'string') target.project = patch.project;
+    }
+    renderSidebar();
+
+    try {
+      await fetch(`/api/sessions/${encodeURIComponent(sid)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+    } catch (e) {}
+  }
+
+  async function deleteSingleSession(sid) {
+    if (!confirm('Xóa cuộc trò chuyện này khỏi lịch sử?')) return;
+    try {
+      await fetch('/api/sessions/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [sid] }),
+      });
+      const localMap = loadLocalSessionMeta();
+      delete localMap[sid];
+      saveLocalSessionMeta(localMap);
+      if (currentSessionId === sid) {
+        currentSessionId = null;
+        window.location.hash = 'home';
+      }
+      await loadSessions();
+    } catch (e) {}
+  }
+
+  function closeSessionContextMenu() {
+    if (sessionCtxMenu) {
+      sessionCtxMenu.hidden = true;
+      sessionCtxMenu.innerHTML = '';
+    }
+    activeMenuSessionId = null;
+    document.querySelectorAll('.side-chat-row.is-menu-open').forEach(r => r.classList.remove('is-menu-open'));
+  }
+
+  function openSessionContextMenu(sid, triggerBtn) {
+    if (!sessionCtxMenu || !triggerBtn) return;
+    const s = sessionsCache.find(x => x.id === sid);
+    if (!s) return;
+
+    if (activeMenuSessionId === sid && !sessionCtxMenu.hidden) {
+      closeSessionContextMenu();
+      return;
+    }
+    closeSessionContextMenu();
+    activeMenuSessionId = sid;
+    const rowEl = triggerBtn.closest('.side-chat-row');
+    if (rowEl) rowEl.classList.add('is-menu-open');
+
+    const { pinned, project } = getEffectiveSessionMeta(s);
+    const existingProjects = Array.from(
+      new Set(
+        sessionsCache
+          .map(item => getEffectiveSessionMeta(item).project)
+          .filter(Boolean)
+      )
+    ).sort();
+
+    const pinSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
+    const renameSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`;
+    const folderSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+    const folderPlusSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6M9 13h6"/><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+    const trashSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`;
+    const chevSvg = `<svg class="session-ctx-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>`;
+
+    const projectOptionsHtml = [
+      `<button type="button" class="session-ctx-item" data-act="new-project">${folderPlusSvg}<span>Dự án mới</span></button>`,
+      ...existingProjects.map(pName => `
+        <button type="button" class="session-ctx-item" data-act="move-project" data-proj="${escapeHtml(pName)}">
+          ${folderSvg}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(pName)}${pName === project ? ' ✓' : ''}</span>
+        </button>
+      `),
+      ...(project ? [`<div class="session-ctx-sep"></div><button type="button" class="session-ctx-item" data-act="remove-project"><span>Gỡ khỏi dự án</span></button>`] : []),
+    ].join('');
+
+    sessionCtxMenu.innerHTML = `
+      <button type="button" class="session-ctx-item" data-act="pin">${pinSvg}<span>${pinned ? 'Bỏ ghim' : 'Ghim'}</span></button>
+      <button type="button" class="session-ctx-item" data-act="rename">${renameSvg}<span>Đặt lại tên</span></button>
+      <div class="session-ctx-sub">
+        <button type="button" class="session-ctx-item" data-act="toggle-sub">${folderSvg}<span>Chuyển đến dự án</span>${chevSvg}</button>
+        <div class="session-ctx-submenu">${projectOptionsHtml}</div>
+      </div>
+      <div class="session-ctx-sep"></div>
+      <button type="button" class="session-ctx-item is-danger" data-act="delete">${trashSvg}<span>Xoá</span></button>
+    `;
+
+    sessionCtxMenu.hidden = false;
+    const rect = triggerBtn.getBoundingClientRect();
+    const menuW = sessionCtxMenu.offsetWidth || 220;
+    const menuH = sessionCtxMenu.offsetHeight || 190;
+    let left = Math.min(rect.right + 8, window.innerWidth - menuW - 12);
+    let top = Math.min(rect.top, window.innerHeight - menuH - 12);
+    if (left < 12) left = 12;
+    if (top < 12) top = 12;
+    sessionCtxMenu.style.left = `${left}px`;
+    sessionCtxMenu.style.top = `${top}px`;
+
+    sessionCtxMenu.querySelectorAll('.session-ctx-item').forEach(item => {
+      item.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const act = item.dataset.act;
+        if (act === 'toggle-sub') {
+          const subWrap = item.closest('.session-ctx-sub');
+          if (subWrap) subWrap.classList.toggle('is-open');
+          return;
+        }
+        closeSessionContextMenu();
+        if (act === 'pin') {
+          await mutateSessionMeta(sid, { pinned: !pinned });
+        } else if (act === 'rename') {
+          const nextTitle = prompt('Đặt lại tên cuộc trò chuyện:', s.title || s.file_name || '');
+          if (nextTitle && nextTitle.trim()) {
+            await mutateSessionMeta(sid, { title: nextTitle.trim() });
+          }
+        } else if (act === 'new-project') {
+          const projName = prompt('Nhập tên dự án mới (VD: Hợp đồng thuê văn phòng):');
+          if (projName && projName.trim()) {
+            await mutateSessionMeta(sid, { project: projName.trim() });
+          }
+        } else if (act === 'move-project') {
+          const pName = item.dataset.proj || '';
+          if (pName) await mutateSessionMeta(sid, { project: pName });
+        } else if (act === 'remove-project') {
+          await mutateSessionMeta(sid, { project: '' });
+        } else if (act === 'delete') {
+          await deleteSingleSession(sid);
+        }
+      });
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (sessionCtxMenu && !sessionCtxMenu.hidden && !e.target.closest('#session-context-menu') && !e.target.closest('.side-row-more-btn')) {
+      closeSessionContextMenu();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeSessionContextMenu();
+  });
+
+  // Cho phép thu gọn/mở rộng mục Pinned và Dự án trên sidebar
+  document.querySelectorAll('.side-group-toggle').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const grp = btn.closest('.side-group');
+      if (!grp) return;
+      const collapsed = grp.classList.toggle('is-collapsed');
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    });
+  });
+
+  function buildSidebarSessionRowHtml(s, showDot = false) {
+    const title = s.title || s.file_name || 'Cuộc trò chuyện';
+    const { pinned } = getEffectiveSessionMeta(s);
+    const activeCls = s.id === currentSessionId ? 'is-active' : '';
+    const dotHtml = showDot ? `<span class="side-chat-dot" aria-hidden="true"></span>` : '';
+    const pinIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
+    const moreIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>`;
+    return `
+      <div class="side-chat-row ${activeCls}" data-id="${escapeHtml(s.id)}">
+        <button type="button" class="side-chat-open" title="${escapeHtml(title)}">
+          ${dotHtml}
+          <span class="side-chat-title">${escapeHtml(title)}</span>
+        </button>
+        <span class="side-chat-actions">
+          <button type="button" class="side-row-icon-btn side-row-pin-btn${pinned ? ' is-pinned' : ''}" data-pin-sid="${escapeHtml(s.id)}" title="${pinned ? 'Bỏ ghim' : 'Ghim'}" aria-label="${pinned ? 'Bỏ ghim' : 'Ghim'}">${pinIcon}</button>
+          <button type="button" class="side-row-icon-btn side-row-more-btn" data-more-sid="${escapeHtml(s.id)}" title="Tùy chọn" aria-label="Tùy chọn">${moreIcon}</button>
+        </span>
+      </div>
+    `;
+  }
+
+  function bindSidebarSessionRows(container) {
+    if (!container) return;
+    container.querySelectorAll('.side-chat-row[data-id]').forEach(row => {
+      const sid = row.dataset.id;
+      const openBtn = row.querySelector('.side-chat-open');
+      const pinBtn = row.querySelector('.side-row-pin-btn');
+      const moreBtn = row.querySelector('.side-row-more-btn');
+      if (openBtn) openBtn.addEventListener('click', () => openSession(sid));
+      if (pinBtn) {
+        pinBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const s = sessionsCache.find(x => x.id === sid);
+          if (!s) return;
+          const { pinned } = getEffectiveSessionMeta(s);
+          mutateSessionMeta(sid, { pinned: !pinned });
+        });
+      }
+      if (moreBtn) {
+        moreBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openSessionContextMenu(sid, moreBtn);
+        });
+      }
+    });
+  }
+
   function renderSidebar() {
-    // 1. Pinned Projects (sessions with files) - render to both home and audit sidebars
-    const populatePinned = (container) => {
-      if (!container) return;
-      const docSessions = sessionsCache.filter(s => s.file_name);
-      if (docSessions.length) {
-        container.innerHTML = docSessions.slice(0, 5).map(s => `
-          <button class="nav ${s.id === currentSessionId ? 'on' : ''}" data-id="${s.id}" title="${escapeHtml(s.file_name)}" style="width:100%;text-align:left;cursor:pointer;">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg>
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.file_name)}</span>
-          </button>
-        `).join('');
-      } else {
-        container.innerHTML = `<div style="font-size:12px;color:rgba(214,226,255,0.62);padding:8px 14px;">Chưa có tài liệu đã lưu.</div>`;
+    const pinnedSessions = [];
+    const projectMap = new Map();
+    const recentSessions = [];
+
+    sessionsCache.forEach(s => {
+      const { pinned, project } = getEffectiveSessionMeta(s);
+      if (pinned) pinnedSessions.push(s);
+      if (project) {
+        if (!projectMap.has(project)) projectMap.set(project, []);
+        projectMap.get(project).push(s);
+      }
+      if (!pinned && !project) {
+        recentSessions.push(s);
+      }
+    });
+
+    const folderIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+
+    const populateSidebarInstance = (prefix) => {
+      const pinSec = document.getElementById(`${prefix}-pinned-section`);
+      const pinList = document.getElementById(`${prefix}-pinned-list`);
+      const projSec = document.getElementById(`${prefix}-projects-section`);
+      const projList = document.getElementById(`${prefix}-projects-list`);
+      const recList = document.getElementById(prefix === 'home' ? 'home-recent-list' : 'audit-history-list');
+
+      // 1. Pinned: chỉ hiện khi có ít nhất 1 mục được người dùng chủ động ghim
+      if (pinSec && pinList) {
+        if (pinnedSessions.length > 0) {
+          pinSec.hidden = false;
+          pinList.innerHTML = pinnedSessions.map(s => buildSidebarSessionRowHtml(s, true)).join('');
+          bindSidebarSessionRows(pinList);
+        } else {
+          pinSec.hidden = true;
+          pinList.innerHTML = '';
+        }
       }
 
-      container.querySelectorAll('.nav[data-id]').forEach(btn => {
-        btn.addEventListener('click', () => openSession(btn.dataset.id));
-      });
+      // 2. Dự án (Projects): chỉ hiện khi người dùng chủ động đưa ít nhất 1 cuộc trò chuyện vào dự án
+      if (projSec && projList) {
+        if (projectMap.size > 0) {
+          projSec.hidden = false;
+          projList.innerHTML = Array.from(projectMap.entries()).map(([projName, items]) => `
+            <div class="side-proj-folder">
+              <div class="side-proj-head">${folderIcon}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(projName)}</span></div>
+              <div class="side-proj-items">${items.map(s => buildSidebarSessionRowHtml(s, false)).join('')}</div>
+            </div>
+          `).join('');
+          bindSidebarSessionRows(projList);
+        } else {
+          projSec.hidden = true;
+          projList.innerHTML = '';
+        }
+      }
+
+      // 3. Gần đây (Recent conversations)
+      if (recList) {
+        if (recentSessions.length > 0) {
+          recList.innerHTML = recentSessions.slice(0, 20).map(s => buildSidebarSessionRowHtml(s, false)).join('');
+          bindSidebarSessionRows(recList);
+        } else if (sessionsCache.length > 0) {
+          recList.innerHTML = `<div class="side-empty-hint">Các cuộc trò chuyện đã được ghim hoặc đưa vào dự án.</div>`;
+        } else {
+          recList.innerHTML = `<div class="side-empty-hint">Chưa có lịch sử trò chuyện.</div>`;
+        }
+      }
     };
 
-    populatePinned(homePinnedList);
-    populatePinned(auditPinnedList);
-
-    // 1b. Audit Sidebar Recent History (both free chats & audited contracts)
-    const auditHistoryList = document.getElementById('audit-history-list');
-    if (auditHistoryList) {
-      if (sessionsCache.length) {
-        auditHistoryList.innerHTML = sessionsCache.slice(0, 15).map(s => {
-          const title = s.title || s.file_name || 'Cuộc trò chuyện';
-          const isDoc = Boolean(s.file_name);
-          const iconPath = isDoc
-            ? '<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>'
-            : '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>';
-          return `
-            <button type="button" class="nav ${s.id === currentSessionId ? 'on' : ''}" data-id="${s.id}" title="${escapeHtml(title)}" style="width:100%;text-align:left;cursor:pointer;">
-              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">${iconPath}</svg>
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(title)}</span>
-            </button>
-          `;
-        }).join('');
-        auditHistoryList.querySelectorAll('.nav[data-id]').forEach(btn => {
-          btn.addEventListener('click', () => openSession(btn.dataset.id));
-        });
-      } else {
-        auditHistoryList.innerHTML = `<div style="font-size:12px;color:rgba(214,226,255,0.62);padding:8px 14px;">Chưa có lịch sử trò chuyện.</div>`;
-      }
-    }
+    populateSidebarInstance('home');
+    populateSidebarInstance('audit');
 
     // 2. History List (with checkboxes on Home right panel)
     if (homeHistoryList) {
