@@ -1555,7 +1555,7 @@ html, body {
   color: #ffffff;
 }
 
-/* Nút Search trong thanh bên mở rộng (Chuẩn thiết kế viền xám theo Ảnh 2) */
+/* Nút điều hướng phụ trong thanh bên (Search, AI System & RAG) — dạng ghost phẳng gọn gàng, không giả ô input */
 .view-home .s15,
 .view-audit .s15,
 #btn-home-search,
@@ -1563,41 +1563,41 @@ html, body {
   display: flex !important;
   align-items: center !important;
   gap: 10px !important;
-  min-height: 44px !important;
-  height: 44px !important;
-  padding: 0 16px !important;
-  border-radius: 14px !important;
-  background: rgba(255, 255, 255, 0.1) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  color: #D6E2FF !important;
-  font-size: 14px !important;
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 11px !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: rgba(232, 240, 255, 0.88) !important;
+  font-size: 13.5px !important;
   font-weight: 500 !important;
   width: 100% !important;
   box-sizing: border-box !important;
   cursor: pointer !important;
-  transition: all 0.15s ease !important;
-  margin-top: 4px !important;
-  margin-bottom: 12px !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08) !important;
+  transition: background 0.15s ease, color 0.15s ease !important;
+  margin-top: 6px !important;
+  margin-bottom: 2px !important;
+  box-shadow: none !important;
 }
 
 .view-home .s15:hover,
 .view-audit .s15:hover,
 #btn-home-search:hover,
 #btn-audit-full-search:hover {
-  background: rgba(255, 255, 255, 0.18) !important;
-  border-color: rgba(255, 255, 255, 0.35) !important;
+  background: rgba(255, 255, 255, 0.13) !important;
+  border-color: transparent !important;
   color: #ffffff !important;
-  transform: translateY(-1px) !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+  transform: none !important;
+  box-shadow: none !important;
 }
 
 .view-home .s15 .i,
 .view-audit .s15 .i,
 #btn-home-search .i,
 #btn-audit-full-search .i {
-  width: 18px !important;
-  height: 18px !important;
+  width: 16px !important;
+  height: 16px !important;
   stroke: currentColor !important;
   flex: none !important;
 }
@@ -3397,12 +3397,19 @@ progress.sd-progress::-moz-progress-bar {
 }
 .side .btn-full-new.has-hover-kbd {
   justify-content: flex-start !important;
-  padding: 0 12px !important;
+  padding: 0 11px !important;
+  gap: 7px !important;
+  font-size: 13.3px !important;
 }
-/* Phím tắt tinh tế chuẩn Claude: ẩn mặc định, chỉ hiện mượt khi rê chuột / focus */
+.side .btn-full-new.has-hover-kbd .i {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+/* Phím tắt tinh tế chuẩn Claude: thu gọn 0px khi không rê chuột để chữ New Conversation không bao giờ bị cắt '...' */
 .nav-hover-kbd {
   font-family: inherit;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   letter-spacing: 0.01em;
   color: rgba(214, 226, 255, 0.8);
@@ -3411,22 +3418,23 @@ progress.sd-progress::-moz-progress-bar {
   padding: 0;
   line-height: 1;
   flex-shrink: 0;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   opacity: 0;
-  transform: translateX(4px);
   pointer-events: none;
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition: max-width 0.18s ease, opacity 0.16s ease;
 }
 .nav-hover-kbd--light {
   color: rgba(15, 33, 71, 0.56);
 }
 .has-hover-kbd:is(:hover, :focus-visible) .nav-hover-kbd {
+  max-width: 82px;
   opacity: 1;
-  transform: translateX(0);
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-hover-kbd {
     transition: opacity 0.12s ease;
-    transform: none;
   }
 }
 

@@ -289,11 +289,11 @@
   function openWorkspaceActionModal({ mode = 'create-project', initialValue = '', onSubmit }) {
     if (!wsDialog || !wsDialogInput) return;
     const isRename = mode === 'rename';
-    if (wsDialogTitle) wsDialogTitle.textContent = isRename ? 'Đổi tiêu đề phiên' : 'Tạo thư mục hồ sơ';
-    if (wsDialogLabel) wsDialogLabel.textContent = isRename ? 'Tiêu đề mới' : 'Tên thư mục';
+    if (wsDialogTitle) wsDialogTitle.textContent = isRename ? 'Rename Session' : 'Create Folder';
+    if (wsDialogLabel) wsDialogLabel.textContent = isRename ? 'New title' : 'Folder name';
     if (wsDialogInput) {
       wsDialogInput.value = initialValue || '';
-      wsDialogInput.placeholder = isRename ? 'Nhập tiêu đề mới cho phiên làm việc…' : 'VD: Hợp đồng thuê văn phòng Q4';
+      wsDialogInput.placeholder = isRename ? 'Enter a new session title…' : 'e.g. Q4 Office Lease Contracts';
     }
     if (wsDialogFieldIcon) {
       wsDialogFieldIcon.innerHTML = isRename
@@ -302,7 +302,7 @@
     }
     if (wsDialogTip) wsDialogTip.hidden = isRename;
     if (wsDialogSubmit) {
-      wsDialogSubmit.textContent = isRename ? 'Cập nhật' : 'Tạo thư mục';
+      wsDialogSubmit.textContent = isRename ? 'Save' : 'Create Folder';
       wsDialogSubmit.disabled = !(wsDialogInput.value || '').trim();
     }
     wsDialogSubmitHandler = onSubmit || null;
@@ -448,24 +448,24 @@
     const chevSvg = `<svg class="session-ctx-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>`;
 
     const projectOptionsHtml = [
-      `<button type="button" class="session-ctx-item" data-act="new-project">${folderPlusSvg}<span>Tạo thư mục mới</span></button>`,
+      `<button type="button" class="session-ctx-item" data-act="new-project">${folderPlusSvg}<span>New Folder</span></button>`,
       ...existingProjects.map(pName => `
         <button type="button" class="session-ctx-item" data-act="move-project" data-proj="${escapeHtml(pName)}">
           ${folderSvg}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(pName)}${pName === project ? ' ✓' : ''}</span>
         </button>
       `),
-      ...(project ? [`<div class="session-ctx-sep"></div><button type="button" class="session-ctx-item" data-act="remove-project"><span>Gỡ khỏi thư mục</span></button>`] : []),
+      ...(project ? [`<div class="session-ctx-sep"></div><button type="button" class="session-ctx-item" data-act="remove-project"><span>Remove from Folder</span></button>`] : []),
     ].join('');
 
     sessionCtxMenu.innerHTML = `
-      <button type="button" class="session-ctx-item" data-act="pin">${pinSvg}<span>${pinned ? 'Bỏ ghim' : 'Ghim'}</span></button>
-      <button type="button" class="session-ctx-item" data-act="rename">${renameSvg}<span>Đổi tiêu đề</span></button>
+      <button type="button" class="session-ctx-item" data-act="pin">${pinSvg}<span>${pinned ? 'Unpin' : 'Pin'}</span></button>
+      <button type="button" class="session-ctx-item" data-act="rename">${renameSvg}<span>Rename</span></button>
       <div class="session-ctx-sub">
-        <button type="button" class="session-ctx-item" data-act="toggle-sub">${folderSvg}<span>Lưu vào thư mục</span>${chevSvg}</button>
+        <button type="button" class="session-ctx-item" data-act="toggle-sub">${folderSvg}<span>Move to Folder</span>${chevSvg}</button>
         <div class="session-ctx-submenu">${projectOptionsHtml}</div>
       </div>
       <div class="session-ctx-sep"></div>
-      <button type="button" class="session-ctx-item is-danger" data-act="delete">${trashSvg}<span>Xóa phiên này</span></button>
+      <button type="button" class="session-ctx-item is-danger" data-act="delete">${trashSvg}<span>Delete</span></button>
     `;
 
     sessionCtxMenu.hidden = false;
@@ -623,7 +623,7 @@
         }
       }
 
-      // 2. Thư mục hồ sơ: chia mục rõ ràng, hiện "Chưa có thư mục nào" khi trống hoặc gom nhóm thư mục khi đã tạo
+      // 2. Folders
       if (projSec && projList) {
         projSec.hidden = false;
         if (projectMap.size > 0) {
@@ -635,19 +635,19 @@
           `).join('');
           bindSidebarSessionRows(projList);
         } else {
-          projList.innerHTML = `<div class="side-empty-hint">Chưa có thư mục nào</div>`;
+          projList.innerHTML = `<div class="side-empty-hint">No folders yet</div>`;
         }
       }
 
-      // 3. Phiên gần đây
+      // 3. Recent
       if (recList) {
         if (recentSessions.length > 0) {
           recList.innerHTML = recentSessions.slice(0, 20).map(s => buildSidebarSessionRowHtml(s, false)).join('');
           bindSidebarSessionRows(recList);
         } else if (sessionsCache.length > 0) {
-          recList.innerHTML = `<div class="side-empty-hint">Tất cả phiên đã được sắp xếp gọn.</div>`;
+          recList.innerHTML = `<div class="side-empty-hint">All sessions organized.</div>`;
         } else {
-          recList.innerHTML = `<div class="side-empty-hint">Chưa có phiên nào.</div>`;
+          recList.innerHTML = `<div class="side-empty-hint">No recent sessions.</div>`;
         }
       }
     };
@@ -2785,15 +2785,15 @@
 
     if (chatSearchSectionTitle) {
       chatSearchSectionTitle.textContent = trimmed
-        ? `Kết quả khớp (${filtered.length})`
-        : 'Phiên làm việc gần đây';
+        ? `Matching Results (${filtered.length})`
+        : 'Recent Sessions';
     }
 
     if (!filtered.length) {
       chatSearchResults.innerHTML = `<div class="search-palette-empty">${
         trimmed
-          ? 'Không tìm thấy phiên làm việc nào khớp từ khóa.'
-          : 'Chưa có phiên làm việc gần đây.'
+          ? 'No matching sessions found.'
+          : 'No recent sessions yet.'
       }</div>`;
       searchActiveIndex = -1;
       return;
