@@ -2405,4 +2405,182 @@
     }
   });
 
+  // ================= 10. CHATGPT-STYLE SEARCH PALETTE DIALOG =================
+  const chatSearchDialog = document.getElementById('chat-search-dialog');
+  const chatSearchInput = document.getElementById('chat-search-input');
+  const chatSearchResults = document.getElementById('chat-search-results');
+  const chatSearchSectionTitle = document.getElementById('chat-search-section-title');
+  const btnCloseChatSearch = document.getElementById('btn-close-chat-search');
+  let searchActiveIndex = 0;
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase();
+  }
+
+  function formatRelativeSessionTime(ts) {
+    const num = Number(ts);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    const diffSec = Math.max(0, Math.floor(Date.now() / 1000 - num));
+    if (diffSec < 60) return 'Vừa xong';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)} phút trước`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} giờ trước`;
+    const days = Math.floor(diffSec / 86400);
+    if (days === 1) return 'Hôm qua';
+    if (days < 7) return `${days} ngày trước`;
+    return new Date(num * 1000).toLocaleDateString('vi-VN');
+  }
+
+  function renderChatSearchResults(query = '') {
+    if (!chatSearchResults) return;
+    const trimmed = String(query || '').trim();
+    const qNorm = normalizeSearchText(trimmed);
+
+    const sorted = [...sessionsCache].sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+    const filtered = qNorm
+      ? sorted.filter(s => {
+          const hay = normalizeSearchText(`${s.title || ''} ${s.file_name || ''} ${s.subtitle || ''}`);
+          return hay.includes(qNorm);
+        })
+      : sorted.slice(0, 12);
+
+    if (chatSearchSectionTitle) {
+      chatSearchSectionTitle.textContent = trimmed
+        ? `Kết quả tìm kiếm (${filtered.length})`
+        : 'Trò chuyện gần đây';
+    }
+
+    if (!filtered.length) {
+      chatSearchResults.innerHTML = `<div class="search-palette-empty">${
+        trimmed
+          ? 'Không tìm thấy cuộc trò chuyện nào phù hợp.'
+          : 'Chưa có cuộc trò chuyện gần đây.'
+      }</div>`;
+      searchActiveIndex = -1;
+      return;
+    }
+
+    searchActiveIndex = 0;
+    const chatIcon = `<svg class="search-palette-item-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+    const docIcon = `<svg class="search-palette-item-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>`;
+
+    chatSearchResults.innerHTML = filtered.map((s, idx) => {
+      const title = s.title || s.file_name || 'Cuộc trò chuyện mới';
+      const timeLbl = formatRelativeSessionTime(s.updated);
+      const icon = s.file_name ? docIcon : chatIcon;
+      return `
+        <button type="button" class="search-palette-item${idx === 0 ? ' is-selected' : ''}" data-search-sid="${escapeHtml(s.id)}">
+          ${icon}
+          <span class="search-palette-item-title">${escapeHtml(title)}</span>
+          ${timeLbl ? `<span class="search-palette-item-time">${escapeHtml(timeLbl)}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    chatSearchResults.querySelectorAll('.search-palette-item').forEach((btn, idx) => {
+      btn.addEventListener('mouseenter', () => {
+        searchActiveIndex = idx;
+        updateSearchHighlight();
+      });
+      btn.addEventListener('click', () => {
+        const sid = btn.dataset.searchSid;
+        if (chatSearchDialog && chatSearchDialog.open) chatSearchDialog.close();
+        if (sid) openSession(sid);
+      });
+    });
+  }
+
+  function updateSearchHighlight() {
+    if (!chatSearchResults) return;
+    const items = Array.from(chatSearchResults.querySelectorAll('.search-palette-item'));
+    items.forEach((el, idx) => {
+      el.classList.toggle('is-selected', idx === searchActiveIndex);
+      if (idx === searchActiveIndex) {
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  async function openChatSearchDialog() {
+    if (!chatSearchDialog) return;
+    if (chatSearchInput) chatSearchInput.value = '';
+    renderChatSearchResults('');
+    if (!chatSearchDialog.open) {
+      chatSearchDialog.showModal();
+    }
+    if (chatSearchInput) {
+      chatSearchInput.focus();
+    }
+    // Đồng bộ mới nhất từ server nếu danh sách hiện tại chưa nạp
+    if (!sessionsCache.length) {
+      await loadSessions();
+      renderChatSearchResults(chatSearchInput ? chatSearchInput.value : '');
+    }
+  }
+
+  document.querySelectorAll('.btn-open-search').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      openChatSearchDialog();
+    });
+  });
+
+  if (btnCloseChatSearch && chatSearchDialog) {
+    btnCloseChatSearch.addEventListener('click', () => chatSearchDialog.close());
+  }
+
+  if (chatSearchInput) {
+    chatSearchInput.addEventListener('input', () => {
+      renderChatSearchResults(chatSearchInput.value);
+    });
+    chatSearchInput.addEventListener('keydown', (e) => {
+      const items = chatSearchResults ? Array.from(chatSearchResults.querySelectorAll('.search-palette-item')) : [];
+      if (!items.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        searchActiveIndex = (searchActiveIndex + 1) % items.length;
+        updateSearchHighlight();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        searchActiveIndex = (searchActiveIndex - 1 + items.length) % items.length;
+        updateSearchHighlight();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const target = items[searchActiveIndex] || items[0];
+        if (target) target.click();
+      }
+    });
+  }
+
+  // Fallback light-dismiss cho Safari (khi chưa hỗ trợ closedby="any")
+  if (chatSearchDialog && !('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutsideDialog = (e) => {
+      const r = chatSearchDialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    chatSearchDialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = isOutsideDialog(e);
+    });
+    chatSearchDialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && isOutsideDialog(e)) chatSearchDialog.close();
+    });
+  }
+
+  // Phím tắt toàn cục Ctrl+K / Cmd+K mở nhanh hộp thoại tìm kiếm như ChatGPT
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (chatSearchDialog && chatSearchDialog.open) {
+        chatSearchDialog.close();
+      } else {
+        openChatSearchDialog();
+      }
+    }
+  });
+
 })();
