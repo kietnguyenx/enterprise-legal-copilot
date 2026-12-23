@@ -3,80 +3,186 @@ SecureDoc AI — Enterprise Hybrid LLM Router
 Orchestrates intelligent model dispatching, cloud vs on-premise routing, and automatic failover.
 """
 import logging
+import os
 from typing import Generator
 from src.llm.gemini_provider import call_gemini, stream_gemini, FALLBACK_MODELS
-from src.llm.ollama_provider import call_ollama, stream_ollama
+from src.llm.ollama_provider import call_ollama, stream_ollama, check_ollama_status
 from src.llm.openrouter_provider import call_openrouter, stream_openrouter
-from src.config import OPENROUTER_MODELS
+from src.config import OPENROUTER_MODELS, has_openrouter_key, is_production_env
+
+_OPENROUTER_MODEL_IDS = [item["id"] for item in OPENROUTER_MODELS]
+_OVERLOAD_TOKENS = ("503", "unavailable", "high demand", "overloaded", "429", "resource_exhausted", "rate limit")
+
+
+def _openrouter_fallback_order(exclude: str | None = None) -> list[str]:
+    """Ưu tiên openrouter/free (auto-router ổn định nhất) rồi tới các model OpenRouter còn lại."""
+    ordered = sorted(_OPENROUTER_MODEL_IDS, key=lambda m: 0 if m == "openrouter/free" else 1)
+    return [m for m in ordered if m != exclude]
+
+
+def _can_try_ollama() -> bool:
+    """Chỉ fallback sang Ollama nội bộ khi không ở môi trường cloud (hoặc có OLLAMA_BASE_URL từ xa) và dịch vụ đang online."""
+    custom_url = os.getenv("OLLAMA_BASE_URL", "").strip()
+    if is_production_env() and (not custom_url or "localhost" in custom_url or "127.0.0.1" in custom_url):
+        return False
+    return check_ollama_status()
+
+
+def _format_user_friendly_error(errors: list[str]) -> str:
+    """Ẩn traceback/JSON kỹ thuật thô (Errno 111, dict 503) khỏi UI người dùng, vẫn giữ log chi tiết phía server."""
+    joined = " | ".join(errors).lower()
+    if any(tok in joined for tok in _OVERLOAD_TOKENS):
+        return (
+            "Máy chủ AI hiện đang quá tải tạm thời do lưu lượng truy cập cao. "
+            "Hệ thống đã tự động thử các mô hình dự phòng nhưng tất cả đều đang bận — "
+            "vui lòng thử lại sau 10–30 giây hoặc chuyển sang mô hình khác ở góc trên bên phải."
+        )
+    return (
+        "Không thể kết nối tới dịch vụ AI vào lúc này. "
+        "Vui lòng thử lại sau giây lát hoặc chuyển sang mô hình khác ở góc trên bên phải."
+    )
 
 
 def call_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash", json_mode: bool = False) -> str:
-    """Hybrid Router: Tự động chuyển model dự phòng nếu model chính bị bận hoặc lỗi (Cloud Gemini + Local Ollama)"""
-    if any(primary_model == item["id"] for item in OPENROUTER_MODELS):
+    """Hybrid Router: Tự động chuyển đổi giữa Gemini Cloud ↔ OpenRouter Cloud ↔ Ollama On-Premise."""
+    errors: list[str] = []
+    tried_openrouter: set[str] = set()
+    tried_ollama = False
+
+    # 1. Nếu chọn OpenRouter làm model chính
+    if primary_model in _OPENROUTER_MODEL_IDS:
+        tried_openrouter.add(primary_model)
         try:
             return call_openrouter(prompt, model=primary_model, json_mode=json_mode)
         except Exception as e:
-            logging.warning("OpenRouter model %s lỗi (%s), fallback sang Gemini", primary_model, e)
+            errors.append(f"openrouter:{primary_model}={e}")
+            logging.warning("OpenRouter model %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
             primary_model = "gemini-3.5-flash"
-    # Nếu chọn mô hình On-Premise Ollama
+
+    # 2. Nếu chọn mô hình On-Premise Ollama làm model chính
     if primary_model.startswith("ollama") or "qwen" in primary_model.lower():
+        tried_ollama = True
         try:
             return call_ollama(prompt, model=primary_model, json_mode=json_mode)
         except Exception as e:
-            logging.warning(f"Ollama local model ({primary_model}) không phản hồi ({e}), tự động chuyển sang Cloud Gemini...")
+            errors.append(f"ollama:{primary_model}={e}")
+            logging.warning("Ollama local model (%s) không phản hồi (%s), tự động chuyển sang Cloud Gemini...", primary_model, e)
             primary_model = "gemini-3.5-flash"
 
+    # 3. Chuỗi Gemini Cloud
     models_to_try = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
-
-    last_err = None
     for model_candidate in models_to_try:
         try:
             return call_gemini(prompt, model_candidate=model_candidate, json_mode=json_mode)
         except Exception as e:
-            last_err = e
-            logging.warning(f"Model {model_candidate} gặp lỗi ({e}), đang chuyển sang model dự phòng...")
-            continue
+            errors.append(f"gemini:{model_candidate}={e}")
+            logging.warning("Model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
 
-    try:
-        logging.warning("Gemini fallback exhausted; trying local Ollama model")
-        return call_ollama(prompt, model="qwen3.5:latest", json_mode=json_mode)
-    except Exception as local_err:
-        raise RuntimeError(f"Tất cả mô hình dự phòng (OpenRouter/Gemini/Ollama) đều lỗi: {last_err}; {local_err}")
+    # 4. Cross-provider Cloud Failover -> OpenRouter (khi Gemini bị 503/429 mà đã cấu hình OPENROUTER_API_KEY)
+    if has_openrouter_key():
+        for or_model in _openrouter_fallback_order():
+            if or_model in tried_openrouter:
+                continue
+            tried_openrouter.add(or_model)
+            try:
+                logging.warning("Gemini fallback exhausted; switching to OpenRouter cloud model %s", or_model)
+                return call_openrouter(prompt, model=or_model, json_mode=json_mode)
+            except Exception as or_err:
+                errors.append(f"openrouter:{or_model}={or_err}")
+                logging.warning("OpenRouter fallback %s gặp lỗi (%s)", or_model, or_err)
+
+    # 5. Chốt chặn cuối: Ollama On-Premise (chỉ gọi khi thực sự khả dụng, tránh Errno 111 trên Render)
+    if not tried_ollama and _can_try_ollama():
+        try:
+            logging.warning("Cloud providers exhausted; trying local Ollama model")
+            return call_ollama(prompt, model="qwen3.5:latest", json_mode=json_mode)
+        except Exception as local_err:
+            errors.append(f"ollama:qwen3.5={local_err}")
+
+    logging.error("All LLM failover candidates failed: %s", " ; ".join(errors))
+    raise RuntimeError(_format_user_friendly_error(errors))
 
 
 def stream_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash") -> Generator[str, None, None]:
-    """Hybrid Router Streaming: Stream token và tự động chuyển về Cloud nếu Ollama gặp sự cố"""
-    if any(primary_model == item["id"] for item in OPENROUTER_MODELS):
+    """Hybrid Router Streaming: Stream token mượt và tự động failover Gemini Cloud ↔ OpenRouter Cloud ↔ Ollama."""
+    errors: list[str] = []
+    tried_openrouter: set[str] = set()
+    tried_ollama = False
+
+    # 1. Nếu chọn OpenRouter làm model chính
+    if primary_model in _OPENROUTER_MODEL_IDS:
+        tried_openrouter.add(primary_model)
+        emitted = False
         try:
-            yield from stream_openrouter(prompt, model=primary_model)
+            for chunk in stream_openrouter(prompt, model=primary_model):
+                emitted = True
+                yield chunk
             return
         except Exception as e:
-            logging.warning("OpenRouter stream %s lỗi (%s), fallback sang Gemini", primary_model, e)
+            errors.append(f"openrouter:{primary_model}={e}")
+            logging.warning("OpenRouter stream %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
+            if emitted:
+                return
             primary_model = "gemini-3.5-flash"
+
+    # 2. Nếu chọn Ollama On-Premise làm model chính
     if primary_model.startswith("ollama") or "qwen" in primary_model.lower():
+        tried_ollama = True
+        emitted = False
         try:
             for chunk in stream_ollama(prompt, model=primary_model):
+                emitted = True
                 yield chunk
             return
         except Exception as e:
-            logging.warning(f"Ollama stream ({primary_model}) gặp lỗi ({e}), tự động chuyển về Cloud Gemini...")
+            errors.append(f"ollama:{primary_model}={e}")
+            logging.warning("Ollama stream (%s) gặp lỗi (%s), tự động chuyển về Cloud Gemini...", primary_model, e)
+            if emitted:
+                return
             primary_model = "gemini-3.5-flash"
 
+    # 3. Chuỗi Gemini Cloud
     models_to_try = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
-
-    last_err = None
     for model_candidate in models_to_try:
+        emitted = False
         try:
             for chunk in stream_gemini(prompt, model_candidate=model_candidate):
+                emitted = True
                 yield chunk
             return
         except Exception as e:
-            last_err = e
-            logging.warning(f"Stream model {model_candidate} gặp lỗi ({e}), đang chuyển sang model dự phòng...")
-            continue
+            errors.append(f"gemini:{model_candidate}={e}")
+            logging.warning("Stream model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
+            if emitted:
+                return
 
-    try:
-        logging.warning("Gemini stream fallback exhausted; trying local Ollama model")
-        yield from stream_ollama(prompt, model="qwen3.5:latest")
-    except Exception as local_err:
-        yield f"Hệ thống đang bận, vui lòng thử lại sau giây lát: {last_err}; {local_err}"
+    # 4. Cross-provider Cloud Failover -> OpenRouter
+    if has_openrouter_key():
+        for or_model in _openrouter_fallback_order():
+            if or_model in tried_openrouter:
+                continue
+            tried_openrouter.add(or_model)
+            emitted = False
+            try:
+                logging.warning("Gemini stream fallback exhausted; switching to OpenRouter cloud model %s", or_model)
+                for chunk in stream_openrouter(prompt, model=or_model):
+                    emitted = True
+                    yield chunk
+                return
+            except Exception as or_err:
+                errors.append(f"openrouter:{or_model}={or_err}")
+                logging.warning("OpenRouter stream fallback %s gặp lỗi (%s)", or_model, or_err)
+                if emitted:
+                    return
+
+    # 5. Chốt chặn cuối: Ollama On-Premise (chỉ gọi khi thực sự đang chạy cục bộ)
+    if not tried_ollama and _can_try_ollama():
+        try:
+            logging.warning("Cloud stream providers exhausted; trying local Ollama model")
+            yield from stream_ollama(prompt, model="qwen3.5:latest")
+            return
+        except Exception as local_err:
+            errors.append(f"ollama:qwen3.5={local_err}")
+
+    logging.error("All streaming LLM failover candidates failed: %s", " ; ".join(errors))
+    yield _format_user_friendly_error(errors)

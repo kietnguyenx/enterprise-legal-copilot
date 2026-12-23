@@ -894,3 +894,93 @@ def test_non_contract_word_report_and_video_rejected_from_contract_audit(monkeyp
     rep_sid = chat_rep.headers.get("X-Session-Id")
     up_rep = client.post(f"/api/sessions/{rep_sid}/audit", headers=headers)
     assert up_rep.status_code == 400
+
+
+def test_router_gemini_503_fails_over_to_openrouter_cloud(monkeypatch):
+    from src.llm import router as router_mod
+
+    gemini_calls = []
+    openrouter_calls = []
+    ollama_calls = []
+
+    def _fail_gemini(prompt, model_candidate="gemini-3.5-flash", json_mode=False):
+        gemini_calls.append(model_candidate)
+        raise RuntimeError("503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand.'}}")
+
+    def _fail_stream_gemini(prompt, model_candidate="gemini-3.5-flash"):
+        gemini_calls.append(model_candidate)
+        raise RuntimeError("503 UNAVAILABLE. high demand")
+        yield ""  # pragma: no cover
+
+    def _ok_openrouter(prompt, model, json_mode=False):
+        openrouter_calls.append(model)
+        return "openrouter-cloud-ok"
+
+    def _ok_stream_openrouter(prompt, model):
+        openrouter_calls.append(model)
+        yield "openrouter-"
+        yield "stream-ok"
+
+    monkeypatch.setattr(router_mod, "call_gemini", _fail_gemini)
+    monkeypatch.setattr(router_mod, "stream_gemini", _fail_stream_gemini)
+    monkeypatch.setattr(router_mod, "call_openrouter", _ok_openrouter)
+    monkeypatch.setattr(router_mod, "stream_openrouter", _ok_stream_openrouter)
+    monkeypatch.setattr(router_mod, "has_openrouter_key", lambda: True)
+    monkeypatch.setattr(router_mod, "call_ollama", lambda *a, **kw: ollama_calls.append(a) or "bad")
+    monkeypatch.setattr(router_mod, "stream_ollama", lambda *a, **kw: ollama_calls.append(a) or iter(["bad"]))
+
+    res = router_mod.call_with_fallback("Xin chào", primary_model="gemini-3.8-flash")
+    assert res == "openrouter-cloud-ok"
+    assert openrouter_calls[0] == "openrouter/free"
+    assert ollama_calls == []
+
+    streamed = "".join(router_mod.stream_with_fallback("Xin chào", primary_model="gemini-3.8-flash"))
+    assert streamed == "openrouter-stream-ok"
+    assert openrouter_calls[1] == "openrouter/free"
+    assert ollama_calls == []
+
+
+def test_router_all_providers_503_returns_friendly_error_without_leaking_raw_trace(monkeypatch):
+    import pytest
+    from src.llm import router as router_mod
+
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setattr(router_mod, "has_openrouter_key", lambda: True)
+    monkeypatch.setattr(
+        router_mod,
+        "call_gemini",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("503 UNAVAILABLE. {'error': {'code': 503}}")),
+    )
+    monkeypatch.setattr(
+        router_mod,
+        "stream_gemini",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("503 UNAVAILABLE. {'error': {'code': 503}}")),
+    )
+    monkeypatch.setattr(
+        router_mod,
+        "call_openrouter",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("429 rate limit exceeded")),
+    )
+    monkeypatch.setattr(
+        router_mod,
+        "stream_openrouter",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("429 rate limit exceeded")),
+    )
+    ollama_called = []
+    monkeypatch.setattr(router_mod, "check_ollama_status", lambda force=False: ollama_called.append(True) or True)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        router_mod.call_with_fallback("Test", primary_model="gemini-3.8-flash")
+    err_msg = str(exc_info.value)
+    assert "quá tải tạm thời" in err_msg
+    assert "Errno 111" not in err_msg
+    assert "Connection refused" not in err_msg
+    assert "{'error'" not in err_msg
+    assert ollama_called == []
+
+    stream_msg = "".join(router_mod.stream_with_fallback("Test", primary_model="gemini-3.8-flash"))
+    assert "quá tải tạm thời" in stream_msg
+    assert "Errno 111" not in stream_msg
+    assert "Connection refused" not in stream_msg
+    assert "{'error'" not in stream_msg
+    assert ollama_called == []
