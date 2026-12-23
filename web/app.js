@@ -458,7 +458,7 @@
     ].join('');
 
     sessionCtxMenu.innerHTML = `
-      <button type="button" class="session-ctx-item" data-act="pin">${pinSvg}<span>${pinned ? 'Bỏ ghim ưu tiên' : 'Ghim lên đầu'}</span></button>
+      <button type="button" class="session-ctx-item" data-act="pin">${pinSvg}<span>${pinned ? 'Bỏ ghim' : 'Ghim'}</span></button>
       <button type="button" class="session-ctx-item" data-act="rename">${renameSvg}<span>Đổi tiêu đề</span></button>
       <div class="session-ctx-sub">
         <button type="button" class="session-ctx-item" data-act="toggle-sub">${folderSvg}<span>Lưu vào thư mục</span>${chevSvg}</button>
