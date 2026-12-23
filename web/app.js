@@ -2571,15 +2571,20 @@
     });
   }
 
-  // Phím tắt toàn cục Ctrl+K / Cmd+K mở nhanh hộp thoại tìm kiếm như ChatGPT
+  // Phím tắt toàn cục: Ctrl+K / Ctrl+Shift+K mở Tìm kiếm, Ctrl+Shift+O tạo Cuộc trò chuyện mới
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && key === 'k') {
       e.preventDefault();
       if (chatSearchDialog && chatSearchDialog.open) {
         chatSearchDialog.close();
       } else {
         openChatSearchDialog();
       }
+    } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'o') {
+      e.preventDefault();
+      if (chatSearchDialog && chatSearchDialog.open) chatSearchDialog.close();
+      navigateToHome();
     }
   });
 
