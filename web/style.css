@@ -3291,3 +3291,64 @@ progress.sd-progress::-moz-progress-bar {
   opacity: 0.65;
   cursor: wait;
 }
+
+/* ================= 4-DOT BOUNCING WAVE AI LOADER ================= */
+.view-audit .s70 {
+  align-items: center;
+}
+.ai-wave-loader {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 2px 4px;
+}
+.ai-wave-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+}
+.ai-wave-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: block;
+  animation: ai-dot-wave 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+.ai-wave-dots span:nth-child(1) {
+  background: #0047FF;
+  animation-delay: 0s;
+}
+.ai-wave-dots span:nth-child(2) {
+  background: #2F6BFF;
+  animation-delay: 0.14s;
+}
+.ai-wave-dots span:nth-child(3) {
+  background: #5B9BFF;
+  animation-delay: 0.28s;
+}
+.ai-wave-dots span:nth-child(4) {
+  background: #8FB8FF;
+  animation-delay: 0.42s;
+}
+.ai-wave-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748B;
+  letter-spacing: -0.005em;
+}
+@keyframes ai-dot-wave {
+  0%, 60%, 100% {
+    transform: translateY(0) scale(0.92);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-6px) scale(1.12);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-wave-dots span {
+    animation-duration: 2.6s;
+  }
+}

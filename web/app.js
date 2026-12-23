@@ -432,21 +432,15 @@
       }
     }
 
-    // PII Card
+    // PII Card (chỉ hiển thị gọn số lượng bảo vệ, ẩn toàn bộ tag [ID_1], [BANK_1]...)
     if (auditPiiCard) {
       if (s.pii && Object.keys(s.pii).length > 0) {
         const totalPii = Object.values(s.pii).reduce((a, b) => a + b, 0);
         if (auditPiiSummary) auditPiiSummary.textContent = `PII Guard đã ẩn ${totalPii} thông tin nhạy cảm`;
-        const pills = [];
-        if (s.pii.phone) pills.push(`<span class="pii">[PHONE_${s.pii.phone}]</span>`);
-        if (s.pii.id) pills.push(`<span class="pii">[ID_${s.pii.id}]</span>`);
-        if (s.pii.email) pills.push(`<span class="pii">[EMAIL_${s.pii.email}]</span>`);
-        if (s.pii.bank) pills.push(`<span class="pii">[BANK_${s.pii.bank}]</span>`);
-        if (auditPiiTokens) auditPiiTokens.innerHTML = pills.join(' ') + (totalPii > 4 ? ` <span class="s72">+${totalPii - 4}</span>` : '');
       } else {
-        if (auditPiiSummary) auditPiiSummary.textContent = 'PII Guard đang bật (Zero-Retention)';
-        if (auditPiiTokens) auditPiiTokens.innerHTML = '<span class="pii">[ĐÃ BẢO VỆ AN TOÀN]</span>';
+        if (auditPiiSummary) auditPiiSummary.textContent = 'PII Guard đang bật';
       }
+      if (auditPiiTokens) auditPiiTokens.innerHTML = '';
     }
 
     // Executive summary & counts
@@ -739,6 +733,15 @@
     `;
   }
 
+  function renderAiWaveLoaderHtml(label = 'Đang phân tích…') {
+    return `
+      <div class="ai-wave-loader" role="status" aria-live="polite">
+        <span class="ai-wave-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+        <span class="ai-wave-label">${escapeHtml(label)}</span>
+      </div>
+    `;
+  }
+
   function applyPiiCountsToBanner(piiObj) {
     if (!auditPiiCard) return;
     auditPiiCard.style.display = 'flex';
@@ -746,18 +749,10 @@
     const total = Object.values(counts).reduce((a, b) => a + (Number(b) || 0), 0);
     if (total > 0) {
       if (auditPiiSummary) auditPiiSummary.textContent = `PII Guard đã ẩn ${total} thông tin nhạy cảm`;
-      const pills = [];
-      if (counts.phone) pills.push(`<span class="pii">[PHONE_${counts.phone}]</span>`);
-      if (counts.id) pills.push(`<span class="pii">[ID_${counts.id}]</span>`);
-      if (counts.email) pills.push(`<span class="pii">[EMAIL_${counts.email}]</span>`);
-      if (counts.bank) pills.push(`<span class="pii">[BANK_${counts.bank}]</span>`);
-      if (auditPiiTokens) {
-        auditPiiTokens.innerHTML = pills.join(' ') + (total > 4 ? ` <span class="s72">+${total - 4}</span>` : '');
-      }
     } else {
-      if (auditPiiSummary) auditPiiSummary.textContent = piiGuardEnabled ? 'PII Guard đang bật (Zero-Retention)' : 'PII Guard đang tắt';
-      if (auditPiiTokens) auditPiiTokens.innerHTML = piiGuardEnabled ? '<span class="pii">[ĐÃ BẢO VỆ AN TOÀN]</span>' : '<span class="pii">[CHƯA CHE PII]</span>';
+      if (auditPiiSummary) auditPiiSummary.textContent = piiGuardEnabled ? 'PII Guard đang bật' : 'PII Guard đang tắt';
     }
+    if (auditPiiTokens) auditPiiTokens.innerHTML = '';
   }
 
   function clearPendingAttachment() {
@@ -1110,7 +1105,7 @@
     return `
       <div class="audit-live-progress" role="status" aria-live="polite">
         <div class="audit-live-head">
-          <span>${escapeHtml(headlineText)}</span>
+          <span style="display:inline-flex;align-items:center;gap:10px;"><span class="ai-wave-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>${escapeHtml(headlineText)}</span></span>
           <span class="audit-live-pct">${Math.min(100, Math.max(5, Math.round(pct)))}%</span>
         </div>
         <progress class="sd-progress is-animating" max="100" value="${Math.min(100, Math.max(5, Math.round(pct)))}" aria-label="Tiến trình thẩm định hợp đồng"></progress>
@@ -1314,7 +1309,7 @@
         if (auditFirstUserMsg) {
           auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(att.fileName, att.fileSize, text);
         }
-        if (auditExecSummary) auditExecSummary.textContent = 'Đang kiểm tra định dạng tài liệu…';
+        if (auditExecSummary) auditExecSummary.innerHTML = renderAiWaveLoaderHtml('Đang kiểm tra định dạng tài liệu…');
         await att.stagePromise;
       }
 
@@ -1340,17 +1335,16 @@
       if (riskGridEl) riskGridEl.style.display = 'none';
       if (summaryHeadingEl) summaryHeadingEl.textContent = 'SecureDoc AI';
       if (auditRecText) auditRecText.textContent = '';
-      if (auditCursor) auditCursor.style.display = 'inline-block';
+      if (auditCursor) auditCursor.style.display = 'none';
       if (auditExtraMessages) auditExtraMessages.innerHTML = '';
 
       if (att.status === 'error' || !att.stagedId) {
-        if (auditCursor) auditCursor.style.display = 'none';
         if (auditExecSummary) {
           auditExecSummary.innerHTML = `<span style="color:#DC2626;font-weight:600;">⚠️ Không thể đọc tệp ${escapeHtml(att.fileName)}: ${escapeHtml(att.error || 'Định dạng không hỗ trợ')}</span>`;
         }
         return;
       }
-      if (auditExecSummary) auditExecSummary.textContent = '';
+      if (auditExecSummary) auditExecSummary.innerHTML = renderAiWaveLoaderHtml('Đang phân tích tài liệu…');
 
       let rawStreamText = '';
       await streamAiChat(null, effectivePrompt, (chunk) => {
@@ -1374,14 +1368,14 @@
     if (auditDocName) auditDocName.textContent = 'Cuộc trò chuyện mới';
     if (auditPiiCard) auditPiiCard.style.display = 'flex';
     if (auditPiiSummary) auditPiiSummary.textContent = 'PII Guard đang bật';
-    if (auditPiiTokens) auditPiiTokens.innerHTML = '<span class="pii">[ĐÃ BẢO VỆ]</span>';
+    if (auditPiiTokens) auditPiiTokens.innerHTML = '';
     const riskGridEl = document.querySelector('.view-audit .s74');
     const summaryHeadingEl = auditExecSummary?.parentElement?.querySelector('.h');
     if (riskGridEl) riskGridEl.style.display = 'none';
     if (summaryHeadingEl) summaryHeadingEl.textContent = 'SecureDoc AI';
-    if (auditExecSummary) auditExecSummary.textContent = '';
+    if (auditExecSummary) auditExecSummary.innerHTML = renderAiWaveLoaderHtml('Đang phân tích…');
     if (auditRecText) auditRecText.textContent = '';
-    if (auditCursor) auditCursor.style.display = 'inline-block';
+    if (auditCursor) auditCursor.style.display = 'none';
     if (auditExtraMessages) auditExtraMessages.innerHTML = '';
 
     let rawStreamText = '';
@@ -1445,15 +1439,13 @@
         const aiCard = document.createElement('div');
         aiCard.className = 'card s73';
         aiCard.style.marginTop = '10px';
-        aiCard.innerHTML = `<p class="h">SecureDoc AI</p><div class="ai-stream-content" style="font-size:14px;line-height:1.6;color:#0F2147;"></div><span class="cursor-blink"></span>`;
+        aiCard.innerHTML = `<p class="h">SecureDoc AI</p><div class="ai-stream-content" style="font-size:14px;line-height:1.6;color:#0F2147;">${renderAiWaveLoaderHtml('Đang phân tích tài liệu…')}</div>`;
         auditExtraMessages.appendChild(aiCard);
 
         const streamEl = aiCard.querySelector('.ai-stream-content');
-        const cursorEl = aiCard.querySelector('.cursor-blink');
 
         applyPiiCountsToBanner(att.pii);
         if (att.status === 'error' || !att.stagedId) {
-          if (cursorEl) cursorEl.remove();
           streamEl.innerHTML = `<span style="color:#DC2626;font-weight:600;">⚠️ Không thể đọc tệp ${escapeHtml(att.fileName)}: ${escapeHtml(att.error || 'Định dạng không hỗ trợ')}</span>`;
           return;
         }
@@ -1461,9 +1453,8 @@
         let rawReply = '';
         await streamAiChat(currentSessionId, effectivePrompt, (chunk) => {
           rawReply += chunk;
-          streamEl.textContent = rawReply;
+          streamEl.innerHTML = formatMarkdown(rawReply);
         }, () => {
-          if (cursorEl) cursorEl.remove();
           const upBtn = (currentSessionId && att.isContract)
             ? `<div><button type="button" class="btn-upgrade-canvas" data-upgrade-sid="${escapeHtml(currentSessionId)}">⚡ Chấm điểm rủi ro toàn diện (Mở Live Audit Canvas)</button></div>`
             : '';
@@ -1484,17 +1475,17 @@
       const aiCard = document.createElement('div');
       aiCard.className = 'card s73';
       aiCard.style.marginTop = '10px';
-      aiCard.innerHTML = `<p class="h">SecureDoc AI</p><div class="ai-stream-content" style="font-size:14px;line-height:1.6;color:#0F2147;"></div><span class="cursor-blink"></span>`;
+      aiCard.innerHTML = `<p class="h">SecureDoc AI</p><div class="ai-stream-content" style="font-size:14px;line-height:1.6;color:#0F2147;">${renderAiWaveLoaderHtml('Đang phân tích…')}</div>`;
       auditExtraMessages.appendChild(aiCard);
 
       const streamEl = aiCard.querySelector('.ai-stream-content');
-      const cursorEl = aiCard.querySelector('.cursor-blink');
 
+      let rawReply = '';
       await streamAiChat(currentSessionId, text, (chunk) => {
-        streamEl.textContent += chunk;
+        rawReply += chunk;
+        streamEl.innerHTML = formatMarkdown(rawReply);
       }, () => {
-        if (cursorEl) cursorEl.remove();
-        streamEl.innerHTML = formatMarkdown(streamEl.textContent);
+        streamEl.innerHTML = formatMarkdown(rawReply);
         loadSessions();
       });
     }
