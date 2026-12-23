@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261223h">
+<link rel="stylesheet" href="/static/style.css?v=20261223i">
 </head>
 <body>
 
@@ -74,8 +74,10 @@
       </div>
       <div id="audit-projects-list" class="side-group-list"><div class="side-empty-hint">No folders yet</div></div>
     </div>
-    <div class="side-group side-group--spaced">
-      <div class="side-section-label">Recent</div>
+    <div id="audit-recent-section" class="side-group side-group--spaced">
+      <div class="side-section-head">
+        <button type="button" class="side-group-toggle" data-toggle-group="recent" aria-expanded="true"><span>Recent</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
       <div id="audit-history-list" class="side-group-list">
         <div class="side-empty-hint">No recent sessions.</div>
       </div>
@@ -296,8 +298,10 @@
       </div>
       <div id="home-projects-list" class="side-group-list"><div class="side-empty-hint">No folders yet</div></div>
     </div>
-    <div class="side-group side-group--spaced">
-      <div class="side-section-label">Recent</div>
+    <div id="home-recent-section" class="side-group side-group--spaced">
+      <div class="side-section-head">
+        <button type="button" class="side-group-toggle" data-toggle-group="recent" aria-expanded="true"><span>Recent</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
       <div id="home-recent-list" class="side-group-list">
         <div class="side-empty-hint">No recent sessions.</div>
       </div>
@@ -824,6 +828,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261223h"></script>
+<script src="/static/app.js?v=20261223i"></script>
 </body>
 </html>

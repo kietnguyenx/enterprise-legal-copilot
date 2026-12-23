@@ -539,7 +539,7 @@
   });
 
   function buildSidebarSessionRowHtml(s, showDot = false) {
-    const title = s.title || s.file_name || 'Cuộc trò chuyện';
+    const title = s.title || s.file_name || 'Untitled session';
     const { pinned } = getEffectiveSessionMeta(s);
     const activeCls = s.id === currentSessionId ? 'is-active' : '';
     const dotHtml = showDot ? `<span class="side-chat-dot" aria-hidden="true"></span>` : '';
@@ -552,8 +552,8 @@
           <span class="side-chat-title">${escapeHtml(title)}</span>
         </button>
         <span class="side-chat-actions">
-          <button type="button" class="side-row-icon-btn side-row-pin-btn${pinned ? ' is-pinned' : ''}" data-pin-sid="${escapeHtml(s.id)}" title="${pinned ? 'Bỏ ghim' : 'Ghim'}" aria-label="${pinned ? 'Bỏ ghim' : 'Ghim'}">${pinIcon}</button>
-          <button type="button" class="side-row-icon-btn side-row-more-btn" data-more-sid="${escapeHtml(s.id)}" title="Tùy chọn" aria-label="Tùy chọn">${moreIcon}</button>
+          <button type="button" class="side-row-icon-btn side-row-pin-btn${pinned ? ' is-pinned' : ''}" data-pin-sid="${escapeHtml(s.id)}" title="${pinned ? 'Unpin' : 'Pin'}" aria-label="${pinned ? 'Unpin' : 'Pin'}">${pinIcon}</button>
+          <button type="button" class="side-row-icon-btn side-row-more-btn" data-more-sid="${escapeHtml(s.id)}" title="More options" aria-label="More options">${moreIcon}</button>
         </span>
       </div>
     `;

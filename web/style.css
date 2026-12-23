@@ -3628,7 +3628,7 @@ dialog.search-palette-dialog::backdrop {
   color: rgba(203, 218, 255, 0.85);
   letter-spacing: 0.01em;
 }
-.side-group-toggle {
+.side .side-group-toggle {
   width: 100%;
   display: flex;
   align-items: center;
@@ -3637,15 +3637,16 @@ dialog.search-palette-dialog::backdrop {
   border-radius: 9px;
   border: none;
   background: transparent;
-  color: rgba(203, 218, 255, 0.88);
+  color: rgba(236, 243, 255, 0.94);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  line-height: 1.35;
+  letter-spacing: 0.005em;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;
 }
-.side-group-toggle:hover {
+.side .side-group-toggle:hover {
   background: rgba(255, 255, 255, 0.1);
   color: #FFFFFF;
 }
@@ -3685,7 +3686,7 @@ dialog.search-palette-dialog::backdrop {
 .side-proj-folder {
   margin-bottom: 4px;
 }
-.side-proj-head {
+.side .side-proj-head {
   width: 100%;
   display: flex;
   align-items: center;
@@ -3696,13 +3697,14 @@ dialog.search-palette-dialog::backdrop {
   background: transparent;
   color: rgba(235, 243, 255, 0.92);
   font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
   cursor: pointer;
   text-align: left;
   transition: background 0.14s ease;
 }
-.side-proj-head:hover {
+.side .side-proj-head:hover {
   background: rgba(255, 255, 255, 0.1);
 }
 .side-proj-head svg {
@@ -3737,7 +3739,7 @@ dialog.search-palette-dialog::backdrop {
 .side-chat-row.is-menu-open {
   background: rgba(255, 255, 255, 0.13);
 }
-.side-chat-open {
+.side .side-chat-open {
   flex: 1;
   min-inline-size: 0;
   display: flex;
@@ -3746,17 +3748,18 @@ dialog.search-palette-dialog::backdrop {
   padding: 7px 6px 7px 10px;
   border: none;
   background: transparent;
-  color: rgba(240, 245, 255, 0.9);
+  color: rgba(240, 245, 255, 0.92);
   font-family: inherit;
-  font-size: 13.2px;
+  font-size: 13.5px;
   font-weight: 400;
+  line-height: 1.35;
   letter-spacing: 0.005em;
   text-align: left;
   cursor: pointer;
 }
-.side-chat-row.is-active .side-chat-open {
+.side .side-chat-row.is-active .side-chat-open {
   color: #FFFFFF;
-  font-weight: 500;
+  font-weight: 600;
 }
 .side-chat-dot {
   width: 6px;
