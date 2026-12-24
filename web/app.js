@@ -238,6 +238,15 @@
   const studioFaqList = document.getElementById('studio-faq-list');
 
   // ================= 2. MODEL SELECTION (DEFAULT + YOUR MODELS BYOK) =================
+  function _cleanDefaultModelTitle(m) {
+    const raw = String((m && (m.label || m.id)) || '').replace(/^✦\s*/, '');
+    return raw
+      .replace(/\s*\(Google Cloud\)/i, '')
+      .replace(/\s*\(Free\)/i, '')
+      .replace(/\s*\(Local On-Prem\)/i, '')
+      .trim();
+  }
+
   function getDisplayLabelForModelId(modelId) {
     if (typeof modelId === 'string' && modelId.startsWith('byok:')) {
       const kid = modelId.slice(5);
@@ -245,7 +254,7 @@
       if (rec) return rec.model_id;
     }
     const chosen = defaultModelsCache.find(m => m.id === modelId);
-    return chosen ? String(chosen.label || chosen.id).replace(/^✦\s*/, '') : String(modelId || 'Gemini 3.5 Flash');
+    return chosen ? _cleanDefaultModelTitle(chosen) : String(modelId || 'Gemini 3.5 Flash');
   }
 
   function renderAllModelMenus() {
@@ -267,11 +276,16 @@
 
     const renderMenu = (menuEl) => {
       if (!menuEl) return;
-      const defaultHtml = models.map(m => `
-        <div class="dropdown-item ${m.id === selectedModel ? 'active' : ''} ${m.available === false ? 'disabled' : ''}" style="${m.available === false ? 'opacity:.45;cursor:not-allowed;' : ''}" data-model="${escapeHtml(m.id)}" aria-disabled="${m.available === false}">
-          ✦ ${escapeHtml(String(m.label || m.id).replace(/^✦\s*/, ''))}
-        </div>
-      `).join('');
+      const defaultHtml = models.map(m => {
+        const cleanTitle = _cleanDefaultModelTitle(m);
+        const tierLabel = m.provider === 'ollama' ? 'Local' : 'Free';
+        return `
+          <div class="dropdown-item model-menu-item ${m.id === selectedModel ? 'active' : ''} ${m.available === false ? 'disabled' : ''}" style="${m.available === false ? 'opacity:.45;cursor:not-allowed;' : ''}" data-model="${escapeHtml(m.id)}" aria-disabled="${m.available === false}">
+            <span class="model-menu-item-left"><span class="model-menu-spark" aria-hidden="true">✦</span><span class="model-menu-item-name">${escapeHtml(cleanTitle)}</span></span>
+            <span class="model-menu-tier">${tierLabel}</span>
+          </div>
+        `;
+      }).join('');
 
       const byokHtml = byokList.length
         ? `
@@ -280,8 +294,8 @@
           ${byokList.map(k => {
             const bid = `byok:${k.id}`;
             return `
-              <div class="dropdown-item model-menu-byok-row ${bid === selectedModel ? 'active' : ''}" data-model="${escapeHtml(bid)}" title="${escapeHtml(k.provider.toUpperCase())} · ${escapeHtml(k.key_masked || '')}">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">✦ ${escapeHtml(k.model_id)}</span>
+              <div class="dropdown-item model-menu-item model-menu-byok-row ${bid === selectedModel ? 'active' : ''}" data-model="${escapeHtml(bid)}" title="${escapeHtml(k.provider.toUpperCase())} · ${escapeHtml(k.key_masked || '')}">
+                <span class="model-menu-item-left"><span class="model-menu-spark" aria-hidden="true">✦</span><span class="model-menu-item-name model-menu-item-name--mono">${escapeHtml(k.model_id)}</span></span>
                 <span class="model-menu-byok-dot" aria-hidden="true"></span>
               </div>
             `;

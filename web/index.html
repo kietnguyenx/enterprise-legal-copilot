@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261224f">
+<link rel="stylesheet" href="/static/style.css?v=20261224g">
 </head>
 <body>
 
@@ -128,7 +128,7 @@
 <a href="#home" class="chip s66 mobile-only-btn" id="audit-mobile-home-btn" title="Về trang chủ" style="display:none;text-decoration:none;padding:6px 10px;">←</a>
 <span class="chip s66"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg><span id="audit-doc-name">HD_ThueVanPhong_Q4.docx</span></span><span class="s67"></span>
 <div style="position:relative;display:inline-block">
-  <button class="chip s66" id="audit-model-btn"><span id="audit-model-label">Gemini 3.5 Flash</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button class="chip s66 model-pill-trigger" id="audit-model-btn"><span class="model-pill-spark" aria-hidden="true">✦</span><span id="audit-model-label">Gemini 3.5 Flash</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
   <div id="audit-model-menu" class="model-dropdown-menu" style="display:none;position:absolute;top:calc(100% + 8px);right:0;background:rgba(255,255,255,0.95);backdrop-filter:blur(14px);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,0.18);border:1px solid #E6EBF7;padding:6px;min-width:180px;z-index:9999;"></div>
 </div>
 </header>
@@ -370,7 +370,7 @@
 <header class="s25">
 <button type="button" class="chip s26 mobile-only-btn btn-open-mobile-drawer" id="btn-home-mobile-menu" style="display:none;margin-right:auto;padding:7px 11px;font-size:16px;font-weight:700;" aria-label="Mở menu & lịch sử" title="Menu & Lịch sử">☰</button>
 <div style="position:relative;display:inline-block">
-  <button class="chip s26" id="home-model-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg><span id="home-model-label">Gemini 3.5 Flash</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button class="chip s26 model-pill-trigger" id="home-model-btn"><span class="model-pill-spark" aria-hidden="true">✦</span><span id="home-model-label">Gemini 3.5 Flash</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
   <div id="home-model-menu" class="model-dropdown-menu" style="display:none;position:absolute;top:calc(100% + 8px);right:0;background:rgba(255,255,255,0.95);backdrop-filter:blur(14px);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,0.18);border:1px solid #E6EBF7;padding:6px;min-width:180px;z-index:9999;"></div>
 </div>
 <div class="role-dropdown" data-role-dropdown>
@@ -941,6 +941,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261224f"></script>
+<script src="/static/app.js?v=20261224g"></script>
 </body>
 </html>
