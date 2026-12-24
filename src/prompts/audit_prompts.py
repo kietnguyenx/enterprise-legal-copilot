@@ -3,7 +3,7 @@ SecureDoc AI — Enterprise Prompt Engineering Module
 Contains versioned system prompts, schema templates, and prompt builders for audit and chat.
 """
 
-PROMPT_VERSION = "v2.1"
+PROMPT_VERSION = "v2.2"
 
 _ROLE_GUIDANCE_MAP = {
     "party_a": "Ưu tiên góc nhìn Bên A (bên giao / cho thuê / doanh nghiệp): nghiệm thu chặt, quyền chấm dứt hợp lý, chế tài trong giới hạn luật và bảo hành.",
@@ -36,19 +36,34 @@ def build_chat_prompt(
             history_str = "\n".join(recent_turns)
 
     has_doc = bool(context and context.strip())
-    doc_kind_note = ""
     if has_doc and not is_contract_doc:
-        doc_kind_note = (
-            "\n    LƯU Ý QUAN TRỌNG VỀ LOẠI TÀI LIỆU: Tệp đang đính kèm là VĂN BẢN THÔNG THƯỜNG "
-            "(báo cáo, tài liệu học thuật/kỹ thuật hoặc ghi chú Word/PDF — KHÔNG phải hợp đồng hay thỏa thuận pháp lý). "
-            "TUYỆT ĐỐI KHÔNG chấm điểm rủi ro hợp đồng, KHÔNG tạo Legal Redline Diff hay bịa kịch bản đàm phán Bên A/Bên B. "
-            "Hãy trả lời trực tiếp, tự nhiên đúng yêu cầu trong prompt của người dùng (ví dụ: tóm tắt, tra cứu ý chính, giải thích nội dung tệp). "
-            "Nếu người dùng yêu cầu 'thẩm định rủi ro hợp đồng' trên tệp này, hãy thông báo lịch sự rằng tệp vừa tải lên là văn bản thông thường "
-            "(không phải hợp đồng pháp lý) nên hệ thống không chuyển sang giao diện Thẩm định Hợp đồng, và hỏi xem họ có muốn tóm tắt nội dung tệp hoặc tải lên bản hợp đồng cần rà soát không.\n"
-        )
+        return f"""
+    Bạn là **SecureDoc AI** — Trợ lý Tài liệu Doanh nghiệp thông minh.
+    Tệp người dùng vừa đính kèm là **VĂN BẢN THÔNG THƯỜNG** (báo cáo kỹ thuật, đồ án, tài liệu nghiên cứu, ghi chú Word/PDF — KHÔNG phải hợp đồng pháp lý).
+
+    TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:
+    --------------------------------------------------
+    {context[:18000]}
+    --------------------------------------------------
+
+    LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY:
+    {history_str if history_str else "(Bắt đầu cuộc trò chuyện)"}
+
+    YÊU CẦU MỚI NHẤT CỦA NGƯỜI DÙNG:
+    {question}
+
+    NGUYÊN TẮC PHẢN HỒI CHO VĂN BẢN THÔNG THƯỜNG (BẮT BUỘC TUÂN THỦ):
+    1. **Bám sát 100% nội dung tệp đính kèm:** Trả lời trực tiếp, chính xác và tự nhiên theo đúng yêu cầu của người dùng (tóm tắt, rút ý chính, lập bảng so sánh, giải thích nội dung, dịch thuật hoặc trích xuất thông tin từ tệp). KHÔNG từ chối tài liệu kỹ thuật/học thuật mà người dùng tự tải lên.
+    2. **KHÔNG ép khuôn Thẩm định Hợp đồng:** TUYỆT ĐỐI KHÔNG chấm điểm rủi ro hợp đồng, KHÔNG tự bịa Legal Redline Diff hay kịch bản đàm phán Bên A/Bên B. Nếu người dùng chủ động hỏi 'thẩm định rủi ro hợp đồng' trên tệp này, hãy thông báo lịch sự rằng đây là văn bản thông thường nên không mở bảng Thẩm định Hợp đồng, rồi gợi ý tóm tắt nội dung hoặc mời tải hợp đồng pháp lý lên.
+    3. **Bố cục trình bày sạch, dễ đọc chuẩn LLM:**
+       - Mở đầu bằng **1–2 câu tổng quan ngắn gọn** (tên đề tài/tài liệu & mục tiêu chính).
+       - Trình bày các ý chính bằng **tiêu đề phụ (`###`)**, **danh sách gạch đầu dòng**, hoặc **bảng Markdown** khi cần đối chiếu nhiều mục.
+       - Chỉ trích dẫn dữ liệu có thật trong văn bản, không tự suy diễn thêm số liệu ngoài tệp.
+       - Kết thúc bằng 1 câu gợi ý ngắn gọn (ví dụ: người dùng muốn đào sâu phần nào tiếp theo).
+    """
 
     doc_section = (
-        f"TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:\n--------------------------------------------------\n{context[:18000]}\n--------------------------------------------------{doc_kind_note}"
+        f"TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:\n--------------------------------------------------\n{context[:18000]}\n--------------------------------------------------"
         if has_doc
         else "Hiện chưa có tài liệu đính kèm (Chế độ hỏi đáp chuyên môn Pháp luật Việt Nam & Hợp đồng)."
     )
@@ -73,12 +88,14 @@ def build_chat_prompt(
          (c) Chào hỏi lịch sự ngắn gọn hoặc giải đáp cách sử dụng **SecureDoc AI**.
        - Nếu người dùng hỏi bất kỳ chủ đề nào **NẰM NGOÀI PHẠM VI** trên (ví dụ: nấu ăn, lập trình, giải toán/lý/hóa, review đồ công nghệ, giải trí, thể thao, y tế, xem bói, tán gẫu đời sống...): **TUYỆT ĐỐI KHÔNG trả lời nội dung ngoài lề**. Chỉ từ chối ngắn gọn, lịch sự trong tối đa 2 câu rằng SecureDoc AI chỉ chuyên về thẩm định hợp đồng & pháp luật Việt Nam, và mời họ tải hợp đồng hoặc đặt câu hỏi pháp lý.
     2. **Khi người dùng hỏi về hợp đồng/tài liệu đang đính kèm:**
-       - Phân tích chính xác dựa trên nội dung tài liệu, trích dẫn rõ điều khoản/trang (ví dụ: *Theo Điều 8.2*, *Trang 1*) hoặc trích nguyên văn trong ngoặc kép để đối chiếu.
-       - Nếu có căn cứ pháp lý liên quan ở trên, đối chiếu trực tiếp quy định của pháp luật Việt Nam.
+       - Phân tích chính xác dựa trên nội dung tài liệu, trích dẫn rõ điều khoản/trang (ví dụ: *Theo Điều 8.2*, *Trang 1*) hoặc dùng trích dẫn `> ...` cho câu gốc quan trọng.
+       - Nếu có căn cứ pháp lý liên quan ở trên, đối chiếu trực tiếp quy định của pháp luật Việt Nam (tuyệt đối không bịa số điều luật không có căn cứ).
     3. **Hiểu mạch hội thoại nhiều lượt (Multi-turn Memory):**
        - Kết nối mượt mà với LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY khi người dùng hỏi nối tiếp ("giải thích kỹ hơn", "viết lại ngắn hơn", "còn bên B thì sao?").
-    4. **Trình bày súc tích, chuyên nghiệp:**
-       - Đi thẳng vào trọng tâm (BLUF), sử dụng Markdown rõ ràng (in đậm **...**, danh sách gạch đầu dòng, bảng biểu khi cần) để tiết kiệm token và dễ đọc trên giao diện web.
+    4. **Cấu trúc kết quả chuyên nghiệp (BLUF — Bottom Line Up Front):**
+       - **Kết luận nhanh:** 1–2 câu chốt trọng tâm ngay đầu phản hồi.
+       - **Phân tích & Căn cứ:** Chia mục rõ bằng tiêu đề `###`, danh sách gạch đầu dòng `-`, hoặc bảng Markdown khi so sánh nhiều điều khoản/phương án.
+       - **Đề xuất thực thi:** Nếu câu hỏi liên quan đến rủi ro hoặc sửa hợp đồng, đưa sẵn câu chữ đề xuất hoặc bước hành động cụ thể.
     """
 
 
@@ -111,6 +128,7 @@ def build_audit_prompt(cleaned_text: str, legal_grounding_text: str, clause_chec
     3. NGUYÊN TẮC BLUF (Bottom Line Up Front): Trả lời thẳng vào trọng tâm, ngắn gọn, súc tích, không chào hỏi lan man.
     4. ĐỐI CHIẾU CƠ SỞ PHÁP LÝ CHÍNH XÁC: Khi thẩm định các điều khoản phạt, bồi thường, bảo mật, sở hữu trí tuệ hay quyền chấm dứt hợp đồng, BẮT BUỘC đối chiếu đúng số Điều & tên Luật có trong GROUND TRUTH LAW ở trên — tuyệt đối không tự đoán số điều luật không có căn cứ.
     5. TỰ XÂY DỰNG 3 KỊCH BẢN ĐÀM PHÁN RIÊNG BIỆT: Tự tìm điều khoản bất lợi nhất của tài liệu này để đưa ra 3 phương án hành động cụ thể cho riêng trường hợp này.
+    6. KHÔNG BỊA DỮ LIỆU KHI VĂN BẢN KHÔNG CÓ: Nếu tài liệu không có mốc thời gian rõ ràng hoặc không có câu nào thực sự rủi ro, trả về mảng rỗng `[]` hoặc chuỗi ngắn trung thực, tuyệt đối không lấy ví dụ mẫu bên ngoài điền vào. Mỗi mục trong `clauses[].note` phải giải thích cụ thể, ngắn gọn 1–2 câu (nêu rõ rủi ro thương mại và viện dẫn đúng Điều luật từ RAG nếu liên quan).
     BẮT BUỘC TRẢ VỀ DUY NHẤT 1 ĐỐI TƯỢNG JSON HỢP LỆ VỚI CẤU TRÚC SAU:
     {{
         "risk_score": <Tính toán điểm rủi ro từ 0 đến 100 dựa trên mức độ bất lợi thực tế của tài liệu>,

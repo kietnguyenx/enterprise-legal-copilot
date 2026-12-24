@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261223i">
+<link rel="stylesheet" href="/static/style.css?v=20261224a">
 </head>
 <body>
 
@@ -47,10 +47,10 @@
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" width="22" height="22" stroke="currentColor" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
     </span>
   </button>
-  <a href="#home" class="ib s62" id="btn-audit-new" title="Cuộc trò chuyện mới (New Chat)" aria-label="Bố cục New Chat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
-  <button type="button" class="ib btn-open-search" id="btn-audit-search" title="Tìm kiếm (Ctrl+K)" aria-label="Tìm kiếm cuộc trò chuyện"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-  <button class="ib" id="btn-audit-history" title="Lịch sử trò chuyện" aria-label="Lịch sử trò chuyện"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
-  <button class="ib s63" id="btn-audit-pinned" title="Dự án đã ghim" aria-label="Pinned Projects"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg></button>
+  <a href="#home" class="ib s62" id="btn-audit-new" title="New Conversation (Ctrl+Shift+O)" aria-label="New Conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+  <button type="button" class="ib btn-open-search" id="btn-audit-search" title="Search (Ctrl+K)" aria-label="Search sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+  <button class="ib" id="btn-audit-history" title="Recent Sessions" aria-label="Recent Sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+  <button class="ib s63" id="btn-audit-pinned" title="Pinned" aria-label="Pinned"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg></button>
   <button class="ib btn-open-inspector" id="btn-audit-inspector" style="display:none" title="AI System & RAG Inspector" aria-label="AI System & RAG Inspector"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg></button>
 </div>
 
@@ -131,9 +131,18 @@
 <div class="s68">
 <div class="s69" id="audit-first-user-msg">Thẩm định rủi ro hợp đồng này giúp tôi (Audit Risk).</div>
 <div class="card s70" id="audit-pii-card"><svg class="i s71" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6z"/></svg><div><b id="audit-pii-summary">PII Guard đang bật</b> — thông tin nhạy cảm được bảo vệ trước khi gửi AI</div></div>
-<div class="card s73">
-<p class="h">Executive Summary</p>
-<div id="audit-exec-summary">Hợp đồng thuê văn phòng 24 tháng giữa Bên A (cho thuê) và Bên B. Phần lớn điều khoản tiêu chuẩn, nhưng có <b>2 điều khoản bất lợi nghiêm trọng</b> cho Bên B về phạt vi phạm và chấm dứt đơn phương.</div>
+<div class="card s73" id="audit-main-ai-card">
+<div class="ai-card-head">
+  <p class="h" style="margin:0">Executive Summary</p>
+  <span class="copy">
+    <button type="button" class="copy-button" command="--copy" commandfor="audit-exec-summary" aria-label="Sao chép nội dung phản hồi">
+      <svg class="copy-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      <svg class="copy-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+    </button>
+    <span class="copy-tip" role="status"></span>
+  </span>
+</div>
+<div id="audit-exec-summary" class="md-body"></div>
 <div class="s74">
 <div class="s75"><div class="s76" id="count-high">3</div><div class="s77">Rủi ro Cao</div></div>
 <div class="s78"><div class="s76" id="count-med">5</div><div class="s77">Trung bình</div></div>
@@ -187,7 +196,7 @@
 <div class="row"><b>Điều 12</b><span>Giải quyết tranh chấp tại Tòa án</span><span><span class="tag lo">Thấp</span></span><span class="s72">Chấp nhận</span></div>
 </div></div>
 <div class="card"><p class="h" id="audit-quote-title">Quote · Điều 5.2</p><div class="s97" id="audit-quote-body">“Bên B vi phạm bất kỳ nghĩa vụ nào sẽ chịu phạt <b>30%</b> tổng giá trị hợp đồng, không phụ thuộc mức thiệt hại thực tế.”</div></div>
-<div class="card"><p class="h">Legal Redline Diff · Bản gốc → Bản sửa</p><div class="s98" id="audit-redline-body">Bên B vi phạm nghĩa vụ sẽ chịu phạt <del class="s99">30% tổng giá trị hợp đồng, không phụ thuộc thiệt hại thực tế</del> <ins class="s100">tối đa 8% giá trị phần nghĩa vụ bị vi phạm, sau 30 ngày không khắc phục</ins>.</div></div>
+<div class="card"><div class="ai-card-head"><p class="h" style="margin:0">Legal Redline Diff · Bản gốc → Bản sửa</p><span class="copy"><button type="button" class="copy-button" command="--copy" commandfor="audit-redline-copy-src" aria-label="Sao chép câu chữ đề xuất sửa đổi"><svg class="copy-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><svg class="copy-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></button><span class="copy-tip" role="status"></span></span></div><div class="s98" id="audit-redline-body"></div><span id="audit-redline-copy-src" class="sr" aria-hidden="true"></span></div>
 
 <!-- Ma trận 3 Kịch bản Đàm phán (Scenario Matrix) -->
 <div class="card s94" id="audit-scenarios-card">
@@ -272,9 +281,9 @@
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" width="22" height="22" stroke="currentColor" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
     </span>
   </button>
-  <button class="ib s62" id="btn-home-narrow-new" title="Cuộc trò chuyện mới" aria-label="New Conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-  <button type="button" class="ib btn-open-search" id="btn-home-narrow-search" title="Tìm kiếm (Ctrl+K)" aria-label="Tìm kiếm cuộc trò chuyện"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-  <button class="ib s63" id="btn-home-narrow-pinned" title="Dự án đã ghim" aria-label="Pinned Projects"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg></button>
+  <button class="ib s62" id="btn-home-narrow-new" title="New Conversation (Ctrl+Shift+O)" aria-label="New Conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button type="button" class="ib btn-open-search" id="btn-home-narrow-search" title="Search (Ctrl+K)" aria-label="Search sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+  <button class="ib s63" id="btn-home-narrow-pinned" title="Pinned" aria-label="Pinned"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg></button>
   <button class="ib btn-open-inspector" id="btn-home-narrow-inspector" style="display:none" title="AI System & RAG Inspector" aria-label="AI System & RAG Inspector"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg></button>
 </div>
 
@@ -828,6 +837,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261223i"></script>
+<script src="/static/app.js?v=20261224a"></script>
 </body>
 </html>

@@ -969,7 +969,7 @@ def test_router_all_providers_503_returns_friendly_error_without_leaking_raw_tra
     ollama_called = []
     monkeypatch.setattr(router_mod, "check_ollama_status", lambda force=False: ollama_called.append(True) or True)
 
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(router_mod.AllProvidersUnavailableError) as exc_info:
         router_mod.call_with_fallback("Test", primary_model="gemini-3.8-flash")
     err_msg = str(exc_info.value)
     assert "quá tải tạm thời" in err_msg
@@ -978,9 +978,46 @@ def test_router_all_providers_503_returns_friendly_error_without_leaking_raw_tra
     assert "{'error'" not in err_msg
     assert ollama_called == []
 
-    stream_msg = "".join(router_mod.stream_with_fallback("Test", primary_model="gemini-3.8-flash"))
+    with pytest.raises(router_mod.AllProvidersUnavailableError) as stream_exc:
+        "".join(router_mod.stream_with_fallback("Test", primary_model="gemini-3.8-flash"))
+    stream_msg = str(stream_exc.value)
     assert "quá tải tạm thời" in stream_msg
     assert "Errno 111" not in stream_msg
     assert "Connection refused" not in stream_msg
     assert "{'error'" not in stream_msg
     assert ollama_called == []
+
+
+def test_chat_503_does_not_poison_semantic_cache_and_non_contract_prompt_branch(monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import app
+    from src.cache import get_semantic_cache
+    from src.llm.router import AllProvidersUnavailableError
+    from src.prompts import build_chat_prompt
+    import src.analyzer as analyzer_mod
+
+    # 1. Verify non-contract uploaded document prompt uses General Document Assistant mode (no off-topic refusal conflict)
+    p_doc = build_chat_prompt(
+        "Báo cáo Đồ án IoT nhóm 2: hệ thống cảm biến ESP32 đo nhiệt độ độ ẩm.",
+        "Tóm tắt nội dung chính",
+        is_contract_doc=False,
+    )
+    assert "KHÔNG từ chối tài liệu kỹ thuật/học thuật" in p_doc
+    assert "Topical Guardrail" not in p_doc
+
+    # 2. Verify /api/chat returns friendly 503 message without poisoning Semantic Cache
+    cache = get_semantic_cache()
+    cache.clear()
+    unique_q = "Mức phạt vi phạm hợp đồng thương mại theo Điều 301 Luật Thương mại 2005 là bao nhiêu phần trăm?"
+
+    def _always_503(*args, **kwargs):
+        raise AllProvidersUnavailableError("Máy chủ AI hiện đang quá tải tạm thời do lưu lượng truy cập cao.")
+        yield ""  # pragma: no cover
+
+    monkeypatch.setattr(analyzer_mod, "stream_with_fallback", _always_503)
+    client = TestClient(app)
+    r1 = client.post("/api/chat", json={"message": unique_q, "model": "gemini-3.8-flash"})
+    assert r1.status_code == 200
+    assert "quá tải tạm thời" in r1.text
+    assert "Đã xảy ra lỗi khi kết nối" not in r1.text
+    assert cache.get(unique_q, doc_context_hash="no_doc::neutral") is None

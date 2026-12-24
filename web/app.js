@@ -854,42 +854,55 @@
       }
     }
 
-    // Clauses table
+    // Clauses table (hiển thị kèm giải thích rủi ro pháp lý c.note thay vì bỏ ẩn)
     const clauses = audit.clauses || [];
-    if (auditClauseRows && clauses.length) {
-      auditClauseRows.innerHTML = clauses.map(c => {
-        let tagCls = 'lo';
-        const st = (c.status || '').toLowerCase();
-        if (st.includes('cao') || st.includes('high')) tagCls = 'hi';
-        else if (st.includes('trung') || st.includes('med')) tagCls = 'md';
+    if (auditClauseRows) {
+      if (clauses.length) {
+        auditClauseRows.innerHTML = clauses.map(c => {
+          let tagCls = 'lo';
+          const st = (c.status || '').toLowerCase();
+          if (st.includes('cao') || st.includes('high')) tagCls = 'hi';
+          else if (st.includes('trung') || st.includes('med')) tagCls = 'md';
 
-        const actionText = c.action || (tagCls === 'hi' ? 'Đề xuất sửa' : (tagCls === 'md' ? 'Cần xem xét' : 'Chấp nhận'));
-        const actionCls = tagCls === 'hi' ? 's96' : 's72';
-        const badgeIcon = c.verified_in_doc === false ? ' ⚠️' : '';
-        return `
-          <div class="row">
-            <b>${escapeHtml(c.ref || '')}${badgeIcon}</b>
-            <span>${escapeHtml(c.topic || '')}</span>
-            <span><span class="tag ${tagCls}">${escapeHtml(c.status || '')}</span></span>
-            <span class="${actionCls}">${escapeHtml(actionText)}</span>
-          </div>
-        `;
-      }).join('');
+          const actionText = c.action || (tagCls === 'hi' ? 'Đề xuất sửa' : (tagCls === 'md' ? 'Cần xem xét' : 'Chấp nhận'));
+          const actionCls = tagCls === 'hi' ? 's96' : 's72';
+          const badgeIcon = c.verified_in_doc === false ? ' ⚠️' : '';
+          const noteHtml = c.note ? `<span class="clause-note">${escapeHtml(c.note)}</span>` : '';
+          return `
+            <div class="row">
+              <b>${escapeHtml(c.ref || '')}${badgeIcon}</b>
+              <span class="clause-topic-cell">
+                <span class="clause-topic-title">${escapeHtml(c.topic || '')}</span>
+                ${noteHtml}
+              </span>
+              <span><span class="tag ${tagCls}">${escapeHtml(c.status || '')}</span></span>
+              <span class="${actionCls}">${escapeHtml(actionText)}</span>
+            </div>
+          `;
+        }).join('');
+      } else {
+        auditClauseRows.innerHTML = `<div style="padding:16px 14px;font-size:13px;color:#64748B;">Chưa có bảng điều khoản bóc tách cho tài liệu này.</div>`;
+      }
     }
 
-    // Quote
-    if (auditQuoteTitle) auditQuoteTitle.textContent = `Quote · ${audit.quote_ref || 'Điều 5.2'}`;
+    // Quote (không để lộ dữ liệu demo phạt 30% giả nếu hợp đồng không có trích dẫn rủi ro)
+    if (auditQuoteTitle) auditQuoteTitle.textContent = audit.quote_ref ? `Quote · ${audit.quote_ref}` : 'Quote · Trích dẫn trọng yếu';
     if (auditQuoteBody) {
       auditQuoteBody.innerHTML = audit.source_quote
         ? sanitizeSafeHighlightHtml(audit.source_quote)
-        : '“Bên B vi phạm bất kỳ nghĩa vụ nào sẽ chịu phạt <b>30%</b> tổng giá trị hợp đồng, không phụ thuộc mức thiệt hại thực tế.”';
+        : '<span style="color:#64748B;">Chưa phát hiện trích dẫn rủi ro nghiêm trọng trong tài liệu này.</span>';
     }
 
-    // Redline Diff
+    // Redline Diff (xóa sạch nội dung cũ nếu phiên không có redline + đồng bộ bản sao chép)
     const redline = audit.redline_diff || {};
+    const redlineCopySrc = document.getElementById('audit-redline-copy-src');
     if (auditRedlineBody) {
       if (redline.original && redline.revised) {
         auditRedlineBody.innerHTML = `<del class="s99">${escapeHtml(redline.original)}</del> <ins class="s100">${escapeHtml(redline.revised)}</ins>`;
+        if (redlineCopySrc) redlineCopySrc.textContent = redline.revised;
+      } else {
+        auditRedlineBody.innerHTML = '<span style="color:#64748B;">Chưa có đề xuất chỉnh sửa câu chữ (Redline) cho tài liệu này.</span>';
+        if (redlineCopySrc) redlineCopySrc.textContent = '';
       }
     }
 
@@ -913,77 +926,63 @@
         : '';
     }
 
-    // Ma trận 3 Kịch bản Đàm phán (Scenario Matrix)
+    // Ma trận 3 Kịch bản Đàm phán (Scenario Matrix — tránh dùng lại text demo giả)
     const scenarios = audit.negotiation_scenarios || {};
     if (scenarioAggressiveText) {
-      scenarioAggressiveText.textContent = scenarios.aggressive?.strategy || 'Đòi xóa bỏ hoàn toàn điều khoản phạt vi phạm 30% và siết chặt chế tài đối tác theo quy định pháp luật thương mại.';
+      scenarioAggressiveText.textContent = scenarios.aggressive?.strategy || 'Chưa có dữ liệu kịch bản cứng rắn cho tài liệu này.';
     }
     if (scenarioBalancedText) {
-      scenarioBalancedText.textContent = scenarios.balanced?.strategy || 'Đưa về trần 8% theo Điều 301 Luật Thương mại và bổ sung thời hạn ân hạn 30 ngày để khắc phục vi phạm.';
+      scenarioBalancedText.textContent = scenarios.balanced?.strategy || 'Chưa có dữ liệu kịch bản cân bằng cho tài liệu này.';
     }
     if (scenarioConservativeText) {
-      scenarioConservativeText.textContent = scenarios.conservative?.strategy || 'Giới hạn tổng mức bồi thường theo thiệt hại thực tế tối đa và yêu cầu mua bảo hiểm trách nhiệm pháp lý.';
+      scenarioConservativeText.textContent = scenarios.conservative?.strategy || 'Chưa có dữ liệu kịch bản dự phòng cho tài liệu này.';
     }
 
     // NotebookLM Studio Suite
     const studio = audit.notebooklm_studio || {};
     if (studioBriefingList) {
-      const briefingItems = (studio.executive_briefing && studio.executive_briefing.length) ? studio.executive_briefing : [
-        `Đối tượng giao dịch: ${docTitle}`,
-        `Điểm rủi ro cao nhất: Điều khoản phạt vi phạm 30% vượt quá trần 8% của Luật Thương mại.`,
-        `Quyền đơn phương: Cần bổ sung nghĩa vụ gửi thông báo trước tối thiểu 15-30 ngày.`,
-        `Khuyến nghị ký kết: Đàm phán sửa đổi Điều 3 và 5 theo kịch bản Win-Win trước khi ký kết.`
-      ];
-      studioBriefingList.innerHTML = briefingItems.map(item => `<li>${escapeHtml(item)}</li>`).join('');
+      const briefingItems = (studio.executive_briefing && studio.executive_briefing.length) ? studio.executive_briefing : [];
+      studioBriefingList.innerHTML = briefingItems.length
+        ? briefingItems.map(item => `<li>${escapeHtml(item)}</li>`).join('')
+        : '<li style="color:#64748B;">Chưa có dữ liệu tóm tắt điều hành cho phiên này.</li>';
     }
 
     if (studioTimelineList) {
-      const milestones = (studio.timeline_milestones && studio.timeline_milestones.length) ? studio.timeline_milestones : [
-        { event: 'Ký kết hợp đồng & hoàn tất thanh toán đợt 1', deadline: 'Ngày T+0' },
-        { event: 'Bàn giao mặt bằng & hồ sơ pháp lý kèm theo', deadline: 'Trong 05 ngày làm việc' },
-        { event: 'Thời hạn ân hạn khắc phục vi phạm nghĩa vụ', deadline: 'Tối thiểu 15 - 30 ngày' }
-      ];
-      studioTimelineList.innerHTML = milestones.map(m => `
+      const milestones = (studio.timeline_milestones && studio.timeline_milestones.length) ? studio.timeline_milestones : [];
+      studioTimelineList.innerHTML = milestones.length
+        ? milestones.map(m => `
         <div class="timeline-item">
           <div class="timeline-header">
             <span class="timeline-event">${escapeHtml(m.event || '')}</span>
             <span class="timeline-badge">${escapeHtml(m.deadline || '')}</span>
           </div>
         </div>
-      `).join('');
+      `).join('')
+        : '<div style="font-size:13px;color:#64748B;padding:8px 0;">Không ghi nhận mốc thời hạn cụ thể trong văn bản.</div>';
     }
 
     if (studioMissingList) {
-      const missing = (studio.missing_clauses && studio.missing_clauses.length) ? studio.missing_clauses : [
-        'Thiếu điều khoản Sự kiện Bất khả kháng (Force Majeure) theo chuẩn Điều 156 Bộ luật Dân sự 2015.',
-        'Chưa quy định mức trần giới hạn tổng trách nhiệm bồi thường thiệt hại (Liability Cap).',
-        'Thiếu quy trình bắt buộc gửi thông báo vi phạm bằng văn bản trước khi áp dụng chế tài.'
-      ];
-      studioMissingList.innerHTML = missing.map(item => `
+      const missing = (studio.missing_clauses && studio.missing_clauses.length) ? studio.missing_clauses : [];
+      studioMissingList.innerHTML = missing.length
+        ? missing.map(item => `
         <div class="missing-item">
           <span class="missing-icon">⚠️</span>
           <span>${escapeHtml(item)}</span>
         </div>
-      `).join('');
+      `).join('')
+        : '<div style="font-size:13px;color:#64748B;padding:8px 0;">Không phát hiện lỗ hổng thiếu điều khoản lớn.</div>';
     }
 
     if (studioFaqList) {
-      const faqs = (studio.suggested_faq && studio.suggested_faq.length) ? studio.suggested_faq : [
-        {
-          question: 'Mức phạt vi phạm 30% trong hợp đồng có hiệu lực không?',
-          answer: 'Theo Điều 301 Luật Thương mại 2005, mức phạt vi phạm do các bên thoả thuận nhưng không quá 8% giá trị phần nghĩa vụ bị vi phạm. Mức phạt 30% vi phạm điều cấm của luật và không có hiệu lực thi hành đối với phần vượt quá.'
-        },
-        {
-          question: 'Bên thuê có quyền đơn phương chấm dứt hợp đồng khi nào?',
-          answer: 'Chỉ được đơn phương chấm dứt khi bên cho thuê vi phạm nghiêm trọng nghĩa vụ hợp đồng và đã được thông báo bằng văn bản nhưng không khắc phục trong thời hạn thỏa thuận.'
-        }
-      ];
-      studioFaqList.innerHTML = faqs.map(f => `
+      const faqs = (studio.suggested_faq && studio.suggested_faq.length) ? studio.suggested_faq : [];
+      studioFaqList.innerHTML = faqs.length
+        ? faqs.map(f => `
         <div class="faq-item">
           <div class="faq-q">${escapeHtml(f.question || '')}</div>
           <div class="faq-a">${escapeHtml(f.answer || '')}</div>
         </div>
-      `).join('');
+      `).join('')
+        : '<div style="font-size:13px;color:#64748B;padding:8px 0;">Chưa có câu hỏi FAQ gợi ý cho tài liệu này.</div>';
     }
 
     // Extra messages
@@ -999,10 +998,14 @@
             }
             return `<div class="s69" style="margin-top:10px">${escapeHtml(m.content || '')}</div>`;
           } else {
+            const msgBodyId = `ai-msg-body-${idx + 1}`;
             return `
               <div class="card s73" style="margin-top:10px" data-msg-idx="${idx + 1}">
-                <p class="h">SecureDoc AI</p>
-                <div class="ai-msg-body" style="font-size:14px;line-height:1.6;color:#0F2147;">${formatMarkdown(m.content || '')}</div>
+                <div class="ai-card-head">
+                  <p class="h" style="margin:0">SecureDoc AI</p>
+                  ${buildCopyButtonHtml(msgBodyId, 'Sao chép câu trả lời')}
+                </div>
+                <div id="${msgBodyId}" class="ai-msg-body md-body">${formatMarkdown(m.content || '')}</div>
               </div>
             `;
           }
@@ -1622,9 +1625,106 @@
     });
   }
 
+  let isStreamingChat = false;
+  let aiMsgUidSeq = 1;
+  const auditScrollContainer = document.querySelector('.view-audit .s68');
+
+  function setChatBusyState(busy) {
+    isStreamingChat = Boolean(busy);
+    [homeSendBtn, auditSendBtn].filter(Boolean).forEach(btn => {
+      btn.disabled = isStreamingChat;
+      btn.classList.toggle('audit-send-busy', isStreamingChat);
+    });
+  }
+
+  function autoScrollAuditPane() {
+    if (!auditScrollContainer) return;
+    const distFromBottom = auditScrollContainer.scrollHeight - auditScrollContainer.scrollTop - auditScrollContainer.clientHeight;
+    if (distFromBottom < 140) {
+      auditScrollContainer.scrollTop = auditScrollContainer.scrollHeight;
+    }
+  }
+
+  function buildCopyButtonHtml(targetId, label = 'Sao chép nội dung') {
+    return `
+      <span class="copy">
+        <button type="button" class="copy-button" command="--copy" commandfor="${escapeHtml(targetId)}" aria-label="${escapeHtml(label)}">
+          <svg class="copy-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <svg class="copy-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <span class="copy-tip" role="status"></span>
+      </span>
+    `;
+  }
+
+  // Modern Invoker Commands Copy Button + fallback cho trình duyệt chưa hỗ trợ CommandEvent
+  const _copyTimers = new WeakMap();
+  let _lastCopyAnnouncement = '';
+
+  function _reportCopyOutcome(button, ok) {
+    const tip = button.nextElementSibling;
+    clearTimeout(_copyTimers.get(button));
+    button.removeAttribute('data-copied');
+    button.removeAttribute('data-failed');
+    let msg = ok ? 'Đã chép' : 'Lỗi chép';
+    if (msg === _lastCopyAnnouncement) msg += '\u00A0';
+    _lastCopyAnnouncement = msg;
+    if (tip) tip.textContent = '';
+    void button.offsetWidth;
+    button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+    requestAnimationFrame(() => { if (tip) tip.textContent = msg; });
+    _copyTimers.set(button, setTimeout(() => {
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      if (tip) tip.textContent = '';
+    }, 2000));
+  }
+
+  async function _handleCopyCommand(button, target) {
+    if (!button || !target) return;
+    const text = target.matches('input, textarea')
+      ? target.value
+      : (target.innerText || target.textContent || '').trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      _reportCopyOutcome(button, true);
+    } catch {
+      try {
+        const prev = document.activeElement;
+        const ta = Object.assign(document.createElement('textarea'), { value: text });
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+        document.body.append(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        prev?.focus?.({ preventScroll: true });
+        _reportCopyOutcome(button, ok);
+      } catch {
+        _reportCopyOutcome(button, false);
+      }
+    }
+  }
+
+  if ('CommandEvent' in window) {
+    document.addEventListener('command', (event) => {
+      if (event.command === '--copy') _handleCopyCommand(event.source, event.target);
+    }, true);
+  } else {
+    document.addEventListener('click', (event) => {
+      if (event.defaultPrevented) return;
+      const button = event.target.closest('button[command="--copy"]');
+      if (!button) return;
+      const target = document.getElementById(button.getAttribute('commandfor'));
+      if (target) _handleCopyCommand(button, target);
+    });
+  }
+
   const DEFAULT_FILE_ONLY_PROMPT = 'Hãy tóm tắt ngắn gọn nội dung chính của tệp đính kèm này và hỏi tôi cần hỗ trợ gì tiếp theo.';
 
   async function sendFromHome() {
+    if (isStreamingChat) return;
     const text = (homeTextarea.value || '').trim();
     const att = pendingAttachment;
     if (!text && !att) return;
@@ -1685,6 +1785,7 @@
       await streamAiChat(null, effectivePrompt, (chunk) => {
         rawStreamText += chunk;
         if (auditExecSummary) auditExecSummary.innerHTML = formatMarkdown(rawStreamText);
+        autoScrollAuditPane();
       }, () => {
         if (auditCursor) auditCursor.style.display = 'none';
         // Chỉ hiển thị nút mở Live Audit Canvas nếu tệp đính kèm thực sự là Hợp đồng pháp lý
@@ -1692,6 +1793,7 @@
           ? `<div><button type="button" class="btn-upgrade-canvas" data-upgrade-sid="${escapeHtml(currentSessionId)}">⚡ Chấm điểm rủi ro toàn diện (Mở Live Audit Canvas)</button></div>`
           : '';
         if (auditExecSummary) auditExecSummary.innerHTML = formatMarkdown(rawStreamText) + upBtn;
+        autoScrollAuditPane();
         loadSessions();
       }, att.stagedId);
       return;
@@ -1717,9 +1819,11 @@
     await streamAiChat(null, text, (chunk) => {
       rawStreamText += chunk;
       if (auditExecSummary) auditExecSummary.innerHTML = formatMarkdown(rawStreamText);
+      autoScrollAuditPane();
     }, () => {
       if (auditCursor) auditCursor.style.display = 'none';
       if (auditExecSummary) auditExecSummary.innerHTML = formatMarkdown(rawStreamText);
+      autoScrollAuditPane();
       loadSessions();
     });
   }
@@ -1739,6 +1843,7 @@
   }
 
   async function sendFromAudit() {
+    if (isStreamingChat) return;
     const text = (auditInput.value || '').trim();
     const att = pendingAttachment;
     if (!text && !att) return;
@@ -1774,8 +1879,10 @@
         const aiCard = document.createElement('div');
         aiCard.className = 'card s73';
         aiCard.style.marginTop = '10px';
-        aiCard.innerHTML = `<p class="h">SecureDoc AI</p><div class="ai-stream-content" style="font-size:14px;line-height:1.6;color:#0F2147;">${renderAiWaveLoaderHtml('Đang phân tích tài liệu…')}</div>`;
+        const streamId = `ai-stream-${++aiMsgUidSeq}`;
+        aiCard.innerHTML = `<div class="ai-card-head"><p class="h" style="margin:0">SecureDoc AI</p>${buildCopyButtonHtml(streamId, 'Sao chép câu trả lời')}</div><div id="${streamId}" class="ai-stream-content md-body">${renderAiWaveLoaderHtml('Đang phân tích tài liệu…')}</div>`;
         auditExtraMessages.appendChild(aiCard);
+        autoScrollAuditPane();
 
         const streamEl = aiCard.querySelector('.ai-stream-content');
 
@@ -1789,11 +1896,13 @@
         await streamAiChat(currentSessionId, effectivePrompt, (chunk) => {
           rawReply += chunk;
           streamEl.innerHTML = formatMarkdown(rawReply);
+          autoScrollAuditPane();
         }, () => {
           const upBtn = (currentSessionId && att.isContract)
             ? `<div><button type="button" class="btn-upgrade-canvas" data-upgrade-sid="${escapeHtml(currentSessionId)}">⚡ Chấm điểm rủi ro toàn diện (Mở Live Audit Canvas)</button></div>`
             : '';
           streamEl.innerHTML = formatMarkdown(rawReply) + upBtn;
+          autoScrollAuditPane();
           loadSessions();
         }, att.stagedId);
       }
@@ -1810,8 +1919,10 @@
       const aiCard = document.createElement('div');
       aiCard.className = 'card s73';
       aiCard.style.marginTop = '10px';
-      aiCard.innerHTML = `<p class="h">SecureDoc AI</p><div class="ai-stream-content" style="font-size:14px;line-height:1.6;color:#0F2147;">${renderAiWaveLoaderHtml('Đang phân tích…')}</div>`;
+      const streamId = `ai-stream-${++aiMsgUidSeq}`;
+      aiCard.innerHTML = `<div class="ai-card-head"><p class="h" style="margin:0">SecureDoc AI</p>${buildCopyButtonHtml(streamId, 'Sao chép câu trả lời')}</div><div id="${streamId}" class="ai-stream-content md-body">${renderAiWaveLoaderHtml('Đang phân tích…')}</div>`;
       auditExtraMessages.appendChild(aiCard);
+      autoScrollAuditPane();
 
       const streamEl = aiCard.querySelector('.ai-stream-content');
 
@@ -1819,8 +1930,10 @@
       await streamAiChat(currentSessionId, text, (chunk) => {
         rawReply += chunk;
         streamEl.innerHTML = formatMarkdown(rawReply);
+        autoScrollAuditPane();
       }, () => {
         streamEl.innerHTML = formatMarkdown(rawReply);
+        autoScrollAuditPane();
         loadSessions();
       });
     }
@@ -1828,6 +1941,7 @@
 
   // ================= 6. STREAM AI CHAT =================
   async function streamAiChat(sessionId, message, onChunk, onDone, stagedId = null) {
+    setChatBusyState(true);
     try {
       const payload = {
         session_id: sessionId,
@@ -1874,6 +1988,7 @@
     } catch (e) {
       onChunk(`\n[Lỗi kết nối: ${e.message}]`);
     } finally {
+      setChatBusyState(false);
       if (onDone) onDone();
     }
   }
@@ -2383,14 +2498,128 @@
       .replace(/\n/g, '<br>');
   }
 
+  function _renderInlineMd(escapedLine) {
+    return escapedLine
+      .replace(/`([^`]+)`/g, '<code class="md-inline-code">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+  }
+
+  function _parseTableCells(rowLine) {
+    return rowLine.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  }
+
   function formatMarkdown(text) {
     if (!text) return '';
-    return escapeHtml(text)
-      .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
-      .replace(/\*(.*?)\*/g, '<i>$1</i>')
-      .replace(/`([^`]+)`/g, '<span class="pii">$1</span>')
-      .replace(/\n\n/g, '<br><br>')
-      .replace(/\n/g, '<br>');
+    const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const raw = lines[i];
+      const trimmed = raw.trim();
+
+      if (!trimmed) { i++; continue; }
+
+      // Fenced code block
+      if (trimmed.startsWith('```')) {
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        out.push(`<pre class="md-pre"><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^([-*_]){3,}$/.test(trimmed)) {
+        out.push('<hr class="md-hr">');
+        i++;
+        continue;
+      }
+
+      // Headings (# .. ####)
+      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (hMatch) {
+        const lvl = Math.min(4, Math.max(2, hMatch[1].length + 1));
+        out.push(`<h${lvl} class="md-h">${_renderInlineMd(escapeHtml(hMatch[2]))}</h${lvl}>`);
+        i++;
+        continue;
+      }
+
+      // Markdown table (header | separator | body rows)
+      if (
+        trimmed.includes('|') &&
+        i + 1 < lines.length &&
+        /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1])
+      ) {
+        const headers = _parseTableCells(raw);
+        i += 2;
+        const bodyRows = [];
+        while (i < lines.length && lines[i].trim().includes('|') && !lines[i].trim().startsWith('```')) {
+          bodyRows.push(_parseTableCells(lines[i]));
+          i++;
+        }
+        const thead = `<thead><tr>${headers.map(h => `<th>${_renderInlineMd(escapeHtml(h))}</th>`).join('')}</tr></thead>`;
+        const tbody = `<tbody>${bodyRows.map(r => `<tr>${headers.map((_, ci) => `<td>${_renderInlineMd(escapeHtml(r[ci] || ''))}</td>`).join('')}</tr>`).join('')}</tbody>`;
+        out.push(`<div tabindex="0" role="region" aria-label="Bảng phân tích" class="md-table-wrap"><table class="md-table">${thead}${tbody}</table></div>`);
+        continue;
+      }
+
+      // Blockquote (> ...)
+      if (trimmed.startsWith('>')) {
+        const qLines = [];
+        while (i < lines.length && lines[i].trim().startsWith('>')) {
+          qLines.push(_renderInlineMd(escapeHtml(lines[i].trim().replace(/^>\s?/, ''))));
+          i++;
+        }
+        out.push(`<blockquote class="md-quote">${qLines.join('<br>')}</blockquote>`);
+        continue;
+      }
+
+      // Unordered list (-, *, •)
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+          items.push(`<li>${_renderInlineMd(escapeHtml(lines[i].trim().replace(/^[-*•]\s+/, '')))}</li>`);
+          i++;
+        }
+        out.push(`<ul class="md-list">${items.join('')}</ul>`);
+        continue;
+      }
+
+      // Ordered list (1. 2. ...)
+      if (/^\d+[.)]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+          items.push(`<li>${_renderInlineMd(escapeHtml(lines[i].trim().replace(/^\d+[.)]\s+/, '')))}</li>`);
+          i++;
+        }
+        out.push(`<ol class="md-list">${items.join('')}</ol>`);
+        continue;
+      }
+
+      // Standard paragraph
+      const pLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^(#{1,4}\s|```|>|[-*•]\s|\d+[.)]\s|([-*_]){3,}$)/.test(lines[i].trim()) &&
+        !(lines[i].trim().includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1]))
+      ) {
+        pLines.push(_renderInlineMd(escapeHtml(lines[i])));
+        i++;
+      }
+      if (pLines.length) {
+        out.push(`<p>${pLines.join('<br>')}</p>`);
+      }
+    }
+
+    return out.join('');
   }
 
   // ================= 9. AI SYSTEM & RAG INSPECTOR =================

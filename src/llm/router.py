@@ -14,6 +14,10 @@ _OPENROUTER_MODEL_IDS = [item["id"] for item in OPENROUTER_MODELS]
 _OVERLOAD_TOKENS = ("503", "unavailable", "high demand", "overloaded", "429", "resource_exhausted", "rate limit")
 
 
+class AllProvidersUnavailableError(RuntimeError):
+    """Raised when every configured LLM provider in the failover chain fails."""
+
+
 def _openrouter_fallback_order(exclude: str | None = None) -> list[str]:
     """Ưu tiên openrouter/free (auto-router ổn định nhất) rồi tới các model OpenRouter còn lại."""
     ordered = sorted(_OPENROUTER_MODEL_IDS, key=lambda m: 0 if m == "openrouter/free" else 1)
@@ -100,7 +104,7 @@ def call_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash", jso
             errors.append(f"ollama:qwen3.5={local_err}")
 
     logging.error("All LLM failover candidates failed: %s", " ; ".join(errors))
-    raise RuntimeError(_format_user_friendly_error(errors))
+    raise AllProvidersUnavailableError(_format_user_friendly_error(errors))
 
 
 def stream_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash") -> Generator[str, None, None]:
@@ -185,4 +189,4 @@ def stream_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash") -
             errors.append(f"ollama:qwen3.5={local_err}")
 
     logging.error("All streaming LLM failover candidates failed: %s", " ; ".join(errors))
-    yield _format_user_friendly_error(errors)
+    raise AllProvidersUnavailableError(_format_user_friendly_error(errors))

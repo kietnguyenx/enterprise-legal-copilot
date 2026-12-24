@@ -25,6 +25,7 @@ from src.telemetry import get_telemetry, AuditTraceContext
 from src.prompts import PROMPT_VERSION
 from src.database import db_save_session, db_upsert_user
 from src.analyzer import audit_document, chat_followup_stream
+from src.llm.router import AllProvidersUnavailableError
 from src.legal_verifier import classify_contract_document, extract_document_clauses
 from src.services.session_service import SESSIONS, _lock, save_store, format_public_session
 from src.version_diff import compare_contract_texts
@@ -765,7 +766,10 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                     yield payload
                 elif kind == "err":
                     stream_failed = True
-                    yield f"\n⚠️ Đã xảy ra lỗi khi kết nối mô hình AI: {payload}"
+                    if isinstance(payload, AllProvidersUnavailableError):
+                        yield str(payload)
+                    else:
+                        yield f"\n⚠️ Đã xảy ra lỗi khi kết nối mô hình AI: {payload}"
                 else:
                     break
         finally:
@@ -808,7 +812,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             )
 
             with _lock:
-                if full_reply:
+                if full_reply and not stream_failed:
                     session["messages"].append({"role": "assistant", "type": "text", "content": full_reply})
                     session["updated"] = time.time()
                     save_store()
