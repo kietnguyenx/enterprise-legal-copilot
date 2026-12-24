@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 logger = logging.getLogger("securedoc.pgvector")
 
@@ -60,6 +62,20 @@ def _article_pk(doc: dict[str, Any]) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:24]
 
 
+def _normalized_pg_url() -> str:
+    raw = os.getenv("DATABASE_URL", "").strip()
+    if raw.startswith("postgres://"):
+        return raw.replace("postgres://", "postgresql+asyncpg://", 1)
+    if raw.startswith("postgresql://") and "+asyncpg" not in raw:
+        return raw.replace("postgresql://", "postgresql+asyncpg://", 1)
+    return raw
+
+
+def _make_isolated_pg_engine():
+    """Tạo async engine dùng NullPool riêng cho mỗi event loop (tránh lỗi cross-loop của asyncpg trong worker thread)."""
+    return create_async_engine(_normalized_pg_url(), echo=False, poolclass=NullPool)
+
+
 def _run_async(coro):
     """Chạy coroutine an toàn kể cả khi được gọi từ bên trong event loop FastAPI."""
     try:
@@ -83,12 +99,13 @@ def _run_async(coro):
     return out[0]
 
 
-async def ensure_pgvector_schema() -> bool:
+async def ensure_pgvector_schema(*, target_engine=None) -> bool:
     """Tạo extension `vector` và bảng `legal_articles_vec` trên Supabase PostgreSQL."""
     if not _is_postgres_url(os.getenv("DATABASE_URL", "")):
         return False
-    from src.database import engine
-    async with engine.begin() as conn:
+    if target_engine is None:
+        from src.database import engine as target_engine
+    async with target_engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.execute(
             text(
@@ -109,56 +126,63 @@ async def ensure_pgvector_schema() -> bool:
     return True
 
 
-async def async_sync_articles_to_pgvector(documents: list[dict[str, Any]], embeddings: np.ndarray) -> int:
+async def async_sync_articles_to_pgvector(documents: list[dict[str, Any]], embeddings: np.ndarray, *, isolated: bool = False) -> int:
     """Đồng bộ idempotent toàn bộ điều luật và vector 3072 chiều lên Supabase pgvector."""
     if not documents or embeddings is None or len(documents) != len(embeddings):
         return 0
-    await ensure_pgvector_schema()
-    from src.database import engine
+    local_engine = _make_isolated_pg_engine() if isolated else None
+    try:
+        if local_engine is not None:
+            target_engine = local_engine
+        else:
+            from src.database import engine as target_engine
+        await ensure_pgvector_schema(target_engine=target_engine)
 
-    upsert_sql = text(
-        f"""
-        INSERT INTO {PGVECTOR_TABLE} (id, law_name, article, title, category, content, embedding, updated_at)
-        VALUES (:id, :law_name, :article, :title, :category, :content, CAST(:embedding AS vector), NOW())
-        ON CONFLICT (id) DO UPDATE SET
-            law_name = EXCLUDED.law_name,
-            article = EXCLUDED.article,
-            title = EXCLUDED.title,
-            category = EXCLUDED.category,
-            content = EXCLUDED.content,
-            embedding = EXCLUDED.embedding,
-            updated_at = NOW()
-        """
-    )
+        upsert_sql = text(
+            f"""
+            INSERT INTO {PGVECTOR_TABLE} (id, law_name, article, title, category, content, embedding, updated_at)
+            VALUES (:id, :law_name, :article, :title, :category, :content, CAST(:embedding AS vector), NOW())
+            ON CONFLICT (id) DO UPDATE SET
+                law_name = EXCLUDED.law_name,
+                article = EXCLUDED.article,
+                title = EXCLUDED.title,
+                category = EXCLUDED.category,
+                content = EXCLUDED.content,
+                embedding = EXCLUDED.embedding,
+                updated_at = NOW()
+            """
+        )
 
-    synced = 0
-    batch_size = 50
-    async with engine.begin() as conn:
-        for start in range(0, len(documents), batch_size):
-            batch_params = []
-            for doc, vec in zip(documents[start : start + batch_size], embeddings[start : start + batch_size]):
-                batch_params.append(
-                    {
-                        "id": _article_pk(doc),
-                        "law_name": str(doc.get("law_name") or "Văn bản pháp lý"),
-                        "article": str(doc.get("article") or ""),
-                        "title": str(doc.get("title") or ""),
-                        "category": str(doc.get("category") or "law"),
-                        "content": str(doc.get("content") or ""),
-                        "embedding": _vec_to_pg_literal(vec),
-                    }
-                )
-            await conn.execute(upsert_sql, batch_params)
-            synced += len(batch_params)
-    logger.info("✅ Đã đồng bộ %d điều luật lên Supabase pgvector (%s).", synced, PGVECTOR_TABLE)
-    return synced
+        synced = 0
+        batch_size = 50
+        async with target_engine.begin() as conn:
+            for start in range(0, len(documents), batch_size):
+                batch_params = []
+                for doc, vec in zip(documents[start : start + batch_size], embeddings[start : start + batch_size]):
+                    batch_params.append(
+                        {
+                            "id": _article_pk(doc),
+                            "law_name": str(doc.get("law_name") or "Văn bản pháp lý"),
+                            "article": str(doc.get("article") or ""),
+                            "title": str(doc.get("title") or ""),
+                            "category": str(doc.get("category") or "law"),
+                            "content": str(doc.get("content") or ""),
+                            "embedding": _vec_to_pg_literal(vec),
+                        }
+                    )
+                await conn.execute(upsert_sql, batch_params)
+                synced += len(batch_params)
+        logger.info("✅ Đã đồng bộ %d điều luật lên Supabase pgvector (%s).", synced, PGVECTOR_TABLE)
+        return synced
+    finally:
+        if local_engine is not None:
+            await local_engine.dispose()
 
 
-async def async_query_pgvector_cosine(query_vec: np.ndarray, top_k: int = 20) -> list[dict[str, Any]]:
+async def async_query_pgvector_cosine(query_vec: np.ndarray, top_k: int = 20, *, isolated: bool = False) -> list[dict[str, Any]]:
     """Truy vấn Top-K điều luật gần nhất bằng toán tử khoảng cách Cosine (<=>) trực tiếp trên Supabase pgvector."""
     if not is_pgvector_enabled():
         return []
-    from src.database import engine
 
     q_lit = _vec_to_pg_literal(query_vec)
     sql = text(
@@ -170,8 +194,13 @@ async def async_query_pgvector_cosine(query_vec: np.ndarray, top_k: int = 20) ->
         LIMIT :lim
         """
     )
+    local_engine = _make_isolated_pg_engine() if isolated else None
     try:
-        async with engine.connect() as conn:
+        if local_engine is not None:
+            target_engine = local_engine
+        else:
+            from src.database import engine as target_engine
+        async with target_engine.connect() as conn:
             res = await conn.execute(sql, {"qvec": q_lit, "lim": max(1, min(int(top_k), 50))})
             rows = res.mappings().all()
         return [
@@ -190,13 +219,16 @@ async def async_query_pgvector_cosine(query_vec: np.ndarray, top_k: int = 20) ->
     except Exception as exc:
         logger.debug("Supabase pgvector query bỏ qua, fallback in-memory (%s)", exc)
         return []
+    finally:
+        if local_engine is not None:
+            await local_engine.dispose()
 
 
 def query_pgvector_cosine(query_vec: np.ndarray, top_k: int = 20) -> list[dict[str, Any]]:
     if not is_pgvector_enabled():
         return []
     try:
-        return _run_async(async_query_pgvector_cosine(query_vec, top_k=top_k))
+        return _run_async(async_query_pgvector_cosine(query_vec, top_k=top_k, isolated=True))
     except Exception as exc:
         logger.debug("pgvector sync wrapper fallback (%s)", exc)
         return []
@@ -209,7 +241,7 @@ def sync_articles_to_pgvector_background(documents: list[dict[str, Any]], embedd
 
     def _job():
         try:
-            _run_async(async_sync_articles_to_pgvector(documents, embeddings))
+            _run_async(async_sync_articles_to_pgvector(documents, embeddings, isolated=True))
         except Exception as exc:
             logger.warning("Đồng bộ ngầm Supabase pgvector thất bại (%s)", exc)
 
