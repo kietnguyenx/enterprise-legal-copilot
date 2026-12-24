@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy import select, delete, text
 
-from src.models import Base, User, AuditSession, HITLFeedback
+from src.models import Base, User, AuditSession, HITLFeedback, UserApiKey, UserAgentSkill
 
 load_dotenv()
 logger = logging.getLogger("securedoc.database")
@@ -63,6 +63,7 @@ async def _ensure_audit_session_columns(target_engine) -> None:
             "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS doc_context TEXT",
             "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS pinned BOOLEAN DEFAULT FALSE",
             "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS project VARCHAR(80) DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(512)",
         ]
         if is_pg
         else [
@@ -70,6 +71,7 @@ async def _ensure_audit_session_columns(target_engine) -> None:
             "ALTER TABLE audit_sessions ADD COLUMN doc_context TEXT",
             "ALTER TABLE audit_sessions ADD COLUMN pinned BOOLEAN DEFAULT 0",
             "ALTER TABLE audit_sessions ADD COLUMN project VARCHAR(80) DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN avatar_url VARCHAR(512)",
         ]
     )
     for sql in stmts:
@@ -115,17 +117,30 @@ async def db_get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
             result = await db.execute(select(User).where(User.email == email.strip().lower()))
             u = result.scalar_one_or_none()
             if u:
-                return {"id": u.id, "username": u.username, "email": u.email, "role": u.role}
+                return {
+                    "id": u.id,
+                    "username": u.username,
+                    "email": u.email,
+                    "role": u.role,
+                    "avatar_url": getattr(u, "avatar_url", "") or "",
+                }
             return None
     except Exception as e:
         logger.warning(f"Không thể truy vấn user từ DB ({e})")
         return None
 
 
-async def db_upsert_user(email: str, username: str, role: Optional[str] = None, overwrite_name: bool = False) -> bool:
+async def db_upsert_user(
+    email: str,
+    username: str,
+    role: Optional[str] = None,
+    overwrite_name: bool = False,
+    avatar_url: Optional[str] = None,
+) -> bool:
     """Đồng bộ thông tin người dùng đã xác thực vào bảng users"""
     try:
         norm_email = email.strip().lower()[:128]
+        clean_avatar = (avatar_url or "").strip()[:512]
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(User).where(User.email == norm_email))
             existing = result.scalar_one_or_none()
@@ -134,8 +149,17 @@ async def db_upsert_user(email: str, username: str, role: Optional[str] = None, 
                     existing.role = role
                 if overwrite_name and username and username.strip():
                     existing.username = username.strip()[:64]
+                if clean_avatar:
+                    existing.avatar_url = clean_avatar
             else:
-                db.add(User(username=(username or norm_email.split("@")[0]).strip()[:64], email=norm_email, role=role or "lawyer"))
+                db.add(
+                    User(
+                        username=(username or norm_email.split("@")[0]).strip()[:64],
+                        email=norm_email,
+                        role=role or "lawyer",
+                        avatar_url=clean_avatar or None,
+                    )
+                )
             await db.commit()
             return True
     except Exception as e:
@@ -285,3 +309,195 @@ async def check_db_health() -> Dict[str, Any]:
             return {"status": "healthy", "engine": DB_URL.split("://")[0]}
     except Exception as e:
         return {"status": "unhealthy", "error": str(e)}
+
+
+# ================= USER WORKSPACE SETTINGS (ENCRYPTED BYOK KEYS & AGENT SKILLS) =================
+
+async def db_list_user_keys(owner_id: str) -> List[Dict[str, Any]]:
+    try:
+        async with AsyncSessionLocal() as db:
+            stmt = select(UserApiKey).where(UserApiKey.owner_id == owner_id).order_by(UserApiKey.created_at.desc())
+            rows = (await db.execute(stmt)).scalars().all()
+            return [
+                {
+                    "id": r.id,
+                    "provider": r.provider,
+                    "model_id": r.model_id,
+                    "base_url": r.base_url or "",
+                    "key_masked": r.key_masked,
+                    "created_at": float(r.created_at or 0.0),
+                }
+                for r in rows
+            ]
+    except Exception as e:
+        logger.warning("Không thể đọc user_api_keys (%s)", e)
+        return []
+
+
+async def db_add_user_key(
+    key_id: str,
+    owner_id: str,
+    provider: str,
+    model_id: str,
+    base_url: str,
+    encrypted_key: str,
+    key_masked: str,
+    created_at: float,
+) -> Dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        row = UserApiKey(
+            id=key_id,
+            owner_id=owner_id,
+            provider=provider[:32],
+            model_id=model_id[:128],
+            base_url=(base_url or "")[:256],
+            encrypted_key=encrypted_key,
+            key_masked=key_masked[:64],
+            created_at=created_at,
+        )
+        db.add(row)
+        await db.commit()
+    return {
+        "id": key_id,
+        "provider": provider[:32],
+        "model_id": model_id[:128],
+        "base_url": (base_url or "")[:256],
+        "key_masked": key_masked[:64],
+        "created_at": created_at,
+    }
+
+
+async def db_get_user_key_secret(owner_id: str, key_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        async with AsyncSessionLocal() as db:
+            stmt = select(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.owner_id == owner_id)
+            row = (await db.execute(stmt)).scalar_one_or_none()
+            if not row:
+                return None
+            return {
+                "id": row.id,
+                "provider": row.provider,
+                "model_id": row.model_id,
+                "base_url": row.base_url or "",
+                "encrypted_key": row.encrypted_key,
+            }
+    except Exception as e:
+        logger.warning("Không thể tải user_api_key (%s)", e)
+        return None
+
+
+async def db_delete_user_key(owner_id: str, key_id: str) -> bool:
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(delete(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.owner_id == owner_id))
+        await db.commit()
+        return bool(res.rowcount)
+
+
+async def db_clear_user_keys(owner_id: str) -> int:
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(delete(UserApiKey).where(UserApiKey.owner_id == owner_id))
+        await db.commit()
+        return int(res.rowcount or 0)
+
+
+async def db_list_user_agents(owner_id: str, include_content: bool = False) -> List[Dict[str, Any]]:
+    try:
+        async with AsyncSessionLocal() as db:
+            stmt = select(UserAgentSkill).where(UserAgentSkill.owner_id == owner_id).order_by(UserAgentSkill.created_at.desc())
+            rows = (await db.execute(stmt)).scalars().all()
+            out = []
+            for r in rows:
+                item = {
+                    "id": r.id,
+                    "name": r.name,
+                    "file_ext": r.file_ext,
+                    "size_bytes": int(r.size_bytes or 0),
+                    "enabled": bool(r.enabled),
+                    "created_at": float(r.created_at or 0.0),
+                }
+                if include_content:
+                    item["content"] = r.content or ""
+                out.append(item)
+            return out
+    except Exception as e:
+        logger.warning("Không thể đọc user_agent_skills (%s)", e)
+        return []
+
+
+async def db_add_user_agent(
+    agent_id: str,
+    owner_id: str,
+    name: str,
+    file_ext: str,
+    size_bytes: int,
+    content: str,
+    created_at: float,
+) -> Dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        row = UserAgentSkill(
+            id=agent_id,
+            owner_id=owner_id,
+            name=name[:200],
+            file_ext=file_ext[:16],
+            size_bytes=size_bytes,
+            content=content,
+            enabled=True,
+            created_at=created_at,
+        )
+        db.add(row)
+        await db.commit()
+    return {
+        "id": agent_id,
+        "name": name[:200],
+        "file_ext": file_ext[:16],
+        "size_bytes": size_bytes,
+        "enabled": True,
+        "created_at": created_at,
+    }
+
+
+async def db_toggle_user_agent(owner_id: str, agent_id: str, enabled: bool) -> bool:
+    async with AsyncSessionLocal() as db:
+        stmt = select(UserAgentSkill).where(UserAgentSkill.id == agent_id, UserAgentSkill.owner_id == owner_id)
+        row = (await db.execute(stmt)).scalar_one_or_none()
+        if not row:
+            return False
+        row.enabled = bool(enabled)
+        await db.commit()
+        return True
+
+
+async def db_delete_user_agent(owner_id: str, agent_id: str) -> bool:
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(delete(UserAgentSkill).where(UserAgentSkill.id == agent_id, UserAgentSkill.owner_id == owner_id))
+        await db.commit()
+        return bool(res.rowcount)
+
+
+async def db_clear_user_agents(owner_id: str) -> int:
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(delete(UserAgentSkill).where(UserAgentSkill.owner_id == owner_id))
+        await db.commit()
+        return int(res.rowcount or 0)
+
+
+async def db_get_active_agent_instructions(owner_id: str, max_chars: int = 14000) -> str:
+    """Gom nội dung các file Agent / Skill đang bật của user (cắt gọn an toàn tránh tràn context window)."""
+    agents = await db_list_user_agents(owner_id, include_content=True)
+    active = [a for a in agents if a.get("enabled") and (a.get("content") or "").strip()]
+    if not active:
+        return ""
+    per_file_budget = max(2500, max_chars // len(active))
+    blocks = []
+    total = 0
+    for a in active:
+        snippet = (a["content"] or "").strip()[:per_file_budget]
+        block = f"[AGENT / SKILL: {a['name']}]\n{snippet}"
+        if total + len(block) > max_chars:
+            remaining = max_chars - total
+            if remaining > 200:
+                blocks.append(block[:remaining])
+            break
+        blocks.append(block)
+        total += len(block)
+    return "\n\n".join(blocks)

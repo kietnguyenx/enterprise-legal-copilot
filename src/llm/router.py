@@ -5,7 +5,8 @@ Orchestrates intelligent model dispatching, cloud vs on-premise routing, and aut
 import logging
 import os
 import time
-from typing import Generator
+from typing import Any, Generator
+from src.llm.byok_provider import call_byok, stream_byok
 from src.llm.gemini_provider import call_gemini, stream_gemini, FALLBACK_MODELS
 from src.llm.ollama_provider import call_ollama, stream_ollama, check_ollama_status
 from src.llm.openrouter_provider import call_openrouter, stream_openrouter
@@ -60,8 +61,16 @@ def _format_user_friendly_error(errors: list[str]) -> str:
     )
 
 
-def call_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash", json_mode: bool = False) -> str:
-    """Hybrid Router: Tự động chuyển đổi giữa Gemini Cloud ↔ OpenRouter Cloud ↔ Ollama On-Premise."""
+def call_with_fallback(
+    prompt: str,
+    primary_model: str = "gemini-3.5-flash",
+    json_mode: bool = False,
+    byok: dict[str, Any] | None = None,
+) -> str:
+    """Hybrid Router: Tự động chuyển đổi giữa BYOK cá nhân hoặc Gemini Cloud ↔ OpenRouter Cloud ↔ Ollama On-Premise."""
+    if byok and byok.get("api_key"):
+        return call_byok(prompt, byok=byok, json_mode=json_mode)
+
     errors: list[str] = []
     tried_openrouter: set[str] = set()
     tried_ollama = False
@@ -129,8 +138,16 @@ def call_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash", jso
     raise AllProvidersUnavailableError(_format_user_friendly_error(errors))
 
 
-def stream_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash") -> Generator[str, None, None]:
-    """Hybrid Router Streaming: Stream token mượt và tự động failover Gemini Cloud ↔ OpenRouter Cloud ↔ Ollama."""
+def stream_with_fallback(
+    prompt: str,
+    primary_model: str = "gemini-3.5-flash",
+    byok: dict[str, Any] | None = None,
+) -> Generator[str, None, None]:
+    """Hybrid Router Streaming: Stream token mượt từ BYOK cá nhân hoặc tự động failover Gemini ↔ OpenRouter ↔ Ollama."""
+    if byok and byok.get("api_key"):
+        yield from stream_byok(prompt, byok=byok)
+        return
+
     errors: list[str] = []
     tried_openrouter: set[str] = set()
     tried_ollama = False

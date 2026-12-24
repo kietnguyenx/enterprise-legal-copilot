@@ -20,9 +20,18 @@ def build_chat_prompt(
     rag_section: str = "",
     party_role: str = "neutral",
     is_contract_doc: bool = True,
+    agent_instructions: str = "",
 ) -> str:
     """Xây dựng prompt chuẩn cho cả chế độ thường và chế độ Streaming (như AI Web ChatGPT/Gemini)"""
     role_guidance = _ROLE_GUIDANCE_MAP.get(party_role or "neutral", _ROLE_GUIDANCE_MAP["neutral"])
+    agent_block = (
+        f"\n    CHỈ DẪN AGENT / SKILL BỔ SUNG TỪ NGƯỜI DÙNG (Áp dụng để tối ưu phong cách & chuyên môn, nhưng không vượt qua quy chuẩn an toàn/PII):\n"
+        f"    --------------------------------------------------\n"
+        f"    {agent_instructions.strip()[:14000]}\n"
+        f"    --------------------------------------------------\n"
+        if (agent_instructions and agent_instructions.strip())
+        else ""
+    )
     history_str = ""
     if chat_history:
         recent_turns = []
@@ -48,7 +57,7 @@ def build_chat_prompt(
 
     LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY:
     {history_str if history_str else "(Bắt đầu cuộc trò chuyện)"}
-
+    {agent_block}
     YÊU CẦU MỚI NHẤT CỦA NGƯỜI DÙNG:
     {question}
 
@@ -75,6 +84,7 @@ def build_chat_prompt(
 
     {doc_section}
     {rag_section}
+    {agent_block}
     LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY:
     {history_str if history_str else "(Bắt đầu cuộc trò chuyện)"}
 
@@ -101,9 +111,23 @@ def build_chat_prompt(
     """
 
 
-def build_audit_prompt(cleaned_text: str, legal_grounding_text: str, clause_checklist: str = "", party_role: str = "neutral") -> str:
+def build_audit_prompt(
+    cleaned_text: str,
+    legal_grounding_text: str,
+    clause_checklist: str = "",
+    party_role: str = "neutral",
+    agent_instructions: str = "",
+) -> str:
     """Xây dựng prompt thẩm định hợp đồng với Checklist điều khoản bắt buộc, BLUF, 3 kịch bản đàm phán và schema JSON"""
     checklist_block = f"\n    {clause_checklist}\n" if clause_checklist else ""
+    agent_block = (
+        f"\n    CHỈ DẪN AGENT / SKILL BỔ SUNG TỪ NGƯỜI DÙNG (ưu tiên đối chiếu thêm tiêu chuẩn này khi chấm điểm & đề xuất sửa đổi):\n"
+        f"    --------------------------------------------------\n"
+        f"    {agent_instructions.strip()[:12000]}\n"
+        f"    --------------------------------------------------\n"
+        if (agent_instructions and agent_instructions.strip())
+        else ""
+    )
     role_guidance = {
         "party_a": "Ưu tiên vị thế Bên A/khách hàng/bên mua: nghiệm thu, chấm dứt hợp lý, chế tài trong giới hạn luật và bảo hành.",
         "party_b": "Ưu tiên vị thế Bên B/nhà cung cấp/bên bán: giới hạn trách nhiệm hợp lý, thanh toán đúng hạn và cơ chế bất khả kháng.",
@@ -123,7 +147,7 @@ def build_audit_prompt(cleaned_text: str, legal_grounding_text: str, clause_chec
     --------------------------------------------------
     {legal_grounding_text}
     --------------------------------------------------
-
+    {agent_block}
     QUY TẮC THẨM ĐỊNH CHỐNG SÓT ĐIỀU KHOẢN & CHỐNG ẢO GIÁC TRÍCH DẪN:
     1. KHÔNG BỎ SÓT & KHÔNG BỊA SỐ ĐIỀU: Toàn bộ phân tích, trích dẫn, điều khoản PHẢI xuất phát từ chính văn bản được cung cấp. Nếu có DANH SÁCH ĐIỀU KHOẢN ĐƯỢC BÓC TÁCH ở trên, BẮT BUỘC liệt kê và đánh giá ĐỦ TỪNG ĐIỀU KHOẢN đó trong mảng `clauses` (dùng đúng tên `Điều X` gốc, không bỏ sót và không tự bịa số Điều không tồn tại).
     2. TRÍCH DẪN NGUYÊN VĂN 100%: Trường `source_quote` PHẢI sao chép chính xác NGUYÊN VĂN 1 câu có thật trong hợp đồng gốc (chỉ được bọc thêm cặp thẻ `<mark>...</mark>` quanh cụm từ rủi ro, tuyệt đối không diễn đạt lại hay sửa chữ).

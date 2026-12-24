@@ -55,7 +55,18 @@
   function fetch(url, options = {}) {
     if (typeof url === 'string' && url.startsWith('/api/')) {
       const nextOpts = Object.assign({}, options);
-      nextOpts.headers = getAuthHeaders(options.headers || {});
+      const hdrs = getAuthHeaders(options.headers || {});
+      // Với khách chưa đăng nhập dùng model BYOK: đính kèm key qua HTTPS header cho từng lượt (không lưu DB)
+      if (!isUserAuthenticated && typeof selectedModel === 'string' && selectedModel.startsWith('byok:')) {
+        const kid = selectedModel.slice(5);
+        const rec = workspaceKeysCache.find(k => k.id === kid);
+        if (rec && rec.raw_key) {
+          hdrs['X-BYOK-Api-Key'] = rec.raw_key;
+          hdrs['X-BYOK-Model'] = rec.model_id || '';
+          if (rec.base_url) hdrs['X-BYOK-Base-Url'] = rec.base_url;
+        }
+      }
+      nextOpts.headers = hdrs;
       return _nativeFetch(url, nextOpts);
     }
     return _nativeFetch(url, options);
@@ -63,6 +74,38 @@
 
   let currentSessionId = null;
   let selectedModel = 'gemini-3.5-flash';
+  let defaultModelsCache = [];
+  let workspaceKeysCache = [];
+  let workspaceAgentsCache = [];
+  let isUserAuthenticated = false;
+
+  const GUEST_KEYS_STORAGE = 'securedoc_guest_byok_keys_v1';
+  const GUEST_AGENTS_STORAGE = 'securedoc_guest_agents_v1';
+
+  function loadGuestKeys() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(GUEST_KEYS_STORAGE) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) { return []; }
+  }
+  function saveGuestKeys(list) {
+    try { localStorage.setItem(GUEST_KEYS_STORAGE, JSON.stringify(list || [])); } catch (e) {}
+  }
+  function loadGuestAgents() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(GUEST_AGENTS_STORAGE) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) { return []; }
+  }
+  function saveGuestAgents(list) {
+    try { localStorage.setItem(GUEST_AGENTS_STORAGE, JSON.stringify(list || [])); } catch (e) {}
+  }
+  function getGuestActiveAgentPrompt() {
+    if (isUserAuthenticated) return '';
+    const active = workspaceAgentsCache.filter(a => a && a.enabled && a.content);
+    if (!active.length) return '';
+    return active.map(a => `[AGENT / SKILL: ${a.name}]\n${String(a.content).slice(0, 5000)}`).join('\n\n').slice(0, 14000);
+  }
   const partyRoleSelect = document.getElementById('audit-party-role');
   const homePartyRoleSelect = document.getElementById('home-party-role');
   const ROLE_LABELS = {
@@ -194,47 +237,105 @@
   const studioMissingList = document.getElementById('studio-missing-list');
   const studioFaqList = document.getElementById('studio-faq-list');
 
-  // ================= 2. MODEL SELECTION =================
+  // ================= 2. MODEL SELECTION (DEFAULT + YOUR MODELS BYOK) =================
+  function getDisplayLabelForModelId(modelId) {
+    if (typeof modelId === 'string' && modelId.startsWith('byok:')) {
+      const kid = modelId.slice(5);
+      const rec = workspaceKeysCache.find(k => k.id === kid);
+      if (rec) return rec.model_id;
+    }
+    const chosen = defaultModelsCache.find(m => m.id === modelId);
+    return chosen ? String(chosen.label || chosen.id).replace(/^✦\s*/, '') : String(modelId || 'Gemini 3.5 Flash');
+  }
+
+  function renderAllModelMenus() {
+    const models = defaultModelsCache || [];
+    const byokList = workspaceKeysCache || [];
+
+    // Nếu model BYOK đang chọn vừa bị xóa thì tự quay về model mặc định
+    if (typeof selectedModel === 'string' && selectedModel.startsWith('byok:')) {
+      const kid = selectedModel.slice(5);
+      if (!byokList.some(k => k.id === kid) && models.length) {
+        const fallback = models.find(m => m.available !== false) || models[0];
+        selectedModel = fallback.id;
+      }
+    }
+
+    const curTitle = getDisplayLabelForModelId(selectedModel);
+    if (homeModelLabel) homeModelLabel.textContent = curTitle;
+    if (auditModelLabel) auditModelLabel.textContent = curTitle;
+
+    const renderMenu = (menuEl) => {
+      if (!menuEl) return;
+      const defaultHtml = models.map(m => `
+        <div class="dropdown-item ${m.id === selectedModel ? 'active' : ''} ${m.available === false ? 'disabled' : ''}" style="${m.available === false ? 'opacity:.45;cursor:not-allowed;' : ''}" data-model="${escapeHtml(m.id)}" aria-disabled="${m.available === false}">
+          ✦ ${escapeHtml(String(m.label || m.id).replace(/^✦\s*/, ''))}
+        </div>
+      `).join('');
+
+      const byokHtml = byokList.length
+        ? `
+          <div class="model-menu-sep"></div>
+          <div class="model-menu-group-lbl">Your Models (BYOK)</div>
+          ${byokList.map(k => {
+            const bid = `byok:${k.id}`;
+            return `
+              <div class="dropdown-item model-menu-byok-row ${bid === selectedModel ? 'active' : ''}" data-model="${escapeHtml(bid)}" title="${escapeHtml(k.provider.toUpperCase())} · ${escapeHtml(k.key_masked || '')}">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">✦ ${escapeHtml(k.model_id)}</span>
+                <span class="model-menu-byok-dot" aria-hidden="true"></span>
+              </div>
+            `;
+          }).join('')}
+        `
+        : '';
+
+      const footerHtml = `
+        <div class="model-menu-sep"></div>
+        <button type="button" class="model-menu-connect-btn" data-open-ws-keys="1">+ Connect API Key…</button>
+      `;
+
+      menuEl.innerHTML = `<div class="model-menu-group-lbl">Default Models</div>${defaultHtml}${byokHtml}${footerHtml}`;
+
+      menuEl.querySelectorAll('.dropdown-item[data-model]').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (el.getAttribute('aria-disabled') === 'true') return;
+          selectedModel = el.dataset.model;
+          const title = getDisplayLabelForModelId(selectedModel);
+          if (homeModelLabel) homeModelLabel.textContent = title;
+          if (auditModelLabel) auditModelLabel.textContent = title;
+          document.querySelectorAll('.model-dropdown-menu .dropdown-item').forEach(it => {
+            it.classList.toggle('active', it.dataset.model === selectedModel);
+          });
+          closeAllMenus();
+        });
+      });
+
+      const connectBtn = menuEl.querySelector('[data-open-ws-keys]');
+      if (connectBtn) {
+        connectBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeAllMenus();
+          if (typeof openWorkspaceSettingsModal === 'function') openWorkspaceSettingsModal('keys');
+        });
+      }
+    };
+
+    renderMenu(homeModelMenu);
+    renderMenu(auditModelMenu);
+  }
+
   async function initModels() {
     try {
       const res = await fetch('/api/models');
       const models = await res.json();
       if (!Array.isArray(models) || !models.length) return;
-
-      const renderMenu = (menuEl, labelEl) => {
-        if (!menuEl) return;
-        menuEl.innerHTML = models.map(m => `
-          <div class="dropdown-item ${m.id === selectedModel ? 'active' : ''} ${m.available === false ? 'disabled' : ''}" style="${m.available === false ? 'opacity:.45;cursor:not-allowed;' : ''}" data-model="${m.id}" aria-disabled="${m.available === false}">
-            ✦ ${escapeHtml(String(m.label || m.id).replace(/^✦\s*/, ''))}
-          </div>
-        `).join('');
-
-        menuEl.querySelectorAll('.dropdown-item').forEach(el => {
-          el.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (el.getAttribute('aria-disabled') === 'true') return;
-            selectedModel = el.dataset.model;
-            const chosen = models.find(m => m.id === selectedModel);
-            const title = chosen ? String(chosen.label || chosen.id).replace(/^✦\s*/, '') : selectedModel;
-            if (homeModelLabel) homeModelLabel.textContent = title;
-            if (auditModelLabel) auditModelLabel.textContent = title;
-
-            document.querySelectorAll('.model-dropdown-menu .dropdown-item').forEach(it => {
-              it.classList.toggle('active', it.dataset.model === selectedModel);
-            });
-            closeAllMenus();
-          });
-        });
-      };
-
-      renderMenu(homeModelMenu, homeModelLabel);
-      renderMenu(auditModelMenu, auditModelLabel);
-
+      defaultModelsCache = models;
       const def = models.find(m => m.available !== false) || models[0];
-      selectedModel = def.id;
-      const defTitle = String(def.label || def.id).replace(/^✦\s*/, '');
-      if (homeModelLabel) homeModelLabel.textContent = defTitle;
-      if (auditModelLabel) auditModelLabel.textContent = defTitle;
+      if (!selectedModel || (!selectedModel.startsWith('byok:') && !models.some(m => m.id === selectedModel))) {
+        selectedModel = def.id;
+      }
+      renderAllModelMenus();
     } catch (e) {
       console.warn('Cannot load models:', e);
     }
@@ -2030,6 +2131,8 @@
       if (stagedId) payload.staged_id = stagedId;
       if (opts && opts.bypassCache) payload.bypass_cache = true;
       if (opts && opts.regenerate) payload.regenerate = true;
+      const guestAgentPrompt = getGuestActiveAgentPrompt();
+      if (guestAgentPrompt) payload.agent_instructions = guestAgentPrompt;
 
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -2978,9 +3081,387 @@
     }
   }
 
+  // ================= 9B. WORKSPACE SETTINGS (BYOK API KEYS & AGENTS / SKILLS) =================
+  const wsSettingsDialog = document.getElementById('workspace-settings-dialog');
+  const wsSettingsClose = document.getElementById('ws-settings-close');
+  const wsSettingsDone = document.getElementById('ws-settings-done');
+  const wsInpKey = document.getElementById('ws-inp-apikey');
+  const wsInpModel = document.getElementById('ws-inp-modelid');
+  const wsInpBaseUrl = document.getElementById('ws-inp-baseurl');
+  const wsBaseUrlWrap = document.getElementById('ws-baseurl-wrap');
+  const wsBtnToggleBaseUrl = document.getElementById('ws-btn-toggle-baseurl');
+  const wsAutoBadge = document.getElementById('ws-auto-provider-badge');
+  const wsSyncCaption = document.getElementById('ws-sync-caption');
+  const wsKeyErr = document.getElementById('ws-key-error');
+  const wsBtnAddKey = document.getElementById('ws-btn-add-key');
+  const wsBtnClearKeys = document.getElementById('ws-btn-clear-keys');
+  const wsKeysCount = document.getElementById('ws-keys-count');
+  const wsKeysList = document.getElementById('ws-keys-list');
+  const wsAgentDropzone = document.getElementById('ws-agent-dropzone');
+  const wsInpAgentFile = document.getElementById('ws-inp-agent-file');
+  const wsAgentErr = document.getElementById('ws-agent-error');
+  const wsAgentsCount = document.getElementById('ws-agents-count');
+  const wsAgentsList = document.getElementById('ws-agents-list');
+  const wsBtnClearAgents = document.getElementById('ws-btn-clear-agents');
+
+  const WS_PROVIDER_META = {
+    openai: { label: 'OpenAI', model: 'gpt-4o' },
+    anthropic: { label: 'Anthropic', model: 'claude-sonnet-4-20250514' },
+    gemini: { label: 'Gemini', model: 'gemini-2.5-pro' },
+    openrouter: { label: 'OpenRouter', model: 'anthropic/claude-sonnet-4' },
+    custom: { label: 'Custom', model: 'deepseek-chat' },
+  };
+
+  function detectProviderClient(key, baseUrl = '') {
+    const k = String(key || '').trim();
+    if (String(baseUrl || '').trim()) return 'custom';
+    if (!k) return null;
+    if (k.startsWith('sk-ant-')) return 'anthropic';
+    if (k.startsWith('sk-or-')) return 'openrouter';
+    if (k.startsWith('AIza')) return 'gemini';
+    if (k.startsWith('sk-')) return 'openai';
+    return 'custom';
+  }
+
+  function maskKeyClient(k) {
+    const s = String(k || '').trim();
+    if (s.length <= 10) return '••••••••';
+    const pre = (s.startsWith('sk-ant-') || s.startsWith('sk-proj') || s.startsWith('sk-or-')) ? 7 : 5;
+    return `${s.slice(0, pre)}••••${s.slice(-4)}`;
+  }
+
+  function syncWsAutoDetect() {
+    if (!wsInpKey || !wsAutoBadge) return;
+    const prov = detectProviderClient(wsInpKey.value, wsInpBaseUrl ? wsInpBaseUrl.value : '');
+    if (prov && WS_PROVIDER_META[prov]) {
+      wsAutoBadge.textContent = `Auto: ${WS_PROVIDER_META[prov].label}`;
+      wsAutoBadge.classList.add('is-detected');
+      if (wsInpModel && !wsInpModel.dataset.userEdited) {
+        wsInpModel.value = WS_PROVIDER_META[prov].model;
+      }
+      if (prov === 'custom' && wsBaseUrlWrap) wsBaseUrlWrap.hidden = false;
+    } else {
+      wsAutoBadge.textContent = 'Auto-detect';
+      wsAutoBadge.classList.remove('is-detected');
+    }
+  }
+
+  function switchWsSettingsTab(tabName) {
+    const isKeys = tabName !== 'agents';
+    document.querySelectorAll('.ws-settings-tab[data-ws-tab]').forEach(t => {
+      const active = t.dataset.wsTab === (isKeys ? 'keys' : 'agents');
+      t.classList.toggle('is-active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    const pKeys = document.getElementById('ws-pane-keys');
+    const pAgents = document.getElementById('ws-pane-agents');
+    if (pKeys) pKeys.hidden = !isKeys;
+    if (pAgents) pAgents.hidden = isKeys;
+  }
+
+  function renderWorkspaceKeysList() {
+    if (!wsKeysList) return;
+    if (wsKeysCount) wsKeysCount.textContent = `Connected Keys (${workspaceKeysCache.length})`;
+    if (wsSyncCaption) {
+      wsSyncCaption.textContent = isUserAuthenticated
+        ? 'Encrypted (AES) & synced to your account.'
+        : 'Saved on this browser (sign in to sync across devices).';
+    }
+    if (!workspaceKeysCache.length) {
+      wsKeysList.innerHTML = `<div class="ws-empty-box">No custom keys added — using default system models.</div>`;
+      return;
+    }
+    wsKeysList.innerHTML = workspaceKeysCache.map(item => {
+      const provLbl = (WS_PROVIDER_META[item.provider]?.label) || item.provider || 'Custom';
+      return `
+        <div class="ws-item-row">
+          <div class="ws-item-left">
+            <span class="model-menu-byok-dot" aria-hidden="true"></span>
+            <div class="ws-item-main">
+              <div class="ws-item-top">
+                <span class="ws-item-name ws-item-name--mono">${escapeHtml(item.model_id)}</span>
+                <span class="ws-item-tag">${escapeHtml(provLbl)}</span>
+              </div>
+              <span class="ws-item-sub">${escapeHtml(item.key_masked || '••••••••')}</span>
+            </div>
+          </div>
+          <button type="button" class="ws-del-btn" data-ws-del-key="${escapeHtml(item.id)}">Delete</button>
+        </div>
+      `;
+    }).join('');
+
+    wsKeysList.querySelectorAll('[data-ws-del-key]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const kid = btn.dataset.wsDelKey;
+        if (!kid) return;
+        if (isUserAuthenticated) {
+          await fetch(`/api/workspace/keys/${encodeURIComponent(kid)}`, { method: 'DELETE' });
+        }
+        workspaceKeysCache = workspaceKeysCache.filter(x => x.id !== kid);
+        if (!isUserAuthenticated) saveGuestKeys(workspaceKeysCache);
+        renderWorkspaceKeysList();
+        renderAllModelMenus();
+      });
+    });
+  }
+
+  function renderWorkspaceAgentsList() {
+    if (!wsAgentsList) return;
+    const activeCnt = workspaceAgentsCache.filter(a => a.enabled).length;
+    if (wsAgentsCount) wsAgentsCount.textContent = `Imported Agents (${activeCnt} active)`;
+    if (!workspaceAgentsCache.length) {
+      wsAgentsList.innerHTML = `<div class="ws-empty-box">No Agent or Skill files imported yet.</div>`;
+      return;
+    }
+    wsAgentsList.innerHTML = workspaceAgentsCache.map(a => {
+      const sizeText = formatClientBytes(a.size_bytes || 0) || '1 KB';
+      return `
+        <div class="ws-item-row">
+          <div class="ws-item-left">
+            <span class="ws-item-ext">${escapeHtml(a.file_ext || 'MD')}</span>
+            <div class="ws-item-main">
+              <span class="ws-item-name" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</span>
+              <span class="ws-item-sub">${escapeHtml(sizeText)}</span>
+            </div>
+          </div>
+          <div class="ws-item-actions">
+            <button type="button" class="ws-toggle ${a.enabled ? 'is-on' : ''}" data-ws-tog-agent="${escapeHtml(a.id)}" role="switch" aria-checked="${a.enabled ? 'true' : 'false'}" aria-label="Toggle ${escapeHtml(a.name)}"></button>
+            <button type="button" class="ws-del-btn" data-ws-del-agent="${escapeHtml(a.id)}">Delete</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    wsAgentsList.querySelectorAll('[data-ws-tog-agent]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const aid = btn.dataset.wsTogAgent;
+        const target = workspaceAgentsCache.find(x => x.id === aid);
+        if (!target) return;
+        const nextEnabled = !target.enabled;
+        target.enabled = nextEnabled;
+        renderWorkspaceAgentsList();
+        if (isUserAuthenticated) {
+          await fetch(`/api/workspace/agents/${encodeURIComponent(aid)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: nextEnabled }),
+          });
+        } else {
+          saveGuestAgents(workspaceAgentsCache);
+        }
+      });
+    });
+
+    wsAgentsList.querySelectorAll('[data-ws-del-agent]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const aid = btn.dataset.wsDelAgent;
+        if (!aid) return;
+        if (isUserAuthenticated) {
+          await fetch(`/api/workspace/agents/${encodeURIComponent(aid)}`, { method: 'DELETE' });
+        }
+        workspaceAgentsCache = workspaceAgentsCache.filter(x => x.id !== aid);
+        if (!isUserAuthenticated) saveGuestAgents(workspaceAgentsCache);
+        renderWorkspaceAgentsList();
+      });
+    });
+  }
+
+  async function loadWorkspaceSettings() {
+    if (isUserAuthenticated) {
+      try {
+        const res = await fetch('/api/workspace/settings');
+        if (res.ok) {
+          const data = await res.json();
+          workspaceKeysCache = Array.isArray(data.keys) ? data.keys : [];
+          workspaceAgentsCache = Array.isArray(data.agents) ? data.agents : [];
+        }
+      } catch (e) {}
+    } else {
+      workspaceKeysCache = loadGuestKeys();
+      workspaceAgentsCache = loadGuestAgents();
+    }
+    renderWorkspaceKeysList();
+    renderWorkspaceAgentsList();
+    renderAllModelMenus();
+  }
+
+  function openWorkspaceSettingsModal(defaultTab = 'keys') {
+    if (!wsSettingsDialog) return;
+    document.querySelectorAll('.user-profile-dropdown').forEach(d => { d.style.display = 'none'; });
+    document.querySelectorAll('.chevron-icon').forEach(c => { c.style.transform = 'rotate(0deg)'; });
+    if (wsKeyErr) { wsKeyErr.hidden = true; wsKeyErr.textContent = ''; }
+    if (wsAgentErr) { wsAgentErr.hidden = true; wsAgentErr.textContent = ''; }
+    switchWsSettingsTab(defaultTab);
+    renderWorkspaceKeysList();
+    renderWorkspaceAgentsList();
+    if (!wsSettingsDialog.open) wsSettingsDialog.showModal();
+    loadWorkspaceSettings();
+  }
+
+  async function handleAddWorkspaceKey() {
+    if (!wsInpKey) return;
+    const rawKey = wsInpKey.value.trim();
+    const baseUrl = wsInpBaseUrl ? wsInpBaseUrl.value.trim() : '';
+    const prov = detectProviderClient(rawKey, baseUrl) || 'custom';
+    const modelId = (wsInpModel ? wsInpModel.value.trim() : '') || (WS_PROVIDER_META[prov]?.model || 'gpt-4o');
+
+    if (wsKeyErr) { wsKeyErr.hidden = true; wsKeyErr.textContent = ''; }
+    if (rawKey.length < 8) {
+      if (wsKeyErr) { wsKeyErr.hidden = false; wsKeyErr.textContent = 'Please paste a valid API key.'; }
+      return;
+    }
+
+    if (wsBtnAddKey) wsBtnAddKey.disabled = true;
+    try {
+      if (isUserAuthenticated) {
+        const res = await fetch('/api/workspace/keys', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: rawKey, model_id: modelId, base_url: baseUrl }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || 'Could not save API key');
+        workspaceKeysCache.unshift(data);
+      } else {
+        workspaceKeysCache.unshift({
+          id: `gk_${Date.now().toString(36)}`,
+          provider: prov,
+          model_id: modelId,
+          base_url: baseUrl,
+          raw_key: rawKey,
+          key_masked: maskKeyClient(rawKey),
+        });
+        saveGuestKeys(workspaceKeysCache);
+      }
+      wsInpKey.value = '';
+      if (wsInpModel) { wsInpModel.value = ''; wsInpModel.dataset.userEdited = ''; }
+      if (wsInpBaseUrl) wsInpBaseUrl.value = '';
+      syncWsAutoDetect();
+      renderWorkspaceKeysList();
+      renderAllModelMenus();
+    } catch (err) {
+      if (wsKeyErr) { wsKeyErr.hidden = false; wsKeyErr.textContent = err.message || 'Error saving key'; }
+    } finally {
+      if (wsBtnAddKey) wsBtnAddKey.disabled = false;
+    }
+  }
+
+  async function handleImportAgentFile(file) {
+    if (!file) return;
+    if (wsAgentErr) { wsAgentErr.hidden = true; wsAgentErr.textContent = ''; }
+    const name = file.name || 'agent.md';
+    if (!/\.(md|txt|json|ya?ml)$/i.test(name)) {
+      if (wsAgentErr) { wsAgentErr.hidden = false; wsAgentErr.textContent = 'Only .md, .txt, .json, .yaml, .yml files are supported.'; }
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      if (wsAgentErr) { wsAgentErr.hidden = false; wsAgentErr.textContent = 'File exceeds the 2 MB limit.'; }
+      return;
+    }
+
+    try {
+      if (isUserAuthenticated) {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch('/api/workspace/agents', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || 'Could not import file');
+        workspaceAgentsCache.unshift(data);
+      } else {
+        const text = await file.text();
+        if (!text.trim()) throw new Error('File is empty.');
+        const ext = (name.split('.').pop() || 'MD').toUpperCase();
+        workspaceAgentsCache.unshift({
+          id: `ga_${Date.now().toString(36)}`,
+          name,
+          file_ext: ext,
+          size_bytes: file.size,
+          content: text,
+          enabled: true,
+        });
+        saveGuestAgents(workspaceAgentsCache);
+      }
+      renderWorkspaceAgentsList();
+    } catch (err) {
+      if (wsAgentErr) { wsAgentErr.hidden = false; wsAgentErr.textContent = err.message || 'Could not import file'; }
+    }
+  }
+
+  function initWorkspaceSettings() {
+    document.querySelectorAll('.btn-open-workspace-settings').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openWorkspaceSettingsModal('keys');
+      });
+    });
+    document.querySelectorAll('.ws-settings-tab[data-ws-tab]').forEach(tab => {
+      tab.addEventListener('click', () => switchWsSettingsTab(tab.dataset.wsTab));
+    });
+    if (wsSettingsClose && wsSettingsDialog) wsSettingsClose.addEventListener('click', () => wsSettingsDialog.close());
+    if (wsSettingsDone && wsSettingsDialog) wsSettingsDone.addEventListener('click', () => wsSettingsDialog.close());
+    if (wsInpKey) wsInpKey.addEventListener('input', syncWsAutoDetect);
+    if (wsInpBaseUrl) wsInpBaseUrl.addEventListener('input', syncWsAutoDetect);
+    if (wsInpModel) wsInpModel.addEventListener('input', () => { wsInpModel.dataset.userEdited = wsInpModel.value ? '1' : ''; });
+    if (wsBtnToggleBaseUrl && wsBaseUrlWrap) {
+      wsBtnToggleBaseUrl.addEventListener('click', () => { wsBaseUrlWrap.hidden = !wsBaseUrlWrap.hidden; });
+    }
+    if (wsBtnAddKey) wsBtnAddKey.addEventListener('click', handleAddWorkspaceKey);
+    if (wsBtnClearKeys) {
+      wsBtnClearKeys.addEventListener('click', async () => {
+        if (!workspaceKeysCache.length) return;
+        if (isUserAuthenticated) await fetch('/api/workspace/keys', { method: 'DELETE' });
+        workspaceKeysCache = [];
+        if (!isUserAuthenticated) saveGuestKeys([]);
+        renderWorkspaceKeysList();
+        renderAllModelMenus();
+      });
+    }
+    if (wsInpAgentFile) {
+      wsInpAgentFile.addEventListener('change', () => {
+        if (wsInpAgentFile.files && wsInpAgentFile.files[0]) {
+          handleImportAgentFile(wsInpAgentFile.files[0]);
+          wsInpAgentFile.value = '';
+        }
+      });
+    }
+    if (wsAgentDropzone) {
+      ['dragenter', 'dragover'].forEach(ev => wsAgentDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        wsAgentDropzone.classList.add('is-dragover');
+      }));
+      ['dragleave', 'drop'].forEach(ev => wsAgentDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        wsAgentDropzone.classList.remove('is-dragover');
+      }));
+      wsAgentDropzone.addEventListener('drop', (e) => {
+        if (e.dataTransfer?.files?.[0]) handleImportAgentFile(e.dataTransfer.files[0]);
+      });
+    }
+    if (wsBtnClearAgents) {
+      wsBtnClearAgents.addEventListener('click', async () => {
+        if (!workspaceAgentsCache.length) return;
+        if (isUserAuthenticated) await fetch('/api/workspace/agents', { method: 'DELETE' });
+        workspaceAgentsCache = [];
+        if (!isUserAuthenticated) saveGuestAgents([]);
+        renderWorkspaceAgentsList();
+      });
+    }
+    if (wsSettingsDialog && !('closedBy' in HTMLDialogElement.prototype)) {
+      const isOut = (e) => {
+        const r = wsSettingsDialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let downOut = false;
+      wsSettingsDialog.addEventListener('pointerdown', (e) => { downOut = isOut(e); });
+      wsSettingsDialog.addEventListener('pointerup', (e) => { if (downOut && isOut(e)) wsSettingsDialog.close(); });
+    }
+  }
+
   // ================= STARTUP =================
   initModels();
   initSystemInspector();
+  initWorkspaceSettings();
 
   // Chuyển Tab Chat / Thẩm định trên màn hình điện thoại
   const auditViewEl = document.getElementById('audit');
@@ -3053,7 +3534,11 @@
       return r.ok ? r.json() : null;
     })
     .then(me => {
-      if (!me) return;
+      if (!me) {
+        loadWorkspaceSettings();
+        return;
+      }
+      isUserAuthenticated = Boolean(me.is_authenticated);
       if (me.role === 'admin') {
         document.querySelectorAll('.btn-open-inspector').forEach(btn => {
           btn.classList.add('is-admin-visible');
@@ -3073,7 +3558,7 @@
           });
         }
       }
-      // Đồng bộ lại tên thật & vai trò từ Database (tránh bị sai tên thành tiền tố email hoặc kẹt trạng thái Khách)
+      // Đồng bộ lại tên thật, ảnh đại diện Google & vai trò từ Database
       if (me.is_authenticated && me.name && me.email) {
         try {
           const raw = localStorage.getItem('securedoc_user');
@@ -3083,8 +3568,15 @@
             ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
             : me.name.slice(0, 2).toUpperCase();
           const roleLabel = me.role === 'admin' ? 'Quản trị viên (Admin)' : (cur.role || 'Chuyên viên Pháp chế');
-          if (cur.name !== me.name || cur.email !== me.email || cur.role !== roleLabel) {
-            const updated = Object.assign({}, cur, { name: me.name, email: me.email, avatar, role: roleLabel });
+          const nextAvatarUrl = me.avatar_url || cur.avatar_url || '';
+          if (cur.name !== me.name || cur.email !== me.email || cur.role !== roleLabel || cur.avatar_url !== nextAvatarUrl) {
+            const updated = Object.assign({}, cur, {
+              name: me.name,
+              email: me.email,
+              avatar,
+              avatar_url: nextAvatarUrl,
+              role: roleLabel,
+            });
             localStorage.setItem('securedoc_user', JSON.stringify(updated));
           }
           if (typeof window.syncCurrentUserProfile === 'function') {
@@ -3092,8 +3584,9 @@
           }
         } catch (e) {}
       }
+      loadWorkspaceSettings();
     })
-    .catch(() => {});
+    .catch(() => { loadWorkspaceSettings(); });
   loadSessions().then(() => {
     window.__securedocSessionCount = sessionsCache.length;
     if (typeof window.updateDynamicGreeting === 'function') {

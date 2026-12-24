@@ -1143,3 +1143,103 @@ def test_pgvector_store_ddl_and_health_integrations_reporting(monkeypatch):
     assert "sentry_enabled" in body["integrations"]
     assert "mistral_ocr_enabled" in body["integrations"]
     assert "pgvector" in body["integrations"]
+
+
+def test_crypto_vault_fernet_encryption_and_provider_autodetect():
+    from src.crypto_vault import detect_provider_from_key, encrypt_secret, decrypt_secret, mask_api_key
+
+    assert detect_provider_from_key("sk-proj-abc1234567890") == "openai"
+    assert detect_provider_from_key("sk-ant-api03-abcdef12345") == "anthropic"
+    assert detect_provider_from_key("AIzaSyDummyKey123456789") == "gemini"
+    assert detect_provider_from_key("sk-or-v1-abcdef123456") == "openrouter"
+    assert detect_provider_from_key("sk-any", base_url="https://api.deepseek.com/v1") == "custom"
+
+    raw = "sk-proj-supersecret99887766"
+    token = encrypt_secret(raw)
+    assert raw not in token
+    assert decrypt_secret(token) == raw
+    masked = mask_api_key(raw)
+    assert "••••" in masked
+    assert masked.endswith("7766")
+    assert "supersecret" not in masked
+
+
+def test_workspace_encrypted_byok_keys_agent_skills_and_chat_routing(monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import app
+    from src.llm import router as router_mod
+
+    user_a = {"X-User-Email": "alice.byok@securedoc.ai", "X-User-Name": "Alice"}
+    user_b = {"X-User-Email": "bob.byok@securedoc.ai", "X-User-Name": "Bob"}
+
+    with TestClient(app) as client:
+        # Clean slate for Alice
+        client.delete("/api/workspace/keys", headers=user_a)
+        client.delete("/api/workspace/agents", headers=user_a)
+
+        # 1. Add BYOK key (auto-detect Anthropic)
+        add_res = client.post(
+            "/api/workspace/keys",
+            json={"api_key": "sk-ant-api03-testkey99881122", "model_id": "claude-sonnet-4-20250514"},
+            headers=user_a,
+        )
+        assert add_res.status_code == 200
+        key_rec = add_res.json()
+        assert key_rec["provider"] == "anthropic"
+        assert key_rec["model_id"] == "claude-sonnet-4-20250514"
+        assert "testkey" not in str(key_rec)
+        key_id = key_rec["id"]
+
+        # 2. Upload GitHub-style Agent .md file (and reject unsupported .exe)
+        bad_up = client.post(
+            "/api/workspace/agents",
+            files={"file": ("virus.exe", b"MZbinary", "application/octet-stream")},
+            headers=user_a,
+        )
+        assert bad_up.status_code == 400
+
+        agent_md = b"# Legal Redline Agent\nAlways highlight Article 301 Commercial Law 2005 penalty cap (8%)."
+        up_res = client.post(
+            "/api/workspace/agents",
+            files={"file": ("legal-redline-agent.md", agent_md, "text/markdown")},
+            headers=user_a,
+        )
+        assert up_res.status_code == 200
+        ag_rec = up_res.json()
+        assert ag_rec["name"] == "legal-redline-agent.md"
+        assert ag_rec["file_ext"] == "MD"
+        assert ag_rec["enabled"] is True
+
+        # 3. Verify User Isolation: Bob cannot see Alice's keys or agents
+        bob_settings = client.get("/api/workspace/settings", headers=user_b).json()
+        assert all(k["id"] != key_id for k in bob_settings["keys"])
+        assert all(a["id"] != ag_rec["id"] for a in bob_settings["agents"])
+
+        # 4. Verify /api/chat routes to BYOK provider with decrypted key + active Agent instructions
+        captured = {}
+
+        def _fake_stream_byok(prompt, byok):
+            captured["prompt"] = prompt
+            captured["byok"] = byok
+            yield "BYOK Claude response OK."
+
+        monkeypatch.setattr(router_mod, "stream_byok", _fake_stream_byok)
+        chat_res = client.post(
+            "/api/chat",
+            json={"message": "Phạt vi phạm hợp đồng thương mại tối đa bao nhiêu?", "model": f"byok:{key_id}"},
+            headers=user_a,
+        )
+        assert chat_res.status_code == 200
+        assert "BYOK Claude response OK." in chat_res.text
+        assert captured["byok"]["provider"] == "anthropic"
+        assert captured["byok"]["model_id"] == "claude-sonnet-4-20250514"
+        assert captured["byok"]["api_key"] == "sk-ant-api03-testkey99881122"
+        assert "legal-redline-agent.md" in captured["prompt"]
+        assert "Article 301 Commercial Law 2005" in captured["prompt"]
+
+        # 5. Toggle agent off & delete key cleanly
+        tog = client.patch(f"/api/workspace/agents/{ag_rec['id']}", json={"enabled": False}, headers=user_a)
+        assert tog.status_code == 200 and tog.json()["enabled"] is False
+        del_k = client.delete(f"/api/workspace/keys/{key_id}", headers=user_a)
+        assert del_k.status_code == 200
+        client.delete("/api/workspace/agents", headers=user_a)

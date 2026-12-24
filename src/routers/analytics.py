@@ -59,19 +59,29 @@ async def api_sync_profile(req: ProfileSyncRequest):
 async def get_auth_me(request: Request, user: AuthUser = Depends(get_current_user)):
     """Xác thực & đồng bộ hồ sơ người dùng hiện tại từ Supabase JWT / Database"""
     resolved_name = user.name
+    resolved_avatar = user.avatar_url or ""
     if user.is_authenticated:
         db_user = await db_get_user_by_email(user.email)
-        if db_user and db_user.get("username"):
-            # Ưu tiên tên thật đã đăng ký trong Database nếu client chỉ suy diễn từ tiền tố email
-            email_prefix = user.email.split("@")[0].lower()
-            if user.name.lower().replace(" ", "") == email_prefix:
-                resolved_name = db_user["username"]
-        await db_upsert_user(email=user.email, username=resolved_name, role=user.role)
+        if db_user:
+            if db_user.get("username"):
+                # Ưu tiên tên thật đã đăng ký trong Database nếu client chỉ suy diễn từ tiền tố email
+                email_prefix = user.email.split("@")[0].lower()
+                if user.name.lower().replace(" ", "") == email_prefix:
+                    resolved_name = db_user["username"]
+            if not resolved_avatar and db_user.get("avatar_url"):
+                resolved_avatar = db_user["avatar_url"]
+        await db_upsert_user(
+            email=user.email,
+            username=resolved_name,
+            role=user.role,
+            avatar_url=resolved_avatar or None,
+        )
     return {
         "id": user.id,
         "email": user.email,
         "name": resolved_name,
         "role": user.role,
+        "avatar_url": resolved_avatar,
         "is_authenticated": user.is_authenticated,
         "guest_remaining_uses": None if user.is_authenticated else get_guest_remaining_uses(request),
         "guest_limit": GUEST_FREE_LIMIT,

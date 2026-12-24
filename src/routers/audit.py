@@ -23,7 +23,13 @@ from src.guardrails import check_input_guardrails
 from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry, AuditTraceContext
 from src.prompts import PROMPT_VERSION
-from src.database import db_save_session, db_upsert_user
+from src.database import (
+    db_get_active_agent_instructions,
+    db_get_user_key_secret,
+    db_save_session,
+    db_upsert_user,
+)
+from src.crypto_vault import decrypt_secret, detect_provider_from_key
 from src.analyzer import audit_document, chat_followup_stream
 from src.llm.router import AllProvidersUnavailableError
 from src.legal_verifier import classify_contract_document, extract_document_clauses
@@ -94,6 +100,60 @@ def get_guest_remaining_uses(request: Request) -> int:
     return max(0, GUEST_FREE_LIMIT - _GUEST_USAGE.get(ip, 0))
 
 
+async def _resolve_byok_and_agents(
+    request: Request,
+    user: AuthUser,
+    requested_model: str | None,
+    guest_agent_instructions: str = "",
+) -> tuple[str, dict | None, str]:
+    """
+    Giải quyết model & BYOK key (mã hóa Fernet trên DB cho user đăng nhập, hoặc header HTTPS cho khách)
+    cùng tập chỉ dẫn Agent/Skill đang bật của user.
+    """
+    raw_model = (requested_model or "").strip()
+    byok: dict | None = None
+
+    if raw_model.startswith("byok:"):
+        key_id = raw_model[5:].strip()
+        if user.is_authenticated:
+            rec = await db_get_user_key_secret(user.id, key_id)
+            if not rec:
+                raise HTTPException(404, "Không tìm thấy API Key BYOK đã chọn. Vui lòng kiểm tra lại trong Workspace Settings.")
+            try:
+                plain_key = decrypt_secret(rec["encrypted_key"])
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            byok = {
+                "api_key": plain_key,
+                "provider": rec["provider"],
+                "model_id": rec["model_id"],
+                "base_url": rec.get("base_url") or "",
+            }
+            selected_model = rec["model_id"]
+        else:
+            hdr_key = request.headers.get("X-BYOK-Api-Key", "").strip()
+            hdr_model = request.headers.get("X-BYOK-Model", "").strip()
+            hdr_base = request.headers.get("X-BYOK-Base-Url", "").strip()
+            if not hdr_key or not hdr_model:
+                raise HTTPException(400, "Thiếu thông tin API Key BYOK. Vui lòng thêm lại trong Workspace Settings.")
+            byok = {
+                "api_key": hdr_key,
+                "provider": detect_provider_from_key(hdr_key, base_url=hdr_base),
+                "model_id": hdr_model,
+                "base_url": hdr_base,
+            }
+            selected_model = hdr_model
+    else:
+        selected_model = resolve_model(raw_model)
+
+    if user.is_authenticated:
+        agent_instructions = await db_get_active_agent_instructions(user.id)
+    else:
+        agent_instructions = (guest_agent_instructions or "").strip()[:14000]
+
+    return selected_model, byok, agent_instructions
+
+
 @router.post("/api/upload")
 @limiter.limit("10/minute")
 async def upload(
@@ -115,7 +175,7 @@ async def upload(
     buf = io.BytesIO(data)
     buf.name = file.filename or "tai_lieu"
 
-    selected_model = resolve_model(model)
+    selected_model, byok_cfg, agent_instructions = await _resolve_byok_and_agents(request, user, model)
     if party_role not in {"neutral", "party_a", "party_b", "employee"}:
         raise HTTPException(400, "party_role không hợp lệ")
 
@@ -158,6 +218,8 @@ async def upload(
             model_name=selected_model,
             party_role=party_role,
             trace=trace,
+            byok=byok_cfg,
+            agent_instructions=agent_instructions,
         )
     except Exception as e:
         trace.finish(metadata={"error": str(e)})
@@ -309,7 +371,7 @@ async def upload_and_stream_audit(
     if user.is_authenticated:
         await db_upsert_user(email=user.email, username=user.name, role=user.role)
 
-    selected_model = resolve_model(model)
+    selected_model, byok_cfg, agent_instructions = await _resolve_byok_and_agents(request, user, model)
     if party_role not in {"neutral", "party_a", "party_b", "employee"}:
         raise HTTPException(400, "party_role không hợp lệ")
 
@@ -416,6 +478,8 @@ async def upload_and_stream_audit(
                         party_role=party_role,
                         trace=trace,
                         on_stage=_stage_cb,
+                        byok=byok_cfg,
+                        agent_instructions=agent_instructions,
                     )
                     elapsed = (time.perf_counter() - t_llm) * 1000.0
                     loop.call_soon_threadsafe(q.put_nowait, ("done", (res, elapsed)))
@@ -523,13 +587,15 @@ async def run_audit_on_existing_session(
     if not classify_contract_document(cleaned, file_name=f_name)["is_contract"]:
         raise HTTPException(400, "Tài liệu này là văn bản thông thường, không phải hợp đồng pháp lý nên không áp dụng bảng chấm điểm rủi ro.")
 
-    selected_model = resolve_model(model)
+    selected_model, byok_cfg, agent_instructions = await _resolve_byok_and_agents(request, user, model)
     selected_role = party_role if party_role in {"neutral", "party_a", "party_b", "employee"} else "neutral"
     audit_res = await asyncio.to_thread(
         audit_document,
         cleaned,
         model_name=selected_model,
         party_role=selected_role,
+        byok=byok_cfg,
+        agent_instructions=agent_instructions,
     )
     with _lock:
         session["audit"] = audit_res
@@ -575,6 +641,7 @@ class ChatRequest(BaseModel):
     party_role: str = "neutral"
     bypass_cache: bool = False
     regenerate: bool = False
+    agent_instructions: str = ""
 
 
 @router.post("/api/chat")
@@ -611,7 +678,9 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         text, counts = redact_pii_report(text)
         pii_count = sum(counts.values())
 
-    selected_model = resolve_model(req.model)
+    selected_model, byok_cfg, agent_instructions = await _resolve_byok_and_agents(
+        request, user, req.model, guest_agent_instructions=req.agent_instructions
+    )
     selected_role = req.party_role if req.party_role in {"neutral", "party_a", "party_b", "employee"} else "neutral"
 
     with _lock:
@@ -681,13 +750,20 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         if not context and session.get("audit"):
             context = json.dumps(session["audit"], ensure_ascii=False)
 
-    # Băm toàn bộ nội dung tài liệu + góc nhìn (SHA-256) tránh va chạm Cache giữa 2 hợp đồng hoặc 2 góc nhìn khác nhau
+    # Băm toàn bộ nội dung tài liệu + góc nhìn + agent (SHA-256) tránh va chạm Cache giữa 2 hợp đồng/góc nhìn/agent khác nhau
     raw_doc_key = hashlib.sha256(context.encode("utf-8")).hexdigest() if context else "no_doc"
     doc_hash = f"{raw_doc_key}::{selected_role}"
+    if agent_instructions:
+        agent_hash = hashlib.sha256(agent_instructions.encode("utf-8")).hexdigest()[:12]
+        doc_hash = f"{doc_hash}::{agent_hash}"
 
-    # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response; bỏ qua khi Regenerate/bypass_cache)
+    # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response; bỏ qua khi Regenerate/bypass_cache hoặc dùng model BYOK riêng)
     t_cache = time.perf_counter()
-    cached_result = None if (req.bypass_cache or req.regenerate) else get_semantic_cache().get(text, doc_context_hash=doc_hash)
+    cached_result = (
+        None
+        if (req.bypass_cache or req.regenerate or byok_cfg is not None)
+        else get_semantic_cache().get(text, doc_context_hash=doc_hash)
+    )
     cache_ms = (time.perf_counter() - t_cache) * 1000.0
     if cached_result:
         cached_answer, similarity = cached_result
@@ -754,6 +830,8 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                     chat_history=history,
                     model_name=selected_model,
                     party_role=selected_role,
+                    byok=byok_cfg,
+                    agent_instructions=agent_instructions,
                 ):
                     loop.call_soon_threadsafe(q.put_nowait, ("chunk", chunk))
             except Exception as exc:
@@ -781,8 +859,8 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             full_reply = "".join(parts).strip()
             duration_ms = (time.time() - t_start) * 1000
 
-            # Chống Cache Poisoning: Chỉ lưu cache khi stream thành công và có nội dung thực tế
-            if not stream_failed and len(full_reply) >= 10:
+            # Chống Cache Poisoning: Chỉ lưu cache khi stream thành công, không dùng BYOK riêng và có nội dung thực tế
+            if not stream_failed and byok_cfg is None and len(full_reply) >= 10:
                 get_semantic_cache().set(text, full_reply, doc_context_hash=doc_hash)
 
             # Ghi nhận Telemetry & Trace Observability

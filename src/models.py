@@ -21,6 +21,7 @@ class User(Base):
     username = Column(String(64), unique=True, nullable=False, index=True)
     email = Column(String(128), unique=True, nullable=False)
     role = Column(String(32), default="lawyer")  # "admin", "lawyer", "auditor", "viewer"
+    avatar_url = Column(String(512), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(Float, default=time.time)
 
@@ -80,3 +81,31 @@ class HITLFeedback(Base):
     created_at = Column(Float, default=time.time)
 
     session = relationship("AuditSession", back_populates="feedbacks")
+
+
+class UserApiKey(Base):
+    """Kho lưu trữ BYOK API Keys đã mã hóa Fernet (AES) đồng bộ theo từng tài khoản."""
+    __tablename__ = "user_api_keys"
+
+    id = Column(String(32), primary_key=True, index=True)
+    owner_id = Column(String(128), nullable=False, index=True)
+    provider = Column(String(32), nullable=False)  # openai | anthropic | gemini | openrouter | custom
+    model_id = Column(String(128), nullable=False)
+    base_url = Column(String(256), default="")
+    encrypted_key = Column(Text, nullable=False)
+    key_masked = Column(String(64), nullable=False)
+    created_at = Column(Float, default=time.time, index=True)
+
+
+class UserAgentSkill(Base):
+    """Tệp Agent / Skill (.md, .txt, .json, .yaml) do người dùng nạp từ GitHub/máy tính, đồng bộ theo tài khoản."""
+    __tablename__ = "user_agent_skills"
+
+    id = Column(String(32), primary_key=True, index=True)
+    owner_id = Column(String(128), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    file_ext = Column(String(16), nullable=False, default="MD")
+    size_bytes = Column(Integer, default=0)
+    content = Column(Text, nullable=False)
+    enabled = Column(Boolean, default=True)
+    created_at = Column(Float, default=time.time, index=True)

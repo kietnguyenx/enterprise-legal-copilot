@@ -41,6 +41,7 @@ class AuthUser:
     name: str
     role: str = "lawyer"  # "admin", "lawyer", "auditor", "viewer"
     is_authenticated: bool = False
+    avatar_url: str = ""
 
     @property
     def is_admin(self) -> bool:
@@ -194,6 +195,7 @@ def get_current_user(request: Request) -> AuthUser:
         email = (payload.get("email") or meta.get("email") or "").strip().lower()
         uid = str(payload.get("sub") or email or "supabase_user")
         name = meta.get("full_name") or meta.get("name") or _derive_name_from_email(email or "user@securedoc.ai")
+        avatar_url = str(meta.get("avatar_url") or meta.get("picture") or "").strip()[:512]
         # Không bao giờ tin cậy user_metadata.role (do user tự chỉnh sửa được); chỉ tin cậy ADMIN_EMAILS hoặc app_metadata.role=="admin"
         is_admin = (email in _get_admin_emails()) or (app_meta.get("role") == "admin")
         role = "admin" if is_admin else "lawyer"
@@ -203,6 +205,7 @@ def get_current_user(request: Request) -> AuthUser:
             name=name,
             role=role,
             is_authenticated=True,
+            avatar_url=avatar_url,
         )
 
     # Fallback nhẹ cho tài khoản đăng nhập cục bộ (X-User-Email)

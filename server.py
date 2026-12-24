@@ -45,6 +45,7 @@ from src.routers import (
     audit_router,
     feedback_router,
     laws_router,
+    workspace_router,
 )
 
 
@@ -107,6 +108,7 @@ app.include_router(sessions_router)
 app.include_router(audit_router)
 app.include_router(feedback_router)
 app.include_router(laws_router)
+app.include_router(workspace_router)
 
 
 @app.get("/{full_path:path}", include_in_schema=False)

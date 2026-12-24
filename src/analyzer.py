@@ -34,12 +34,24 @@ _AUDIT_CACHE_LOCK = threading.Lock()
 _AUDIT_CACHE_MAX = 128
 
 
-def _audit_cache_key(cleaned_text: str, model_name: str, party_role: str) -> str:
+def _audit_cache_key(
+    cleaned_text: str,
+    model_name: str,
+    party_role: str,
+    agent_instructions: str = "",
+) -> str:
     digest = hashlib.sha256(cleaned_text.encode("utf-8")).hexdigest()
-    return f"{PROMPT_VERSION}::{model_name}::{party_role}::{digest}"
+    agent_sig = hashlib.sha256(agent_instructions.encode("utf-8")).hexdigest()[:12] if agent_instructions.strip() else "none"
+    return f"{PROMPT_VERSION}::{model_name}::{party_role}::{agent_sig}::{digest}"
 
 
-def _build_chat_prompt(context: str, question: str, chat_history: list | None = None, party_role: str = "neutral") -> str:
+def _build_chat_prompt(
+    context: str,
+    question: str,
+    chat_history: list | None = None,
+    party_role: str = "neutral",
+    agent_instructions: str = "",
+) -> str:
     """Helper bọc lại build_chat_prompt kèm bước tìm kiếm Vector RAG nếu phát hiện từ khóa pháp lý"""
     is_contract_doc = True
     if context and context.strip():
@@ -63,6 +75,7 @@ def _build_chat_prompt(context: str, question: str, chat_history: list | None = 
         rag_section=rag_section,
         party_role=party_role,
         is_contract_doc=is_contract_doc,
+        agent_instructions=agent_instructions,
     )
 
 
@@ -137,6 +150,7 @@ def _audit_missed_clauses_patch(
     missed_clause_objs: list[dict],
     legal_grounding_text: str,
     model_name: str,
+    byok: dict | None = None,
 ) -> list[dict]:
     """
     Self-Healing Pass (chỉ kích hoạt khi phát hiện bỏ sót Điều khoản ở lượt 1):
@@ -175,7 +189,8 @@ def _audit_missed_clauses_patch(
     }}
     """
     try:
-        patch_raw = call_with_fallback(patch_prompt, primary_model=model_name, json_mode=True)
+        extra_kw = {"byok": byok} if byok else {}
+        patch_raw = call_with_fallback(patch_prompt, primary_model=model_name, json_mode=True, **extra_kw)
         parsed = _safe_parse_audit_json(patch_raw)
         extra = parsed.get("clauses")
         return extra if isinstance(extra, list) else []
@@ -190,6 +205,8 @@ def audit_document(
     party_role: str = "neutral",
     trace: AuditTraceContext | None = None,
     on_stage: Callable[[str, dict], None] | None = None,
+    byok: dict | None = None,
+    agent_instructions: str = "",
 ) -> dict:
     """
     Pipeline thẩm định song song tốc độ cao & chống ảo giác (kèm Langfuse/Observability Span Tracing):
@@ -215,7 +232,8 @@ def audit_document(
             cache_hit=False,
         )
 
-    cache_key = _audit_cache_key(cleaned_text, model_name, party_role)
+    effective_model_key = f"byok:{byok.get('provider')}:{byok.get('model_id')}" if (byok and byok.get("api_key")) else model_name
+    cache_key = _audit_cache_key(cleaned_text, effective_model_key, party_role, agent_instructions=agent_instructions)
     with _AUDIT_CACHE_LOCK:
         cached_audit = _AUDIT_RESULT_CACHE.get(cache_key)
         if cached_audit is not None:
@@ -263,7 +281,13 @@ def audit_document(
     )
 
     # Giai đoạn 3: Chạy SONG SONG Auditor LLM + Devil's Advocate Red-Team + Contradiction Detector
-    prompt = build_audit_prompt(cleaned_text, legal_grounding_text, clause_checklist=clause_checklist, party_role=party_role)
+    prompt = build_audit_prompt(
+        cleaned_text,
+        legal_grounding_text,
+        clause_checklist=clause_checklist,
+        party_role=party_role,
+        agent_instructions=agent_instructions,
+    )
     red_team_prompt = f"""
 Bạn là luật sư của BÊN ĐỐI PHƯƠNG trong một buổi red-team nội bộ. Hãy tìm tối đa 5 lỗ hổng thực tế trong dự thảo dưới đây có thể bị lợi dụng để trì hoãn thanh toán, né phạt hoặc gây tranh chấp. Chỉ dựa vào nội dung văn bản và ground truth được cung cấp; không khẳng định kết quả kiện tụng.
 DỰ THẢO: {cleaned_text[:18000]}
@@ -275,13 +299,15 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
 
     def _run_primary_audit() -> tuple[str, float]:
         ts = time.perf_counter()
-        txt = call_with_fallback(prompt, primary_model=model_name, json_mode=True)
+        extra_kw = {"byok": byok} if byok else {}
+        txt = call_with_fallback(prompt, primary_model=model_name, json_mode=True, **extra_kw)
         return txt, (time.perf_counter() - ts) * 1000.0
 
     def _run_red_team() -> tuple[str | None, float, Exception | None]:
         ts = time.perf_counter()
         try:
-            txt = call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True)
+            extra_kw = {"byok": byok} if byok else {}
+            txt = call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True, **extra_kw)
             return txt, (time.perf_counter() - ts) * 1000.0, None
         except Exception as err:
             return None, (time.perf_counter() - ts) * 1000.0, err
@@ -364,7 +390,7 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
         if missed_objs:
             logging.info(f"🔄 Self-Healing Agent phát hiện sót {len(missed_objs)} điều khoản, đang rà bổ sung...")
             t_sh = time.perf_counter()
-            patched_clauses = _audit_missed_clauses_patch(missed_objs, legal_grounding_text, model_name=model_name)
+            patched_clauses = _audit_missed_clauses_patch(missed_objs, legal_grounding_text, model_name=model_name, byok=byok)
             trace.add_span(
                 "Self-Healing Critic",
                 kind="GENERATION",
@@ -404,7 +430,16 @@ def chat_followup_stream(
     chat_history: list | None = None,
     model_name: str = "gemini-3.5-flash",
     party_role: str = "neutral",
+    byok: dict | None = None,
+    agent_instructions: str = "",
 ):
-    """Generator trả về từng mảnh chữ (Token Streaming) theo thời gian thực (Hỗ trợ cả Gemini Cloud & Ollama On-Prem)"""
-    prompt = _build_chat_prompt(context, question, chat_history, party_role=party_role)
-    yield from stream_with_fallback(prompt, primary_model=model_name)
+    """Generator trả về từng mảnh chữ (Token Streaming) theo thời gian thực (Hỗ trợ BYOK, Gemini Cloud & Ollama On-Prem)"""
+    prompt = _build_chat_prompt(
+        context,
+        question,
+        chat_history,
+        party_role=party_role,
+        agent_instructions=agent_instructions,
+    )
+    extra_kw = {"byok": byok} if byok else {}
+    yield from stream_with_fallback(prompt, primary_model=model_name, **extra_kw)
