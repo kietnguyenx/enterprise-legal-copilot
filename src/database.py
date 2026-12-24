@@ -111,18 +111,39 @@ async def init_db():
 # ================= CÁC HÀM TIỆN ÍCH LƯU TRỮ VÀ TRUY VẤN NHANH =================
 
 async def db_get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
-    """Lấy hồ sơ người dùng theo email từ bảng users"""
+    """Lấy hồ sơ người dùng theo email từ bảng users (tự bổ sung avatar Google từ auth.users trên Supabase nếu trống)."""
     try:
+        norm_email = email.strip().lower()
         async with AsyncSessionLocal() as db:
-            result = await db.execute(select(User).where(User.email == email.strip().lower()))
+            result = await db.execute(select(User).where(User.email == norm_email))
             u = result.scalar_one_or_none()
+            avatar_url = (getattr(u, "avatar_url", "") or "").strip() if u else ""
+
+            if not avatar_url and "postgresql" in str(engine.url):
+                try:
+                    auth_res = await db.execute(
+                        text(
+                            "SELECT COALESCE(raw_user_meta_data->>'avatar_url', raw_user_meta_data->>'picture', '') "
+                            "FROM auth.users WHERE LOWER(email) = :em LIMIT 1"
+                        ),
+                        {"em": norm_email},
+                    )
+                    sb_avatar = str(auth_res.scalar() or "").strip()[:512]
+                    if sb_avatar:
+                        avatar_url = sb_avatar
+                        if u:
+                            u.avatar_url = sb_avatar
+                            await db.commit()
+                except Exception:
+                    pass
+
             if u:
                 return {
                     "id": u.id,
                     "username": u.username,
                     "email": u.email,
                     "role": u.role,
-                    "avatar_url": getattr(u, "avatar_url", "") or "",
+                    "avatar_url": avatar_url,
                 }
             return None
     except Exception as e:

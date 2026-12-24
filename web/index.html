@@ -94,7 +94,7 @@
     <!-- Dropdown Menu Tài khoản Người dùng -->
     <div class="user-profile-dropdown" style="display:none;position:absolute;bottom:calc(100% + 8px);left:0;right:0;background:#ffffff;border-radius:18px;box-shadow:0 14px 40px rgba(5,22,65,0.18), 0 2px 8px rgba(0,71,255,0.08);border:1px solid #E2E8F0;padding:12px;z-index:99999;">
       <div style="display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid #EEF2F6;margin-bottom:8px;">
-        <span class="s22 menu-user-avatar" style="width:36px;height:36px;border-radius:50%;background:#0047FF;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0;">MK</span>
+        <span class="s22 menu-user-avatar" style="width:36px;height:36px;border-radius:50%;background:#0047FF;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0;overflow:hidden;">MK</span>
         <div style="overflow:hidden;flex:1;">
           <div class="menu-user-name" style="font-weight:700;font-size:13px;color:#0F2147;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;">Minh Khoa</div>
           <div class="menu-user-email" style="font-size:11px;color:#64748B;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;">khoa.nguyen@securedoc.ai</div>
@@ -336,7 +336,7 @@
     <!-- Dropdown Menu Tài khoản Người dùng -->
     <div class="user-profile-dropdown" style="display:none;position:absolute;bottom:calc(100% + 8px);left:0;right:0;background:#ffffff;border-radius:18px;box-shadow:0 14px 40px rgba(5,22,65,0.18), 0 2px 8px rgba(0,71,255,0.08);border:1px solid #E2E8F0;padding:12px;z-index:99999;">
       <div style="display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid #EEF2F6;margin-bottom:8px;">
-        <span class="s22 menu-user-avatar" style="width:36px;height:36px;border-radius:50%;background:#0047FF;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0;">MK</span>
+        <span class="s22 menu-user-avatar" style="width:36px;height:36px;border-radius:50%;background:#0047FF;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0;overflow:hidden;">MK</span>
         <div style="overflow:hidden;flex:1;">
           <div class="menu-user-name" style="font-weight:700;font-size:13px;color:#0F2147;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;">Minh Khoa</div>
           <div class="menu-user-email" style="font-size:11px;color:#64748B;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;">khoa.nguyen@securedoc.ai</div>
@@ -745,6 +745,19 @@ function syncCurrentUserProfile() {
       email: 'Chưa đăng nhập',
       avatar: 'KH'
     };
+  } else if (!user.avatar_url) {
+    try {
+      const savedToken = localStorage.getItem('securedoc_access_token');
+      if (savedToken) {
+        const tokPayload = decodeJwtPayloadSafe(savedToken);
+        const tokMeta = (tokPayload && tokPayload.user_metadata) || {};
+        const tokAvatar = String(tokMeta.avatar_url || tokMeta.picture || '').trim();
+        if (tokAvatar) {
+          user.avatar_url = tokAvatar;
+          localStorage.setItem('securedoc_user', JSON.stringify(user));
+        }
+      }
+    } catch (e) {}
   }
 
   const safeAvatarUrl = (user.avatar_url && /^https?:\/\//i.test(user.avatar_url)) ? user.avatar_url : '';
@@ -941,6 +954,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261224g"></script>
+<script src="/static/app.js?v=20261224h"></script>
 </body>
 </html>
