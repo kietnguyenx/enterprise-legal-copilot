@@ -4153,11 +4153,11 @@ dialog.workspace-action-dialog::backdrop {
   cursor: not-allowed;
 }
 .view-audit .s85.is-stop-mode {
-  background: linear-gradient(180deg, #EF4444 0%, #DC2626 100%) !important;
-  box-shadow: 0 6px 16px rgba(220, 38, 38, 0.28) !important;
+  background: #2F6BFF !important;
+  box-shadow: none !important;
 }
 .view-audit .s85.is-stop-mode:hover {
-  filter: brightness(1.06);
+  background: #1D55E8 !important;
 }
 .copy {
   position: relative;
