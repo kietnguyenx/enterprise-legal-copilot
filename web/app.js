@@ -2583,12 +2583,56 @@
       .replace(/\n/g, '<br>');
   }
 
+  const _LATEX_CMD_MAP = {
+    rightarrow: '→', to: '→', leftarrow: '←', leftrightarrow: '↔',
+    Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔',
+    le: '≤', leq: '≤', ge: '≥', geq: '≥', neq: '≠', ne: '≠',
+    approx: '≈', sim: '~', equiv: '≡', times: '×', cdot: '·',
+    pm: '±', mp: '∓', div: '÷', infty: '∞', degree: '°',
+    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε',
+    lambda: 'λ', mu: 'μ', sigma: 'σ', pi: 'π', theta: 'θ',
+    omega: 'ω', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω',
+    ldots: '…', dots: '…',
+  };
+
+  function _convertLatexExpr(expr) {
+    let s = String(expr || '').trim();
+    s = s.replace(/\\(?:text|mathrm|mathbf|textit|operatorname)\{([^{}]*)\}/g, '$1');
+    s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2');
+    s = s.replace(/\\%/g, '%').replace(/\\_/g, '_').replace(/\\,/g, ' ').replace(/\\;/g, ' ');
+    s = s.replace(/\\([A-Za-z]+)/g, (m, cmd) => (_LATEX_CMD_MAP[cmd] !== undefined ? _LATEX_CMD_MAP[cmd] : m));
+    s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>').replace(/\^([0-9A-Za-z+\-])/g, '<sup>$1</sup>');
+    s = s.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>');
+    return s;
+  }
+
+  function _normalizeInlineLatex(escapedLine) {
+    if (!escapedLine || (!escapedLine.includes('$') && !escapedLine.includes('\\'))) return escapedLine;
+    // Chỉ chuyển đổi $...$ thực sự chứa lệnh LaTeX (\...) hoặc mũ/chỉ số (tránh đụng tiền tệ như "$100 đến $200")
+    let out = escapedLine.replace(/\$([^$\n]{1,120})\$/g, (full, inner) => {
+      if (!/[\\^_]/.test(inner)) return full;
+      return _convertLatexExpr(inner);
+    });
+    // Hỗ trợ cú pháp inline \( ... \)
+    out = out.replace(/\\\(([^)\n]{1,120})\\\)/g, (_, inner) => _convertLatexExpr(inner));
+    // Xử lý lệnh LaTeX rời ngoài dấu $ (VD: 800 \rightarrow 960)
+    out = out.replace(/\\(rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftarrow|Leftrightarrow|leq|geq|neq|approx|times|pm|div|infty)\b/g, (m, cmd) => _LATEX_CMD_MAP[cmd] || m);
+    return out;
+  }
+
   function _renderInlineMd(escapedLine) {
-    return escapedLine
-      .replace(/`([^`]+)`/g, '<code class="md-inline-code">$1</code>')
+    // Bảo vệ inline code `...` khỏi chuyển đổi LaTeX
+    const codeSlots = [];
+    const withCodeSlots = escapedLine.replace(/`([^`]+)`/g, (_, code) => {
+      const idx = codeSlots.length;
+      codeSlots.push(`<code class="md-inline-code">${code}</code>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
+    const formatted = _normalizeInlineLatex(withCodeSlots)
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
       .replace(/~~([^~]+)~~/g, '<del>$1</del>')
       .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+    return formatted.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSlots[Number(idx)] || '');
   }
 
   function _parseTableCells(rowLine) {

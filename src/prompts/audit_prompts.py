@@ -59,6 +59,7 @@ def build_chat_prompt(
        - Mở đầu bằng **1–2 câu tổng quan ngắn gọn** (tên đề tài/tài liệu & mục tiêu chính).
        - Trình bày các ý chính bằng **tiêu đề phụ (`###`)**, **danh sách gạch đầu dòng**, hoặc **bảng Markdown** khi cần đối chiếu nhiều mục.
        - Chỉ trích dẫn dữ liệu có thật trong văn bản, không tự suy diễn thêm số liệu ngoài tệp.
+       - Dùng ký hiệu Unicode trực tiếp (`→`, `≤`, `≥`, `×`, `%`, `±`) thay cho cú pháp LaTeX (`$\\rightarrow$`, `\\%`).
        - Kết thúc bằng 1 câu gợi ý ngắn gọn (ví dụ: người dùng muốn đào sâu phần nào tiếp theo).
     """
 
@@ -96,6 +97,7 @@ def build_chat_prompt(
        - **Kết luận nhanh:** 1–2 câu chốt trọng tâm ngay đầu phản hồi.
        - **Phân tích & Căn cứ:** Chia mục rõ bằng tiêu đề `###`, danh sách gạch đầu dòng `-`, hoặc bảng Markdown khi so sánh nhiều điều khoản/phương án.
        - **Đề xuất thực thi:** Nếu câu hỏi liên quan đến rủi ro hoặc sửa hợp đồng, đưa sẵn câu chữ đề xuất hoặc bước hành động cụ thể.
+       - Dùng ký hiệu Unicode trực tiếp (`→`, `≤`, `≥`, `×`, `%`, `±`) thay cho cú pháp LaTeX (`$\\rightarrow$`, `\\%`).
     """
 
 
