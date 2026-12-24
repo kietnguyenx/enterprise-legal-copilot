@@ -11,7 +11,9 @@ from src.email_validator import validate_email_address
 from src.legal_kb import get_rag_engine
 from src.llm import check_ollama_status
 from src.cache import get_semantic_cache
-from src.telemetry import get_telemetry
+from src.telemetry import get_telemetry, is_langfuse_enabled
+from src.ingestion import is_mistral_ocr_enabled
+from src.pgvector_store import get_pgvector_status
 from src.config import MODELS, has_openrouter_key, is_production_env
 from src.routers.audit import get_guest_remaining_uses, GUEST_FREE_LIMIT
 
@@ -87,6 +89,9 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
     ollama_ok = check_ollama_status()
     cache_stats = get_semantic_cache().get_stats()
     telemetry_summary = get_telemetry().get_summary()
+    pgvec_status = await get_pgvector_status()
+    sentry_dsn = os.getenv("SENTRY_DSN", "").strip()
+    sentry_active = bool(sentry_dsn) and not sentry_dsn.lower().startswith(("your_", "replace_", "changeme"))
 
     return {
         "status": "online",
@@ -96,6 +101,12 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
         "vector_rag_laws_count": len(rag_engine.documents),
         "semantic_cache": cache_stats,
         "telemetry": telemetry_summary,
+        "integrations": {
+            "langfuse_enabled": is_langfuse_enabled(),
+            "sentry_enabled": sentry_active,
+            "mistral_ocr_enabled": is_mistral_ocr_enabled(),
+            "pgvector": pgvec_status,
+        },
     }
 
 

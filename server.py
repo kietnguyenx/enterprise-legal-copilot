@@ -4,6 +4,7 @@ SecureDoc AI — Enterprise Legal AI Copilot & Risk Audit System
 Modular API Gateway orchestrating Clean Architecture Routers, Static Web Assets, and Database Lifespan.
 """
 from contextlib import asynccontextmanager
+import logging
 import os
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse, RedirectResponse
@@ -12,6 +13,29 @@ from slowapi.errors import RateLimitExceeded
 from slowapi import _rate_limit_exceeded_handler
 
 from src.config import WEB_DIR, is_production_env
+
+
+def _init_optional_sentry() -> bool:
+    """Kích hoạt tự động giám sát lỗi Sentry khi có SENTRY_DSN trong biến môi trường (0 overhead khi tắt)."""
+    dsn = os.getenv("SENTRY_DSN", "").strip()
+    if not dsn or dsn.lower().startswith(("your_", "replace_", "changeme")):
+        return False
+    try:
+        import sentry_sdk
+        sentry_sdk.init(
+            dsn=dsn,
+            environment=os.getenv("ENVIRONMENT", "production" if is_production_env() else "development"),
+            traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
+            send_default_pii=False,
+        )
+        logging.info("✅ Sentry error monitoring enabled.")
+        return True
+    except Exception as exc:
+        logging.warning("Sentry chưa khả dụng (%s), tiếp tục chạy không cần Sentry.", exc)
+        return False
+
+
+SENTRY_ENABLED = _init_optional_sentry()
 from src.database import init_db
 from src.services.session_service import hydrate_sessions_from_db
 from src.limiter import limiter

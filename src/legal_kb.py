@@ -428,6 +428,11 @@ class LegalRAGEngine:
             self.documents = docs
             self.embeddings = embeddings
             self._build_bm25_index()
+            try:
+                from src.pgvector_store import sync_articles_to_pgvector_background
+                sync_articles_to_pgvector_background(docs, embeddings)
+            except Exception:
+                pass
             return manifest
 
     def rollback_index(self) -> dict:
@@ -639,6 +644,26 @@ class LegalRAGEngine:
             logging.warning("Cross-encoder scoring lỗi; dùng RRF (%s)", e)
             return candidates
 
+    def _dense_search_vector(self, query_vec: np.ndarray, candidate_k: int) -> list[dict]:
+        """Truy xuất dense vector ưu tiên Supabase pgvector (nếu bật PGVECTOR_ENABLED=true), tự động fallback in-memory."""
+        try:
+            from src.pgvector_store import is_pgvector_enabled, query_pgvector_cosine
+            if is_pgvector_enabled():
+                pg_hits = query_pgvector_cosine(query_vec, top_k=candidate_k)
+                if pg_hits:
+                    return pg_hits
+        except Exception:
+            pass
+        if self.embeddings is None or not len(self.embeddings):
+            return []
+        scores = _cosine_similarity(query_vec, self.embeddings)
+        dense = []
+        for idx in np.argsort(scores)[::-1][:candidate_k]:
+            item = dict(self.documents[int(idx)])
+            item["dense_score"] = float(scores[int(idx)])
+            dense.append(item)
+        return dense
+
     def retrieve_relevant_laws(self, query: str, top_k: int = 3, min_score: float = 0.45, apply_reranker: bool = True) -> list[dict]:
         """Hybrid BM25 + dense retrieval fused by Reciprocal Rank Fusion (k=60)."""
         if not self.documents or not query or not query.strip():
@@ -657,12 +682,7 @@ class LegalRAGEngine:
                 else:
                     query_vec = None
                 if query_vec is not None:
-                    scores = _cosine_similarity(query_vec, self.embeddings)
-                    dense = []
-                    for idx in np.argsort(scores)[::-1][:candidate_k]:
-                        item = dict(self.documents[int(idx)])
-                        item["dense_score"] = float(scores[int(idx)])
-                        dense.append(item)
+                    dense = self._dense_search_vector(query_vec, candidate_k)
             except Exception as e:
                 logging.warning("Dense embedding không khả dụng; dùng BM25 (%s)", e)
         # RRF uses stable identity, not object equality or source positions.
@@ -721,12 +741,8 @@ class LegalRAGEngine:
             lexical = self._bm25_search(clean_query, candidate_k)
             dense: list[dict] = []
             q_vec = batch_dense_vecs[idx]
-            if q_vec is not None and self.embeddings is not None and len(self.embeddings):
-                scores = _cosine_similarity(q_vec, self.embeddings)
-                for doc_idx in np.argsort(scores)[::-1][:candidate_k]:
-                    d_item = dict(self.documents[int(doc_idx)])
-                    d_item["dense_score"] = float(scores[int(doc_idx)])
-                    dense.append(d_item)
+            if q_vec is not None:
+                dense = self._dense_search_vector(q_vec, candidate_k)
 
             fused: dict[str, dict] = {}
             for rank, item in enumerate(lexical, 1):

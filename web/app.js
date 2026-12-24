@@ -781,8 +781,13 @@
     // Executive summary & counts
     const riskGridEl = document.querySelector('.view-audit .s74');
     const summaryHeadingEl = auditExecSummary?.parentElement?.querySelector('.h');
+    const mainRegenBtn = document.getElementById('audit-main-regen-btn');
     if (riskGridEl) riskGridEl.style.display = hasAuditData ? '' : 'none';
     if (summaryHeadingEl) summaryHeadingEl.textContent = hasAuditData ? 'Executive Summary' : 'SecureDoc AI';
+    if (mainRegenBtn) {
+      mainRegenBtn.hidden = hasAuditData;
+      mainRegenBtn.dataset.prompt = (firstUser && firstUser.content) ? firstUser.content : '';
+    }
 
     if (auditExecSummary) {
       if (hasAuditData) {
@@ -991,8 +996,10 @@
     const extraMsgs = allMsgs.slice(extraStartIdx);
     if (auditExtraMessages) {
       if (extraMsgs.length) {
+        let lastUserPrompt = (firstUser && firstUser.content) ? firstUser.content : '';
         auditExtraMessages.innerHTML = extraMsgs.map((m, idx) => {
           if (m.role === 'user') {
+            lastUserPrompt = m.content || lastUserPrompt;
             if (m.type === 'file' && m.file_name) {
               return `<div class="s69" style="margin-top:10px">${renderUserFileBubbleHtml(m.file_name, m.file_size || '', m.content || '')}</div>`;
             }
@@ -1003,7 +1010,10 @@
               <div class="card s73" style="margin-top:10px" data-msg-idx="${idx + 1}">
                 <div class="ai-card-head">
                   <p class="h" style="margin:0">SecureDoc AI</p>
-                  ${buildCopyButtonHtml(msgBodyId, 'Sao chép câu trả lời')}
+                  <div class="ai-card-actions">
+                    ${buildRegenButtonHtml(msgBodyId, lastUserPrompt)}
+                    ${buildCopyButtonHtml(msgBodyId, 'Sao chép câu trả lời')}
+                  </div>
                 </div>
                 <div id="${msgBodyId}" class="ai-msg-body md-body">${formatMarkdown(m.content || '')}</div>
               </div>
@@ -1626,16 +1636,40 @@
   }
 
   let isStreamingChat = false;
+  let activeStreamController = null;
   let aiMsgUidSeq = 1;
   const auditScrollContainer = document.querySelector('.view-audit .s68');
+  const SEND_ICON_SVG = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l15-8-6 16-2-7z"/></svg>`;
+  const STOP_ICON_SVG = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/></svg>`;
+
+  function stopActiveStream() {
+    if (activeStreamController) {
+      try { activeStreamController.abort(); } catch (e) {}
+      activeStreamController = null;
+    }
+  }
 
   function setChatBusyState(busy) {
     isStreamingChat = Boolean(busy);
-    [homeSendBtn, auditSendBtn].filter(Boolean).forEach(btn => {
-      btn.disabled = isStreamingChat;
-      btn.classList.toggle('audit-send-busy', isStreamingChat);
-    });
+    if (homeSendBtn) {
+      homeSendBtn.disabled = isStreamingChat;
+      homeSendBtn.classList.toggle('audit-send-busy', isStreamingChat);
+    }
+    if (auditSendBtn) {
+      auditSendBtn.disabled = false;
+      auditSendBtn.classList.toggle('is-stop-mode', isStreamingChat);
+      auditSendBtn.innerHTML = isStreamingChat ? STOP_ICON_SVG : SEND_ICON_SVG;
+      auditSendBtn.setAttribute('aria-label', isStreamingChat ? 'Dừng tạo phản hồi' : 'Gửi');
+      auditSendBtn.title = isStreamingChat ? 'Dừng tạo phản hồi (Esc)' : 'Gửi';
+    }
+    document.querySelectorAll('.regen-button').forEach(b => { b.disabled = isStreamingChat; });
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isStreamingChat) {
+      stopActiveStream();
+    }
+  });
 
   function autoScrollAuditPane() {
     if (!auditScrollContainer) return;
@@ -1644,6 +1678,36 @@
       auditScrollContainer.scrollTop = auditScrollContainer.scrollHeight;
     }
   }
+
+  function buildRegenButtonHtml(targetId, promptText = '') {
+    return `
+      <button type="button" class="regen-button" data-regen-target="${escapeHtml(targetId)}" data-prompt="${escapeHtml(promptText)}" aria-label="Tạo lại câu trả lời bằng model đang chọn" title="Tạo lại câu trả lời (dùng model đang chọn)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
+    `;
+  }
+
+  document.addEventListener('click', async (e) => {
+    const regenBtn = e.target.closest('.regen-button');
+    if (!regenBtn || isStreamingChat) return;
+    const targetId = regenBtn.dataset.regenTarget;
+    const promptText = (regenBtn.dataset.prompt || '').trim();
+    const targetEl = targetId ? document.getElementById(targetId) : null;
+    if (!targetEl || !promptText) return;
+
+    targetEl.innerHTML = renderAiWaveLoaderHtml(`Đang tạo lại bằng ${auditModelLabel?.textContent || selectedModel}…`);
+    autoScrollAuditPane();
+    let rawReply = '';
+    await streamAiChat(currentSessionId, promptText, (chunk) => {
+      rawReply += chunk;
+      targetEl.innerHTML = formatMarkdown(rawReply);
+      autoScrollAuditPane();
+    }, () => {
+      targetEl.innerHTML = formatMarkdown(rawReply);
+      autoScrollAuditPane();
+      loadSessions();
+    }, null, { bypassCache: true, regenerate: true });
+  });
 
   function buildCopyButtonHtml(targetId, label = 'Sao chép nội dung') {
     return `
@@ -1767,8 +1831,10 @@
       applyPiiCountsToBanner(att.pii);
       const riskGridEl = document.querySelector('.view-audit .s74');
       const summaryHeadingEl = auditExecSummary?.parentElement?.querySelector('.h');
+      const mainRegenBtn = document.getElementById('audit-main-regen-btn');
       if (riskGridEl) riskGridEl.style.display = 'none';
       if (summaryHeadingEl) summaryHeadingEl.textContent = 'SecureDoc AI';
+      if (mainRegenBtn) { mainRegenBtn.hidden = false; mainRegenBtn.dataset.prompt = effectivePrompt; }
       if (auditRecText) auditRecText.textContent = '';
       if (auditCursor) auditCursor.style.display = 'none';
       if (auditExtraMessages) auditExtraMessages.innerHTML = '';
@@ -1808,8 +1874,10 @@
     if (auditPiiTokens) auditPiiTokens.innerHTML = '';
     const riskGridEl = document.querySelector('.view-audit .s74');
     const summaryHeadingEl = auditExecSummary?.parentElement?.querySelector('.h');
+    const mainRegenBtn = document.getElementById('audit-main-regen-btn');
     if (riskGridEl) riskGridEl.style.display = 'none';
     if (summaryHeadingEl) summaryHeadingEl.textContent = 'SecureDoc AI';
+    if (mainRegenBtn) { mainRegenBtn.hidden = false; mainRegenBtn.dataset.prompt = text; }
     if (auditExecSummary) auditExecSummary.innerHTML = renderAiWaveLoaderHtml('Đang phân tích…');
     if (auditRecText) auditRecText.textContent = '';
     if (auditCursor) auditCursor.style.display = 'none';
@@ -1828,10 +1896,14 @@
     });
   }
 
-  // B. Audit Send
+  // B. Audit Send (kiêm nút Stop khi đang stream)
   if (auditSendBtn && auditInput) {
     auditSendBtn.addEventListener('click', (e) => {
       e.preventDefault();
+      if (isStreamingChat) {
+        stopActiveStream();
+        return;
+      }
       sendFromAudit();
     });
     auditInput.addEventListener('keydown', (e) => {
@@ -1880,7 +1952,7 @@
         aiCard.className = 'card s73';
         aiCard.style.marginTop = '10px';
         const streamId = `ai-stream-${++aiMsgUidSeq}`;
-        aiCard.innerHTML = `<div class="ai-card-head"><p class="h" style="margin:0">SecureDoc AI</p>${buildCopyButtonHtml(streamId, 'Sao chép câu trả lời')}</div><div id="${streamId}" class="ai-stream-content md-body">${renderAiWaveLoaderHtml('Đang phân tích tài liệu…')}</div>`;
+        aiCard.innerHTML = `<div class="ai-card-head"><p class="h" style="margin:0">SecureDoc AI</p><div class="ai-card-actions">${buildRegenButtonHtml(streamId, effectivePrompt)}${buildCopyButtonHtml(streamId, 'Sao chép câu trả lời')}</div></div><div id="${streamId}" class="ai-stream-content md-body">${renderAiWaveLoaderHtml('Đang phân tích tài liệu…')}</div>`;
         auditExtraMessages.appendChild(aiCard);
         autoScrollAuditPane();
 
@@ -1920,7 +1992,7 @@
       aiCard.className = 'card s73';
       aiCard.style.marginTop = '10px';
       const streamId = `ai-stream-${++aiMsgUidSeq}`;
-      aiCard.innerHTML = `<div class="ai-card-head"><p class="h" style="margin:0">SecureDoc AI</p>${buildCopyButtonHtml(streamId, 'Sao chép câu trả lời')}</div><div id="${streamId}" class="ai-stream-content md-body">${renderAiWaveLoaderHtml('Đang phân tích…')}</div>`;
+      aiCard.innerHTML = `<div class="ai-card-head"><p class="h" style="margin:0">SecureDoc AI</p><div class="ai-card-actions">${buildRegenButtonHtml(streamId, text)}${buildCopyButtonHtml(streamId, 'Sao chép câu trả lời')}</div></div><div id="${streamId}" class="ai-stream-content md-body">${renderAiWaveLoaderHtml('Đang phân tích…')}</div>`;
       auditExtraMessages.appendChild(aiCard);
       autoScrollAuditPane();
 
@@ -1940,7 +2012,10 @@
   }
 
   // ================= 6. STREAM AI CHAT =================
-  async function streamAiChat(sessionId, message, onChunk, onDone, stagedId = null) {
+  async function streamAiChat(sessionId, message, onChunk, onDone, stagedId = null, opts = {}) {
+    stopActiveStream();
+    const controller = new AbortController();
+    activeStreamController = controller;
     setChatBusyState(true);
     try {
       const payload = {
@@ -1951,11 +2026,14 @@
         party_role: homePartyRoleSelect?.value || partyRoleSelect?.value || 'neutral',
       };
       if (stagedId) payload.staged_id = stagedId;
+      if (opts && opts.bypassCache) payload.bypass_cache = true;
+      if (opts && opts.regenerate) payload.regenerate = true;
 
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
 
       const newSid = res.headers.get('X-Session-Id');
@@ -1986,8 +2064,13 @@
         if (chunk) onChunk(chunk);
       }
     } catch (e) {
-      onChunk(`\n[Lỗi kết nối: ${e.message}]`);
+      if (e && e.name === 'AbortError') {
+        onChunk('\n\n*(Đã dừng tạo phản hồi)*');
+      } else {
+        onChunk(`\n[Lỗi kết nối: ${e.message}]`);
+      }
     } finally {
+      if (activeStreamController === controller) activeStreamController = null;
       setChatBusyState(false);
       if (onDone) onDone();
     }

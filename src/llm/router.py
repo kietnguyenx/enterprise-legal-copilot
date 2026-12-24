@@ -4,6 +4,7 @@ Orchestrates intelligent model dispatching, cloud vs on-premise routing, and aut
 """
 import logging
 import os
+import time
 from typing import Generator
 from src.llm.gemini_provider import call_gemini, stream_gemini, FALLBACK_MODELS
 from src.llm.ollama_provider import call_ollama, stream_ollama, check_ollama_status
@@ -12,6 +13,18 @@ from src.config import OPENROUTER_MODELS, has_openrouter_key, is_production_env
 
 _OPENROUTER_MODEL_IDS = [item["id"] for item in OPENROUTER_MODELS]
 _OVERLOAD_TOKENS = ("503", "unavailable", "high demand", "overloaded", "429", "resource_exhausted", "rate limit")
+
+
+def _transient_retry_delay() -> float:
+    try:
+        return max(0.0, min(5.0, float(os.getenv("LLM_TRANSIENT_RETRY_DELAY", "0.9"))))
+    except ValueError:
+        return 0.9
+
+
+def _is_transient_overload(err: Exception) -> bool:
+    msg = str(err).lower()
+    return any(tok in msg for tok in ("503", "unavailable", "high demand", "overloaded"))
 
 
 class AllProvidersUnavailableError(RuntimeError):
@@ -73,14 +86,23 @@ def call_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash", jso
             logging.warning("Ollama local model (%s) không phản hồi (%s), tự động chuyển sang Cloud Gemini...", primary_model, e)
             primary_model = "gemini-3.5-flash"
 
-    # 3. Chuỗi Gemini Cloud
+    # 3. Chuỗi Gemini Cloud (tự động retry nhanh 1 nhịp khi model chính gặp nghẽn 503 tức thời)
     models_to_try = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
-    for model_candidate in models_to_try:
-        try:
-            return call_gemini(prompt, model_candidate=model_candidate, json_mode=json_mode)
-        except Exception as e:
-            errors.append(f"gemini:{model_candidate}={e}")
-            logging.warning("Model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
+    retry_delay = _transient_retry_delay()
+    for idx, model_candidate in enumerate(models_to_try):
+        attempts = 2 if idx == 0 else 1
+        for attempt in range(attempts):
+            try:
+                return call_gemini(prompt, model_candidate=model_candidate, json_mode=json_mode)
+            except Exception as e:
+                if attempt == 0 and attempts > 1 and _is_transient_overload(e):
+                    logging.warning("Model %s tạm nghẽn 503, tự động thử lại sau %.1fs...", model_candidate, retry_delay)
+                    if retry_delay > 0:
+                        time.sleep(retry_delay)
+                    continue
+                errors.append(f"gemini:{model_candidate}={e}")
+                logging.warning("Model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
+                break
 
     # 4. Cross-provider Cloud Failover -> OpenRouter (khi Gemini bị 503/429 mà đã cấu hình OPENROUTER_API_KEY)
     if has_openrouter_key():
@@ -145,20 +167,30 @@ def stream_with_fallback(prompt: str, primary_model: str = "gemini-3.5-flash") -
                 return
             primary_model = "gemini-3.5-flash"
 
-    # 3. Chuỗi Gemini Cloud
+    # 3. Chuỗi Gemini Cloud (tự động retry nhanh 1 nhịp khi model chính gặp nghẽn 503 trước khi xuất token)
     models_to_try = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
-    for model_candidate in models_to_try:
-        emitted = False
-        try:
-            for chunk in stream_gemini(prompt, model_candidate=model_candidate):
-                emitted = True
-                yield chunk
-            return
-        except Exception as e:
-            errors.append(f"gemini:{model_candidate}={e}")
-            logging.warning("Stream model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
-            if emitted:
+    retry_delay = _transient_retry_delay()
+    for idx, model_candidate in enumerate(models_to_try):
+        attempts = 2 if idx == 0 else 1
+        for attempt in range(attempts):
+            emitted = False
+            try:
+                for chunk in stream_gemini(prompt, model_candidate=model_candidate):
+                    emitted = True
+                    yield chunk
                 return
+            except Exception as e:
+                if emitted:
+                    errors.append(f"gemini:{model_candidate}={e}")
+                    return
+                if attempt == 0 and attempts > 1 and _is_transient_overload(e):
+                    logging.warning("Stream model %s tạm nghẽn 503, tự động thử lại sau %.1fs...", model_candidate, retry_delay)
+                    if retry_delay > 0:
+                        time.sleep(retry_delay)
+                    continue
+                errors.append(f"gemini:{model_candidate}={e}")
+                logging.warning("Stream model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
+                break
 
     # 4. Cross-provider Cloud Failover -> OpenRouter
     if has_openrouter_key():

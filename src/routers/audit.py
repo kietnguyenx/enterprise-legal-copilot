@@ -573,6 +573,8 @@ class ChatRequest(BaseModel):
     model: str | None = None
     pii_guard: bool = True
     party_role: str = "neutral"
+    bypass_cache: bool = False
+    regenerate: bool = False
 
 
 @router.post("/api/chat")
@@ -656,6 +658,9 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             session["pii_vault"] = doc_vault
             pii_count += sum(doc_pii.values()) if isinstance(doc_pii, dict) else 0
 
+        if req.regenerate and session["messages"] and session["messages"][-1].get("role") == "assistant":
+            session["messages"].pop()
+
         history = list(session["messages"])
         if staged_entry is not None:
             session["messages"].append(
@@ -667,7 +672,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                     "content": text,
                 }
             )
-        else:
+        elif not (req.regenerate and session["messages"] and session["messages"][-1].get("role") == "user"):
             session["messages"].append({"role": "user", "type": "text", "content": text})
         session["updated"] = time.time()
         save_store()
@@ -680,9 +685,9 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
     raw_doc_key = hashlib.sha256(context.encode("utf-8")).hexdigest() if context else "no_doc"
     doc_hash = f"{raw_doc_key}::{selected_role}"
 
-    # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response)
+    # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response; bỏ qua khi Regenerate/bypass_cache)
     t_cache = time.perf_counter()
-    cached_result = get_semantic_cache().get(text, doc_context_hash=doc_hash)
+    cached_result = None if (req.bypass_cache or req.regenerate) else get_semantic_cache().get(text, doc_context_hash=doc_hash)
     cache_ms = (time.perf_counter() - t_cache) * 1000.0
     if cached_result:
         cached_answer, similarity = cached_result

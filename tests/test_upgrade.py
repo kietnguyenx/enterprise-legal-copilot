@@ -1021,3 +1021,125 @@ def test_chat_503_does_not_poison_semantic_cache_and_non_contract_prompt_branch(
     assert "quá tải tạm thời" in r1.text
     assert "Đã xảy ra lỗi khi kết nối" not in r1.text
     assert cache.get(unique_q, doc_context_hash="no_doc::neutral") is None
+
+
+def test_router_transient_503_retries_primary_once_before_failover(monkeypatch):
+    from src.llm import router as router_mod
+
+    monkeypatch.setenv("LLM_TRANSIENT_RETRY_DELAY", "0")
+    attempts = {"call": 0, "stream": 0}
+
+    def _flaky_gemini(prompt, model_candidate="gemini-3.5-flash", json_mode=False):
+        attempts["call"] += 1
+        if attempts["call"] == 1:
+            raise RuntimeError("503 UNAVAILABLE: high demand")
+        return f"recovered:{model_candidate}"
+
+    def _flaky_stream_gemini(prompt, model_candidate="gemini-3.5-flash"):
+        attempts["stream"] += 1
+        if attempts["stream"] == 1:
+            raise RuntimeError("503 UNAVAILABLE: overloaded")
+        yield f"stream-recovered:{model_candidate}"
+
+    monkeypatch.setattr(router_mod, "call_gemini", _flaky_gemini)
+    monkeypatch.setattr(router_mod, "stream_gemini", _flaky_stream_gemini)
+
+    assert router_mod.call_with_fallback("Test", primary_model="gemini-3.8-flash") == "recovered:gemini-3.8-flash"
+    assert attempts["call"] == 2
+    assert "".join(router_mod.stream_with_fallback("Test", primary_model="gemini-3.8-flash")) == "stream-recovered:gemini-3.8-flash"
+    assert attempts["stream"] == 2
+
+
+def test_chat_regenerate_bypasses_cache_and_replaces_last_assistant_turn(monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import app
+    from src.cache import get_semantic_cache
+    import src.analyzer as analyzer_mod
+    from src.services.session_service import SESSIONS
+
+    cache = get_semantic_cache()
+    cache.clear()
+    calls = {"n": 0}
+
+    def _fake_stream(prompt, primary_model="gemini-3.5-flash"):
+        calls["n"] += 1
+        yield f"Câu trả lời lần {calls['n']} với model {primary_model} về Điều 301 Luật Thương mại."
+
+    monkeypatch.setattr(analyzer_mod, "stream_with_fallback", _fake_stream)
+    client = TestClient(app)
+    q = "Giải thích ngắn gọn Điều 301 Luật Thương mại 2005 về mức phạt vi phạm."
+
+    r1 = client.post("/api/chat", json={"message": q, "model": "gemini-3.5-flash"})
+    assert r1.status_code == 200
+    assert "lần 1" in r1.text
+    sid = r1.headers["X-Session-Id"]
+
+    # Regenerate with bypass_cache=True & regenerate=True must NOT hit cache and NOT duplicate user message
+    r2 = client.post(
+        "/api/chat",
+        json={"session_id": sid, "message": q, "model": "openrouter/free", "bypass_cache": True, "regenerate": True},
+    )
+    assert r2.status_code == 200
+    assert r2.headers.get("X-Cache-Hit") == "false"
+    assert "lần 2" in r2.text
+    assert calls["n"] == 2
+
+    msgs = SESSIONS[sid]["messages"]
+    user_msgs = [m for m in msgs if m.get("role") == "user"]
+    ai_msgs = [m for m in msgs if m.get("role") == "assistant"]
+    assert len(user_msgs) == 1
+    assert len(ai_msgs) == 1
+    assert "lần 2" in ai_msgs[0]["content"]
+
+
+def test_docx_interleaved_markdown_tables_and_mistral_ocr_fallback(monkeypatch):
+    import io
+    from docx import Document
+    import src.ingestion as ing
+
+    doc = Document()
+    doc.add_paragraph("Điều 1. Bảng giá dịch vụ")
+    tbl = doc.add_table(rows=2, cols=2)
+    tbl.cell(0, 0).text = "Hạng mục"
+    tbl.cell(0, 1).text = "Chi phí"
+    tbl.cell(1, 0).text = "Bảo trì"
+    tbl.cell(1, 1).text = "10.000.000 VND"
+    doc.add_paragraph("Điều 2. Điều khoản phạt vi phạm 8%")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    extracted = ing.extract_text_from_docx(buf.getvalue())
+    pos_d1 = extracted.find("Điều 1.")
+    pos_tbl = extracted.find("| Hạng mục | Chi phí |")
+    pos_d2 = extracted.find("Điều 2.")
+    assert 0 <= pos_d1 < pos_tbl < pos_d2
+    assert "| --- | --- |" in extracted
+
+    # Mistral OCR preferred when available, Gemini Vision fallback when unavailable
+    monkeypatch.setattr(ing, "_ocr_with_mistral", lambda data, mime: "--- Trang 1 ---\nNội dung từ Mistral OCR")
+    monkeypatch.setattr(ing, "_ocr_with_gemini_vision", lambda data, mime: "Nội dung từ Gemini Vision")
+    assert "Mistral OCR" in ing._run_document_ocr(b"fake-pdf-bytes", "application/pdf")
+
+    monkeypatch.setattr(ing, "_ocr_with_mistral", lambda data, mime: None)
+    assert "Gemini Vision" in ing._run_document_ocr(b"fake-pdf-bytes", "application/pdf")
+
+
+def test_pgvector_store_ddl_and_health_integrations_reporting(monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import app
+    from src import pgvector_store
+
+    assert "CREATE EXTENSION IF NOT EXISTS vector" in pgvector_store.PGVECTOR_DDL_SQL
+    assert "vector(3072)" in pgvector_store.PGVECTOR_DDL_SQL
+    monkeypatch.delenv("PGVECTOR_ENABLED", raising=False)
+    assert pgvector_store.is_pgvector_enabled() is False
+
+    client = TestClient(app)
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert "integrations" in body
+    assert "langfuse_enabled" in body["integrations"]
+    assert "sentry_enabled" in body["integrations"]
+    assert "mistral_ocr_enabled" in body["integrations"]
+    assert "pgvector" in body["integrations"]

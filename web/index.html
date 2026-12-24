@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261224a">
+<link rel="stylesheet" href="/static/style.css?v=20261224b">
 </head>
 <body>
 
@@ -134,13 +134,18 @@
 <div class="card s73" id="audit-main-ai-card">
 <div class="ai-card-head">
   <p class="h" style="margin:0">Executive Summary</p>
-  <span class="copy">
-    <button type="button" class="copy-button" command="--copy" commandfor="audit-exec-summary" aria-label="Sao chép nội dung phản hồi">
-      <svg class="copy-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-      <svg class="copy-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+  <div class="ai-card-actions">
+    <button type="button" class="regen-button" id="audit-main-regen-btn" data-regen-target="audit-exec-summary" aria-label="Tạo lại câu trả lời bằng model đang chọn" title="Tạo lại câu trả lời (dùng model đang chọn)" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
     </button>
-    <span class="copy-tip" role="status"></span>
-  </span>
+    <span class="copy">
+      <button type="button" class="copy-button" command="--copy" commandfor="audit-exec-summary" aria-label="Sao chép nội dung phản hồi">
+        <svg class="copy-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg class="copy-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+      </button>
+      <span class="copy-tip" role="status"></span>
+    </span>
+  </div>
 </div>
 <div id="audit-exec-summary" class="md-body"></div>
 <div class="s74">
@@ -837,6 +842,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261224a"></script>
+<script src="/static/app.js?v=20261224b"></script>
 </body>
 </html>

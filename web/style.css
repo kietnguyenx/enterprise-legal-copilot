@@ -4110,6 +4110,55 @@ dialog.workspace-action-dialog::backdrop {
   gap: 10px;
   margin-bottom: 8px;
 }
+.ai-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.view-audit .regen-button {
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  color: #64748B;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.view-audit .regen-button[hidden] {
+  display: none !important;
+}
+.view-audit .regen-button:hover,
+.view-audit .regen-button:focus-visible {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #0047FF;
+  outline: none;
+}
+.view-audit .regen-button svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.view-audit .regen-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.view-audit .s85.is-stop-mode {
+  background: linear-gradient(180deg, #EF4444 0%, #DC2626 100%) !important;
+  box-shadow: 0 6px 16px rgba(220, 38, 38, 0.28) !important;
+}
+.view-audit .s85.is-stop-mode:hover {
+  filter: brightness(1.06);
+}
 .copy {
   position: relative;
   display: inline-flex;
@@ -4315,9 +4364,16 @@ dialog.workspace-action-dialog::backdrop {
   opacity: 0.55;
   pointer-events: none;
 }
+.md-stopped-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #64748B;
+  font-style: italic;
+}
 @media (prefers-reduced-motion: reduce) {
   .copy-tip,
-  .view-audit .copy-button {
+  .view-audit .copy-button,
+  .view-audit .regen-button {
     transition: opacity 0.1s ease;
   }
 }
