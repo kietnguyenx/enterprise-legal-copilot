@@ -61,11 +61,15 @@ async def _ensure_audit_session_columns(target_engine) -> None:
         [
             "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS owner_id VARCHAR(128)",
             "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS doc_context TEXT",
+            "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS pinned BOOLEAN DEFAULT FALSE",
+            "ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS project VARCHAR(80) DEFAULT ''",
         ]
         if is_pg
         else [
             "ALTER TABLE audit_sessions ADD COLUMN owner_id VARCHAR(128)",
             "ALTER TABLE audit_sessions ADD COLUMN doc_context TEXT",
+            "ALTER TABLE audit_sessions ADD COLUMN pinned BOOLEAN DEFAULT 0",
+            "ALTER TABLE audit_sessions ADD COLUMN project VARCHAR(80) DEFAULT ''",
         ]
     )
     for sql in stmts:
@@ -153,6 +157,8 @@ async def db_save_session(session_data: Dict[str, Any]) -> bool:
                 existing.file_name = session_data.get("file_name", existing.file_name)
                 existing.file_size = session_data.get("file_size", existing.file_size)
                 existing.doc_context = session_data.get("doc_context", existing.doc_context)
+                existing.pinned = bool(session_data.get("pinned", existing.pinned or False))
+                existing.project = str(session_data.get("project", existing.project or "") or "")[:80]
                 raw_audit = session_data.get("audit")
                 audit = raw_audit if isinstance(raw_audit, dict) else {}
                 existing.risk_score = audit.get("risk_score", existing.risk_score)
@@ -171,6 +177,8 @@ async def db_save_session(session_data: Dict[str, Any]) -> bool:
                     file_name=session_data.get("file_name"),
                     file_size=session_data.get("file_size"),
                     doc_context=session_data.get("doc_context", ""),
+                    pinned=bool(session_data.get("pinned", False)),
+                    project=str(session_data.get("project") or "")[:80],
                     risk_score=audit.get("risk_score", 0),
                     risk_level=audit.get("risk_level", "LOW RISK"),
                     audit_data=raw_audit,
@@ -214,6 +222,8 @@ async def db_load_sessions(limit: int = 500) -> Dict[str, Dict[str, Any]]:
                     "file_name": row.file_name,
                     "file_size": row.file_size,
                     "doc_context": row.doc_context or "",
+                    "pinned": bool(getattr(row, "pinned", False)),
+                    "project": str(getattr(row, "project", "") or ""),
                     "audit": audit_obj,
                     "pii": pii_counts or None,
                     "pii_vault": vault,

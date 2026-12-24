@@ -55,6 +55,8 @@ class AuditSession(Base):
     
     # Lưu trữ toàn bộ kết quả phân tích AI phân cấp dưới dạng JSON / JSONB
     doc_context = Column(Text, nullable=True)
+    pinned = Column(Boolean, default=False)
+    project = Column(String(80), default="")
     audit_data = Column(JSON, nullable=True)
     pii_vault = Column(JSON, nullable=True)
     messages = Column(JSON, nullable=True)  # Toàn bộ lịch sử tin nhắn

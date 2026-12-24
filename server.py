@@ -17,7 +17,7 @@ from src.config import WEB_DIR, is_production_env
 
 def _init_optional_sentry() -> bool:
     """Kích hoạt tự động giám sát lỗi Sentry khi có SENTRY_DSN trong biến môi trường (0 overhead khi tắt)."""
-    dsn = os.getenv("SENTRY_DSN", "").strip()
+    dsn = os.getenv("SENTRY_DSN", "").strip().strip('"').strip("'")
     if not dsn or dsn.lower().startswith(("your_", "replace_", "changeme")):
         return False
     try:

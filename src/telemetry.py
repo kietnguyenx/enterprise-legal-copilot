@@ -54,10 +54,10 @@ def _is_valid_key(val: str) -> bool:
 
 
 def get_langfuse_config() -> tuple[str, str, str]:
-    """Đọc cấu hình Langfuse từ biến môi trường (hỗ trợ bật/tắt linh hoạt qua .env)."""
-    pub = os.getenv("LANGFUSE_PUBLIC_KEY", "").strip()
-    sec = os.getenv("LANGFUSE_SECRET_KEY", "").strip()
-    host = (os.getenv("LANGFUSE_HOST") or os.getenv("LANGFUSE_BASE_URL") or "https://cloud.langfuse.com").strip().rstrip("/")
+    """Đọc cấu hình Langfuse từ biến môi trường (tự lọc dấu ngoặc kép thừa khi dán từ .env lên Render)."""
+    pub = os.getenv("LANGFUSE_PUBLIC_KEY", "").strip().strip('"').strip("'")
+    sec = os.getenv("LANGFUSE_SECRET_KEY", "").strip().strip('"').strip("'")
+    host = (os.getenv("LANGFUSE_HOST") or os.getenv("LANGFUSE_BASE_URL") or "https://cloud.langfuse.com").strip().strip('"').strip("'").rstrip("/")
     return pub, sec, host
 
 

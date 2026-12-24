@@ -90,7 +90,7 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
     cache_stats = get_semantic_cache().get_stats()
     telemetry_summary = get_telemetry().get_summary()
     pgvec_status = await get_pgvector_status()
-    sentry_dsn = os.getenv("SENTRY_DSN", "").strip()
+    sentry_dsn = os.getenv("SENTRY_DSN", "").strip().strip('"').strip("'")
     sentry_active = bool(sentry_dsn) and not sentry_dsn.lower().startswith(("your_", "replace_", "changeme"))
 
     return {
