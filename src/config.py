@@ -40,14 +40,14 @@ OPENROUTER_MODELS = [
     {"id": "openrouter/free", "label": "OpenRouter Auto (Free)", "provider": "openrouter"},
 ]
 MODELS = [
-    {"id": "gemini-3.5-flash", "label": "✦ Gemini 3.5 Flash (Google Cloud)", "provider": "gemini"},
+    {"id": "gemini-3.5-flash-lite", "label": "✦ Gemini 3.5 Flash Lite (Fast)", "provider": "gemini"},
+    {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Google Cloud)", "provider": "gemini"},
     {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "provider": "gemini"},
-    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "provider": "gemini"},
 ] + OPENROUTER_MODELS + [
     {"id": "ollama:qwen3.5", "label": "✦ Qwen 3.5 (Local On-Prem)", "provider": "ollama"},
 ]
 MODEL_IDS = {m["id"] for m in MODELS}
-DEFAULT_MODEL = "gemini-3.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 def resolve_model(model: str | None) -> str:

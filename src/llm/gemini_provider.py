@@ -8,7 +8,7 @@ from typing import Generator
 from google import genai
 from google.genai import types
 
-FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
 _CLIENT_CACHE: dict[str, genai.Client] = {}
 
 
@@ -23,24 +23,49 @@ def get_gemini_client() -> genai.Client:
     return client
 
 
-def _build_gen_config(json_mode: bool = False, thinking_budget: int = 0) -> types.GenerateContentConfig:
-    kwargs: dict = {"thinking_config": types.ThinkingConfig(thinking_budget=thinking_budget)}
+def _preferred_thinking_config(model_candidate: str) -> types.ThinkingConfig | None:
+    """
+    Chọn cấu hình Thinking chuẩn theo từng thế hệ model Gemini để tối ưu độ trễ TTFT:
+    - Gemini 3.5 Flash Lite / 3.1 Flash Lite / 3.6 Flash / 3.5 Flash: thinking_level='minimal' (~0.7-1.5s TTFT)
+    - Gemini 3.8 Flash / 3.7 Flash / Pro 3.x: thinking_level='low' (minimal không được API hỗ trợ -> tránh lỗi 400)
+    - Gemini 2.5 legacy: thinking_budget=0
+    """
+    m = (model_candidate or "").strip().lower()
+    if any(tok in m for tok in ("3.8-flash", "3.7-flash", "3.1-pro", "3-pro")):
+        return types.ThinkingConfig(thinking_level="low")
+    if any(tok in m for tok in ("3.5-flash", "3.6-flash", "3.1-flash", "3-flash")):
+        return types.ThinkingConfig(thinking_level="minimal")
+    if "2.5" in m:
+        return types.ThinkingConfig(thinking_budget=0)
+    return types.ThinkingConfig(thinking_level="minimal")
+
+
+def _build_gen_config(model_candidate: str = "gemini-3.5-flash-lite", json_mode: bool = False) -> types.GenerateContentConfig:
+    kwargs: dict = {}
+    t_cfg = _preferred_thinking_config(model_candidate)
+    if t_cfg is not None:
+        kwargs["thinking_config"] = t_cfg
     if json_mode:
         kwargs["response_mime_type"] = "application/json"
     return types.GenerateContentConfig(**kwargs)
 
 
-def call_gemini(prompt: str, model_candidate: str = "gemini-3.5-flash", json_mode: bool = False) -> str:
-    """Gọi Gemini Cloud API đơn lẻ (tắt thinking ngầm dư thừa để giảm thời gian sinh JSON từ ~14s xuống ~4-6s)"""
+def _is_thinking_config_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(tok in msg for tok in ("thinking", "invalid_argument", "400"))
+
+
+def call_gemini(prompt: str, model_candidate: str = "gemini-3.5-flash-lite", json_mode: bool = False) -> str:
+    """Gọi Gemini Cloud API đơn lẻ với thinking_level tối ưu tốc độ theo từng model."""
     client = get_gemini_client()
     try:
         response = client.models.generate_content(
             model=model_candidate,
             contents=prompt,
-            config=_build_gen_config(json_mode=json_mode, thinking_budget=0),
+            config=_build_gen_config(model_candidate=model_candidate, json_mode=json_mode),
         )
     except Exception as exc:
-        if "thinking" in str(exc).lower():
+        if _is_thinking_config_error(exc):
             fallback_cfg = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
             response = client.models.generate_content(model=model_candidate, contents=prompt, config=fallback_cfg)
         else:
@@ -48,20 +73,20 @@ def call_gemini(prompt: str, model_candidate: str = "gemini-3.5-flash", json_mod
     return response.text
 
 
-def stream_gemini(prompt: str, model_candidate: str = "gemini-3.5-flash") -> Generator[str, None, None]:
-    """Stream token từ Gemini Cloud API (tắt thinking ngầm dài để giảm TTFT từ ~28s xuống ~2-4s)"""
+def stream_gemini(prompt: str, model_candidate: str = "gemini-3.5-flash-lite") -> Generator[str, None, None]:
+    """Stream token từ Gemini Cloud API với thinking_level tối ưu tốc độ TTFT."""
     client = get_gemini_client()
     try:
         stream = client.models.generate_content_stream(
             model=model_candidate,
             contents=prompt,
-            config=_build_gen_config(json_mode=False, thinking_budget=0),
+            config=_build_gen_config(model_candidate=model_candidate, json_mode=False),
         )
         for chunk in stream:
             if getattr(chunk, "text", None):
                 yield chunk.text
     except Exception as exc:
-        if "thinking" not in str(exc).lower():
+        if not _is_thinking_config_error(exc):
             raise
         stream = client.models.generate_content_stream(model=model_candidate, contents=prompt)
         for chunk in stream:

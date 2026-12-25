@@ -63,7 +63,7 @@ def _format_user_friendly_error(errors: list[str]) -> str:
 
 def call_with_fallback(
     prompt: str,
-    primary_model: str = "gemini-3.5-flash",
+    primary_model: str = "gemini-3.5-flash-lite",
     json_mode: bool = False,
     byok: dict[str, Any] | None = None,
 ) -> str:
@@ -83,7 +83,7 @@ def call_with_fallback(
         except Exception as e:
             errors.append(f"openrouter:{primary_model}={e}")
             logging.warning("OpenRouter model %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
-            primary_model = "gemini-3.5-flash"
+            primary_model = "gemini-3.5-flash-lite"
 
     # 2. Nếu chọn mô hình On-Premise Ollama làm model chính
     if primary_model.startswith("ollama") or "qwen" in primary_model.lower():
@@ -93,7 +93,7 @@ def call_with_fallback(
         except Exception as e:
             errors.append(f"ollama:{primary_model}={e}")
             logging.warning("Ollama local model (%s) không phản hồi (%s), tự động chuyển sang Cloud Gemini...", primary_model, e)
-            primary_model = "gemini-3.5-flash"
+            primary_model = "gemini-3.5-flash-lite"
 
     # 3. Chuỗi Gemini Cloud (tự động retry nhanh 1 nhịp khi model chính gặp nghẽn 503 tức thời)
     models_to_try = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
@@ -140,7 +140,7 @@ def call_with_fallback(
 
 def stream_with_fallback(
     prompt: str,
-    primary_model: str = "gemini-3.5-flash",
+    primary_model: str = "gemini-3.5-flash-lite",
     byok: dict[str, Any] | None = None,
 ) -> Generator[str, None, None]:
     """Hybrid Router Streaming: Stream token mượt từ BYOK cá nhân hoặc tự động failover Gemini ↔ OpenRouter ↔ Ollama."""
@@ -166,7 +166,7 @@ def stream_with_fallback(
             logging.warning("OpenRouter stream %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
             if emitted:
                 return
-            primary_model = "gemini-3.5-flash"
+            primary_model = "gemini-3.5-flash-lite"
 
     # 2. Nếu chọn Ollama On-Premise làm model chính
     if primary_model.startswith("ollama") or "qwen" in primary_model.lower():
@@ -182,7 +182,7 @@ def stream_with_fallback(
             logging.warning("Ollama stream (%s) gặp lỗi (%s), tự động chuyển về Cloud Gemini...", primary_model, e)
             if emitted:
                 return
-            primary_model = "gemini-3.5-flash"
+            primary_model = "gemini-3.5-flash-lite"
 
     # 3. Chuỗi Gemini Cloud (tự động retry nhanh 1 nhịp khi model chính gặp nghẽn 503 trước khi xuất token)
     models_to_try = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]

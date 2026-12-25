@@ -99,7 +99,18 @@
   }
 
   let currentSessionId = null;
-  let selectedModel = 'gemini-3.5-flash';
+  const ACTIVE_SESSION_STORAGE_KEY = 'securedoc_active_sid';
+  function setActiveSessionId(sid) {
+    currentSessionId = sid || null;
+    try {
+      if (currentSessionId) {
+        sessionStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, currentSessionId);
+      } else {
+        sessionStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      }
+    } catch (e) {}
+  }
+  let selectedModel = 'gemini-3.5-flash-lite';
   let defaultModelsCache = [];
   let workspaceKeysCache = [];
   let workspaceAgentsCache = [];
@@ -267,6 +278,7 @@
   function _cleanDefaultModelTitle(m) {
     const raw = String((m && (m.label || m.id)) || '').replace(/^✦\s*/, '');
     return raw
+      .replace(/\s*\(Fast\)/i, '')
       .replace(/\s*\(Google Cloud\)/i, '')
       .replace(/\s*\(Free\)/i, '')
       .replace(/\s*\(Local On-Prem\)/i, '')
@@ -280,7 +292,7 @@
       if (rec) return rec.model_id;
     }
     const chosen = defaultModelsCache.find(m => m.id === modelId);
-    return chosen ? _cleanDefaultModelTitle(chosen) : String(modelId || 'Gemini 3.5 Flash');
+    return chosen ? _cleanDefaultModelTitle(chosen) : String(modelId || 'Gemini 3.5 Flash Lite');
   }
 
   function renderAllModelMenus() {
@@ -542,7 +554,7 @@
       delete localMap[sid];
       saveLocalSessionMeta(localMap);
       if (currentSessionId === sid) {
-        currentSessionId = null;
+        setActiveSessionId(null);
         window.location.hash = 'home';
       }
       await loadSessions();
@@ -853,14 +865,16 @@
   async function openSession(sid) {
     try {
       const res = await fetch(`/api/sessions/${sid}`);
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const s = await res.json();
-      currentSessionId = s.id;
+      setActiveSessionId(s.id);
       applySessionToViews(s);
       renderSidebar();
       window.location.hash = 'audit';
+      return true;
     } catch (e) {
       console.warn('Cannot open session:', e);
+      return false;
     }
   }
 
@@ -895,6 +909,7 @@
     // First user message (hiển thị kèm thẻ tệp đính kèm chuẩn LLM nếu phiên có file)
     const firstUser = (s.messages || []).find(m => m.role === 'user');
     if (auditFirstUserMsg) {
+      auditFirstUserMsg.style.display = '';
       if (firstUser && (firstUser.type === 'file' || s.file_name)) {
         auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(
           firstUser.file_name || s.file_name,
@@ -904,7 +919,7 @@
       } else {
         auditFirstUserMsg.textContent = (firstUser && firstUser.content)
           ? firstUser.content
-          : 'Thẩm định rủi ro hợp đồng này giúp tôi (Audit Risk).';
+          : (s.title || 'Phiên hỏi đáp pháp lý');
       }
     }
 
@@ -1612,6 +1627,7 @@
     setAuditChatOnlyMode(true);
     if (auditDocName) auditDocName.textContent = att.fileName;
     if (auditFirstUserMsg) {
+      auditFirstUserMsg.style.display = '';
       auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(att.fileName, att.fileSize, promptDisplay);
     }
     applyPiiCountsToBanner(att.pii);
@@ -1724,7 +1740,7 @@
       }
 
       if (completedSession) {
-        currentSessionId = completedSession.id;
+        setActiveSessionId(completedSession.id);
         applySessionToViews(completedSession);
         loadSessions();
       }
@@ -1753,7 +1769,7 @@
         throw new Error(err.detail || 'Không thể tạo bảng chấm điểm');
       }
       const updatedSession = await res.json();
-      currentSessionId = updatedSession.id;
+      setActiveSessionId(updatedSession.id);
       applySessionToViews(updatedSession);
       loadSessions();
     } catch (err) {
@@ -1949,6 +1965,7 @@
         setAuditChatOnlyMode(true);
         if (auditDocName) auditDocName.textContent = att.fileName;
         if (auditFirstUserMsg) {
+          auditFirstUserMsg.style.display = '';
           auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(att.fileName, att.fileSize, text);
         }
         if (auditExecSummary) auditExecSummary.innerHTML = renderAiWaveLoaderHtml('Đang kiểm tra định dạng tài liệu…');
@@ -1969,6 +1986,7 @@
       setAuditChatOnlyMode(true);
       if (auditDocName) auditDocName.textContent = att.fileName;
       if (auditFirstUserMsg) {
+        auditFirstUserMsg.style.display = '';
         auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(att.fileName, att.fileSize, text);
       }
       applyPiiCountsToBanner(att.pii);
@@ -2010,7 +2028,10 @@
 
     window.location.hash = 'audit';
     setAuditChatOnlyMode(true);
-    if (auditFirstUserMsg) auditFirstUserMsg.textContent = text;
+    if (auditFirstUserMsg) {
+      auditFirstUserMsg.style.display = '';
+      auditFirstUserMsg.textContent = text;
+    }
     if (auditDocName) auditDocName.textContent = 'Cuộc trò chuyện mới';
     if (auditPiiCard) auditPiiCard.style.display = 'flex';
     if (auditPiiSummary) auditPiiSummary.textContent = 'PII Guard đang bật';
@@ -2182,7 +2203,7 @@
       });
 
       const newSid = res.headers.get('X-Session-Id');
-      if (newSid) currentSessionId = newSid;
+      if (newSid) setActiveSessionId(newSid);
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -2462,6 +2483,7 @@
   // New Conversation buttons & Brand Logo navigation to Home
   const navigateToHome = (e) => {
     if (e) e.preventDefault();
+    setActiveSessionId(null);
     clearPendingAttachment();
     if (homeTextarea) homeTextarea.value = '';
     if (typeof window.updateDynamicGreeting === 'function') {
@@ -2751,9 +2773,13 @@
 
   function _normalizeInlineLatex(escapedLine) {
     if (!escapedLine || (!escapedLine.includes('$') && !escapedLine.includes('\\'))) return escapedLine;
-    // Chỉ chuyển đổi $...$ thực sự chứa lệnh LaTeX (\...) hoặc mũ/chỉ số (tránh đụng tiền tệ như "$100 đến $200")
+    // Chuyển đổi $...$ chứa lệnh LaTeX (\...), mũ/chỉ số (^, _), biến toán đơn ($X$, $N$, $n_1$) hoặc % ($8%$)
+    // Tuyệt đối không đụng tiền tệ trong văn xuôi như "$100 đến $200"
     let out = escapedLine.replace(/\$([^$\n]{1,120})\$/g, (full, inner) => {
-      if (!/[\\^_]/.test(inner)) return full;
+      const trimmedInner = inner.trim();
+      const isSingleMathVar = /^[A-Za-z](?:[0-9]|_[A-Za-z0-9]+)?$/.test(trimmedInner);
+      const isShortPct = /^[0-9]+(?:[.,][0-9]+)?%$/.test(trimmedInner);
+      if (!/[\\^_]/.test(inner) && !isSingleMathVar && !isShortPct) return full;
       return _convertLatexExpr(inner);
     });
     // Hỗ trợ cú pháp inline \( ... \)
@@ -2814,8 +2840,8 @@
         continue;
       }
 
-      // Headings (# .. ####)
-      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      // Headings (# .. ######, tự làm sạch lỗi AI lặp ký hiệu như "### ### Tiêu đề")
+      const hMatch = trimmed.match(/^(#{1,6})\s+(?:(?:#{1,6})\s+)*(.+?)(?:\s+#+)?$/);
       if (hMatch) {
         const lvl = Math.min(4, Math.max(2, hMatch[1].length + 1));
         out.push(`<h${lvl} class="md-h">${_renderInlineMd(escapeHtml(hMatch[2]))}</h${lvl}>`);
@@ -2880,7 +2906,7 @@
       while (
         i < lines.length &&
         lines[i].trim() &&
-        !/^(#{1,4}\s|```|>|[-*•]\s|\d+[.)]\s|([-*_]){3,}$)/.test(lines[i].trim()) &&
+        !/^(#{1,6}\s|```|>|[-*•]\s|\d+[.)]\s|([-*_]){3,}$)/.test(lines[i].trim()) &&
         !(lines[i].trim().includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1]))
       ) {
         pLines.push(_renderInlineMd(escapeHtml(lines[i])));
@@ -3630,15 +3656,22 @@
       loadWorkspaceSettings();
     })
     .catch(() => { loadWorkspaceSettings(); });
-  loadSessions().then(() => {
+  loadSessions().then(async () => {
     window.__securedocSessionCount = sessionsCache.length;
     if (typeof window.updateDynamicGreeting === 'function') {
       window.updateDynamicGreeting(undefined, sessionsCache.length);
     }
     if (window.location.hash === '#audit') {
+      let savedSid = null;
+      try { savedSid = sessionStorage.getItem(ACTIVE_SESSION_STORAGE_KEY); } catch (e) {}
+      if (savedSid && sessionsCache.some(s => s.id === savedSid)) {
+        const ok = await openSession(savedSid);
+        if (ok) return;
+      }
       if (sessionsCache.length) {
-        openSession(sessionsCache[0].id);
+        await openSession(sessionsCache[0].id);
       } else {
+        setActiveSessionId(null);
         window.location.hash = 'home';
       }
     }

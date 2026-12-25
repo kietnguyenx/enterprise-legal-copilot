@@ -1300,3 +1300,118 @@ def test_guardrail_blocks_pgadmin_sql_codegen_and_guest_isolation():
         with _lock:
             SESSIONS.pop(sid_g1, None)
             SESSIONS.pop(sid_legacy, None)
+
+
+def test_latency_optimizations_thinking_config_and_l1_vector_ram(monkeypatch):
+    import numpy as np
+    from src.config import DEFAULT_MODEL
+    from src.llm.gemini_provider import _preferred_thinking_config, FALLBACK_MODELS
+    from src.legal_kb import LegalRAGEngine
+    from src import pgvector_store
+
+    # 1. Default fast model & model-aware thinking_level config (avoid 400 INVALID_ARGUMENT on 3.x models)
+    assert DEFAULT_MODEL == "gemini-3.5-flash-lite"
+    assert FALLBACK_MODELS[0] == "gemini-3.5-flash-lite"
+    cfg_lite = _preferred_thinking_config("gemini-3.5-flash-lite")
+    cfg_38 = _preferred_thinking_config("gemini-3.8-flash")
+    cfg_25 = _preferred_thinking_config("gemini-2.5-flash")
+    assert str(cfg_lite.thinking_level).lower().endswith("minimal")
+    assert str(cfg_38.thinking_level).lower().endswith("low")
+    assert cfg_25.thinking_budget == 0
+
+    # 2. L1 RAM vector hot-path skips remote Supabase pgvector network roundtrip when embeddings exist in RAM
+    eng = LegalRAGEngine.__new__(LegalRAGEngine)
+    eng.documents = [
+        {"law_id": "d1", "law_name": "LTM 2005", "article": "Điều 301", "title": "Mức phạt", "content": "8%"},
+        {"law_id": "d2", "law_name": "BLDS 2015", "article": "Điều 328", "title": "Đặt cọc", "content": "Cọc"},
+    ]
+    eng.embeddings = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
+
+    remote_calls = []
+    monkeypatch.delenv("PGVECTOR_REMOTE_QUERY", raising=False)
+    monkeypatch.setattr(pgvector_store, "is_pgvector_enabled", lambda: True)
+    monkeypatch.setattr(
+        pgvector_store,
+        "query_pgvector_cosine",
+        lambda qv, top_k=20: remote_calls.append(top_k) or [{"law_id": "remote", "dense_score": 0.99}],
+    )
+
+    hits_l1 = eng._dense_search_vector(np.array([1.0, 0.0], dtype=np.float32), candidate_k=2)
+    assert hits_l1[0]["law_id"] == "d1"
+    assert remote_calls == []
+
+    # When PGVECTOR_REMOTE_QUERY=true, L2 remote pgvector IS queried
+    monkeypatch.setenv("PGVECTOR_REMOTE_QUERY", "true")
+    hits_l2 = eng._dense_search_vector(np.array([1.0, 0.0], dtype=np.float32), candidate_k=2)
+    assert hits_l2[0]["law_id"] == "remote"
+    assert remote_calls == [2]
+
+
+def test_multiturn_bypasses_semantic_cache_and_guardrail_preserves_guest_quota(monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import app
+    from src.cache import get_semantic_cache
+    import src.analyzer as analyzer_mod
+    from src.routers import audit as audit_router
+
+    cache = get_semantic_cache()
+    cache.clear()
+    calls = {"n": 0}
+
+    def _fake_stream(prompt, primary_model="gemini-3.5-flash-lite"):
+        calls["n"] += 1
+        yield f"Phản hồi lượt {calls['n']} về Điều 328 BLDS 2015 về đặt cọc thuê văn phòng."
+
+    monkeypatch.setattr(analyzer_mod, "stream_with_fallback", _fake_stream)
+    monkeypatch.setattr(audit_router, "_get_client_ip", lambda req: "203.0.113.77")
+    audit_router._GUEST_USAGE.pop("203.0.113.77", None)
+
+    client = TestClient(app)
+    hdrs = {"X-Guest-Id": "guest_9999aaaabbbbcccc"}
+    q = "Hợp đồng thuê văn phòng chấm dứt trước hạn có mất tiền cọc theo Điều 328 BLDS 2015 không?"
+
+    try:
+        # Guardrail block must NOT consume guest trial quota
+        g_res = client.post("/api/chat", json={"message": "tạo code trên pgadmin4"}, headers=hdrs)
+        assert g_res.headers.get("X-Guardrail-Blocked") == "true"
+        assert audit_router._GUEST_USAGE.get("203.0.113.77", 0) == 0
+
+        # Turn 1 (fresh session): cache miss, stores in Semantic Cache, uses 1 quota
+        r1 = client.post("/api/chat", json={"message": q}, headers=hdrs)
+        assert r1.status_code == 200
+        assert r1.headers.get("X-Cache-Hit") == "false"
+        assert r1.headers.get("X-Accel-Buffering") == "no"
+        assert audit_router._GUEST_USAGE.get("203.0.113.77", 0) == 1
+        sid = r1.headers["X-Session-Id"]
+
+        # Exact repeat in a NEW session (history empty): Semantic Cache HIT (<50ms)
+        r_hit = client.post("/api/chat", json={"message": q}, headers=hdrs)
+        assert r_hit.status_code == 200
+        assert r_hit.headers.get("X-Cache-Hit") == "true"
+        assert "lượt 1" in r_hit.text
+        assert calls["n"] == 1
+
+        # Multi-turn follow-up in SAME session (history non-empty): MUST bypass Semantic Cache
+        r_follow = client.post("/api/chat", json={"session_id": sid, "message": q}, headers=hdrs)
+        assert r_follow.status_code == 200
+        assert r_follow.headers.get("X-Cache-Hit") == "false"
+        assert "lượt 2" in r_follow.text
+        assert calls["n"] == 2
+    finally:
+        audit_router._GUEST_USAGE.pop("203.0.113.77", None)
+
+
+def test_index_html_has_no_demo_flash_and_starts_chat_only():
+    from pathlib import Path
+
+    html = Path("web/index.html").read_text(encoding="utf-8")
+    assert 'id="audit" class="view view-audit is-chat-only"' in html
+    for forbidden in (
+        "HD_ThueVanPhong_Q4",
+        "Phạt vi phạm 30%",
+        "Minh Khoa",
+        "khoa.nguyen@securedoc.ai",
+        "Quote · Điều 5.2",
+        "Risk Score 72",
+    ):
+        assert forbidden not in html, f"Hardcoded demo string still present in index.html: {forbidden}"

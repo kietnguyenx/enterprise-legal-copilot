@@ -76,23 +76,36 @@ def _get_client_ip(request: Request) -> str:
     return get_real_client_ip(request)
 
 
-def _consume_guest_quota_or_raise(request: Request, user: AuthUser):
-    """Giới hạn 3 lượt dùng thử miễn phí cho khách chưa đăng nhập (giống ChatGPT); hết lượt yêu cầu đăng nhập."""
+def _check_guest_quota_available(request: Request, user: AuthUser) -> None:
+    """Kiểm tra khách chưa đăng nhập còn lượt dùng thử hay không (chưa trừ lượt ngay để câu bị Guardrail chặn không mất oan lượt)."""
     if user.is_authenticated:
         return
     ip = _get_client_ip(request)
     if ip == "testclient":
         return
-    used = _GUEST_USAGE.get(ip, 0)
-    if used >= GUEST_FREE_LIMIT:
+    if _GUEST_USAGE.get(ip, 0) >= GUEST_FREE_LIMIT:
         raise HTTPException(
             status_code=401,
             detail="GUEST_LIMIT_REACHED: Bạn đã dùng hết 3 lượt trải nghiệm miễn phí. Vui lòng đăng nhập để tiếp tục sử dụng không giới hạn.",
         )
+
+
+def _record_guest_quota_use(request: Request, user: AuthUser) -> None:
+    if user.is_authenticated:
+        return
+    ip = _get_client_ip(request)
+    if ip == "testclient":
+        return
     if ip not in _GUEST_USAGE and len(_GUEST_USAGE) >= _GUEST_MAX_TRACKED_IPS:
         for old_ip in list(_GUEST_USAGE.keys())[: _GUEST_MAX_TRACKED_IPS // 2]:
             _GUEST_USAGE.pop(old_ip, None)
-    _GUEST_USAGE[ip] = used + 1
+    _GUEST_USAGE[ip] = _GUEST_USAGE.get(ip, 0) + 1
+
+
+def _consume_guest_quota_or_raise(request: Request, user: AuthUser):
+    """Giới hạn 3 lượt dùng thử miễn phí cho khách chưa đăng nhập (giống ChatGPT); hết lượt yêu cầu đăng nhập."""
+    _check_guest_quota_available(request, user)
+    _record_guest_quota_use(request, user)
 
 
 def get_guest_remaining_uses(request: Request) -> int:
@@ -648,7 +661,7 @@ class ChatRequest(BaseModel):
 @limiter.limit("40/minute")
 async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_current_user)):
     """Luồng hội thoại đối thoại pháp lý thời gian thực qua Server-Sent Events (SSE)"""
-    _consume_guest_quota_or_raise(request, user)
+    _check_guest_quota_available(request, user)
     text = req.message.strip()
     if not text:
         raise HTTPException(400, "Tin nhắn trống")
@@ -659,7 +672,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
     if req.staged_id:
         staged_entry = _pop_staged_entry(req.staged_id, _stage_owner_key(request, user))
 
-    # 1. Input Guardrails: Chống Prompt Injection & Jailbreak Defense
+    # 1. Input Guardrails: Chống Prompt Injection & Jailbreak Defense (bị chặn thì không trừ oan lượt dùng thử của khách)
     is_safe, guard_cat, guard_msg = check_input_guardrails(text)
     if not is_safe:
         def stream_guardrail():
@@ -667,9 +680,10 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         return StreamingResponse(
             stream_guardrail(),
             media_type="text/plain; charset=utf-8",
-            headers={"X-Guardrail-Blocked": "true", "X-Category": guard_cat},
+            headers={"X-Guardrail-Blocked": "true", "X-Category": guard_cat, "X-Accel-Buffering": "no"},
         )
 
+    _record_guest_quota_use(request, user)
     text = guard_msg  # Prompt đã được chuẩn hóa
 
     # 2. Smart PII Guard
@@ -757,12 +771,16 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         agent_hash = hashlib.sha256(agent_instructions.encode("utf-8")).hexdigest()[:12]
         doc_hash = f"{doc_hash}::{agent_hash}"
 
-    # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response; bỏ qua khi Regenerate/bypass_cache hoặc dùng model BYOK riêng)
+    # 3. Semantic Caching Engine (Zero-Cost Sub-50ms Response)
+    # Chỉ dùng Cache cho câu hỏi độc lập ở lượt đầu (history rỗng); tự động bỏ qua ở các lượt hỏi nối tiếp
+    # (multi-turn follow-up), khi bấm Regenerate (bypass_cache), hoặc khi dùng model BYOK riêng.
+    is_followup_turn = len(history) > 0
+    can_use_semantic_cache = not (req.bypass_cache or req.regenerate or byok_cfg is not None or is_followup_turn)
     t_cache = time.perf_counter()
     cached_result = (
-        None
-        if (req.bypass_cache or req.regenerate or byok_cfg is not None)
-        else get_semantic_cache().get(text, doc_context_hash=doc_hash)
+        get_semantic_cache().get(text, doc_context_hash=doc_hash)
+        if can_use_semantic_cache
+        else None
     )
     cache_ms = (time.perf_counter() - t_cache) * 1000.0
     if cached_result:
@@ -809,6 +827,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                 "X-Cache-Similarity": str(similarity),
                 "X-PII-Count": str(pii_count),
                 "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
             },
         )
 
@@ -859,8 +878,8 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             full_reply = "".join(parts).strip()
             duration_ms = (time.time() - t_start) * 1000
 
-            # Chống Cache Poisoning: Chỉ lưu cache khi stream thành công, không dùng BYOK riêng và có nội dung thực tế
-            if not stream_failed and byok_cfg is None and len(full_reply) >= 10:
+            # Chống Cache Poisoning: Chỉ lưu cache cho câu hỏi lượt đầu thành công, không dùng BYOK riêng và có nội dung thực tế
+            if not stream_failed and not is_followup_turn and byok_cfg is None and len(full_reply) >= 10:
                 get_semantic_cache().set(text, full_reply, doc_context_hash=doc_hash)
 
             # Ghi nhận Telemetry & Trace Observability
@@ -911,6 +930,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             "X-Session-Id": session["id"],
             "X-Cache-Hit": "false",
             "X-PII-Count": str(pii_count),
-            "Cache-Control": "no-cache"
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
         },
     )

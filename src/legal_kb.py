@@ -7,6 +7,7 @@ import shutil
 import hashlib
 import logging
 import threading
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 import numpy as np
@@ -73,6 +74,8 @@ class LegalRAGEngine:
         self._bm25_tfs: list = []
         self._bm25_dfs: dict[str, int] = {}
         self._bm25_avgdl: float = 1.0
+        self._query_emb_cache: "OrderedDict[str, np.ndarray]" = OrderedDict()
+        self._query_emb_lock = threading.Lock()
         self._client: genai.Client | None = None
         self._reranker = None
         self._reranker_unavailable = False
@@ -644,8 +647,48 @@ class LegalRAGEngine:
             logging.warning("Cross-encoder scoring lỗi; dùng RRF (%s)", e)
             return candidates
 
+    def _embed_single_query(self, clean_query: str) -> np.ndarray | None:
+        """Nhúng câu truy vấn đơn kèm LRU cache trên RAM (128 mục) để truy vấn lặp/gần giống tốn <1ms thay vì ~380ms."""
+        key = clean_query[:1000]
+        with self._query_emb_lock:
+            cached = self._query_emb_cache.get(key)
+            if cached is not None:
+                self._query_emb_cache.move_to_end(key)
+                return cached
+        res = self.client.models.embed_content(model=EMBEDDING_MODEL, contents=key)
+        if getattr(res, "embeddings", None):
+            query_vec = np.array(res.embeddings[0].values, dtype=np.float32)
+        elif getattr(res, "embedding", None):
+            query_vec = np.array(res.embedding.values, dtype=np.float32)
+        else:
+            return None
+        with self._query_emb_lock:
+            self._query_emb_cache[key] = query_vec
+            while len(self._query_emb_cache) > 128:
+                self._query_emb_cache.popitem(last=False)
+        return query_vec
+
     def _dense_search_vector(self, query_vec: np.ndarray, candidate_k: int) -> list[dict]:
-        """Truy xuất dense vector ưu tiên Supabase pgvector (nếu bật PGVECTOR_ENABLED=true), tự động fallback in-memory."""
+        """
+        Kiến trúc Hybrid 2 tầng L1 RAM + L2 Supabase pgvector:
+        - Mặc định truy vấn nóng trực tiếp trên ma trận vector L1 RAM (<1ms, tránh +3.8s roundtrip mạng mỗi câu hỏi).
+        - Supabase pgvector giữ vai trò kho bền vững đám mây (đồng bộ nền khi publish/nạp luật) và làm tầng L2 fallback
+          khi RAM chưa có embeddings hoặc khi bật rõ `PGVECTOR_REMOTE_QUERY=true`.
+        """
+        force_remote = os.getenv("PGVECTOR_REMOTE_QUERY", "false").strip().lower() in {"1", "true", "yes", "on"}
+        has_local_matrix = (
+            self.embeddings is not None
+            and len(self.embeddings) > 0
+            and len(self.embeddings) == len(self.documents)
+        )
+        if has_local_matrix and not force_remote:
+            scores = _cosine_similarity(query_vec, self.embeddings)
+            dense = []
+            for idx in np.argsort(scores)[::-1][:candidate_k]:
+                item = dict(self.documents[int(idx)])
+                item["dense_score"] = float(scores[int(idx)])
+                dense.append(item)
+            return dense
         try:
             from src.pgvector_store import is_pgvector_enabled, query_pgvector_cosine
             if is_pgvector_enabled():
@@ -654,15 +697,15 @@ class LegalRAGEngine:
                     return pg_hits
         except Exception:
             pass
-        if self.embeddings is None or not len(self.embeddings):
-            return []
-        scores = _cosine_similarity(query_vec, self.embeddings)
-        dense = []
-        for idx in np.argsort(scores)[::-1][:candidate_k]:
-            item = dict(self.documents[int(idx)])
-            item["dense_score"] = float(scores[int(idx)])
-            dense.append(item)
-        return dense
+        if has_local_matrix:
+            scores = _cosine_similarity(query_vec, self.embeddings)
+            dense = []
+            for idx in np.argsort(scores)[::-1][:candidate_k]:
+                item = dict(self.documents[int(idx)])
+                item["dense_score"] = float(scores[int(idx)])
+                dense.append(item)
+            return dense
+        return []
 
     def retrieve_relevant_laws(self, query: str, top_k: int = 3, min_score: float = 0.45, apply_reranker: bool = True) -> list[dict]:
         """Hybrid BM25 + dense retrieval fused by Reciprocal Rank Fusion (k=60)."""
@@ -674,13 +717,7 @@ class LegalRAGEngine:
         dense: list[dict] = []
         if self.embeddings is not None and len(self.embeddings):
             try:
-                res = self.client.models.embed_content(model=EMBEDDING_MODEL, contents=clean_query[:1000])
-                if getattr(res, "embeddings", None):
-                    query_vec = np.array(res.embeddings[0].values, dtype=np.float32)
-                elif getattr(res, "embedding", None):
-                    query_vec = np.array(res.embedding.values, dtype=np.float32)
-                else:
-                    query_vec = None
+                query_vec = self._embed_single_query(clean_query)
                 if query_vec is not None:
                     dense = self._dense_search_vector(query_vec, candidate_k)
             except Exception as e:

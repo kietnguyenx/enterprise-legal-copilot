@@ -201,7 +201,7 @@ def _audit_missed_clauses_patch(
 
 def audit_document(
     cleaned_text: str,
-    model_name: str = "gemini-3.5-flash",
+    model_name: str = "gemini-3.5-flash-lite",
     party_role: str = "neutral",
     trace: AuditTraceContext | None = None,
     on_stage: Callable[[str, dict], None] | None = None,
@@ -428,7 +428,7 @@ def chat_followup_stream(
     context: str,
     question: str,
     chat_history: list | None = None,
-    model_name: str = "gemini-3.5-flash",
+    model_name: str = "gemini-3.5-flash-lite",
     party_role: str = "neutral",
     byok: dict | None = None,
     agent_instructions: str = "",
