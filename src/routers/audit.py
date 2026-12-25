@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import threading
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -44,8 +45,11 @@ _GUEST_USAGE: dict[str, int] = {}
 
 _STAGED_FILES: "OrderedDict[str, dict]" = OrderedDict()
 _STAGED_LOCK = threading.Lock()
-_MAX_STAGED_FILES = 100
+_OCR_STAGE_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="ocr-stage")
+_MAX_STAGED_FILES = 200
+_MAX_ATTACHMENTS_PER_MSG = 10
 _STAGED_TTL_SEC = 1800.0
+_ASYNC_OCR_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 
 def _stage_owner_key(request: Request, user: AuthUser) -> str:
@@ -61,6 +65,36 @@ def _prune_staged_files_unlocked():
         _STAGED_FILES.popitem(last=False)
 
 
+def _parse_staged_ids(staged_id: str | None = None, staged_ids: list[str] | str | None = None) -> list[str]:
+    """Hợp nhất staged_id đơn lẻ và danh sách staged_ids (JSON array hoặc phân tách dấu phẩy), giữ thứ tự và chống trùng."""
+    out: list[str] = []
+    if isinstance(staged_ids, list):
+        for item in staged_ids:
+            val = str(item or "").strip()
+            if val and val not in out:
+                out.append(val)
+    elif isinstance(staged_ids, str) and staged_ids.strip():
+        raw = staged_ids.strip()
+        parsed_list: list[str] = []
+        if raw.startswith("["):
+            try:
+                loaded = json.loads(raw)
+                if isinstance(loaded, list):
+                    parsed_list = [str(x or "").strip() for x in loaded]
+            except json.JSONDecodeError:
+                parsed_list = []
+        if not parsed_list:
+            parsed_list = [part.strip() for part in raw.split(",")]
+        for val in parsed_list:
+            if val and val not in out:
+                out.append(val)
+    if staged_id:
+        single = str(staged_id).strip()
+        if single and single not in out:
+            out.append(single)
+    return out[:_MAX_ATTACHMENTS_PER_MSG]
+
+
 def _pop_staged_entry(staged_id: str, owner_key: str) -> dict:
     with _STAGED_LOCK:
         _prune_staged_files_unlocked()
@@ -70,6 +104,107 @@ def _pop_staged_entry(staged_id: str, owner_key: str) -> dict:
         if entry.get("owner_key") != owner_key:
             raise HTTPException(403, "Bạn không có quyền truy cập tệp đính kèm này.")
         return _STAGED_FILES.pop(staged_id)
+
+
+def _finalize_staged_entry(entry: dict) -> dict:
+    """Chờ tác vụ OCR chạy nền (nếu là ảnh) hoàn tất và điền đủ nội dung văn bản + PII + phân loại hợp đồng."""
+    fut = entry.get("_ocr_future")
+    if fut is None:
+        return entry
+    try:
+        result = fut.result(timeout=45.0)
+    except ValueError as ve:
+        raise HTTPException(400, f"Không đọc được ảnh {entry.get('file_name', '')}: {ve}")
+    except Exception as exc:
+        raise HTTPException(400, f"Không thể OCR ảnh {entry.get('file_name', '')}: {exc}")
+    entry.update(result)
+    entry["_ocr_future"] = None
+    entry["ocr_pending"] = False
+    return entry
+
+
+def _pop_and_merge_staged_entries(staged_ids: list[str], owner_key: str, pii_guard: bool = True) -> dict:
+    """
+    Lấy nguyên tử 1 hoặc nhiều tệp/ảnh đã pre-stage (tránh tiêu thụ dở dang nếu có lỗi quyền/hết hạn),
+    đồng thời hoàn tất song song các tác vụ OCR nền đang chạy và hợp nhất ngữ cảnh + PII Vault không đụng độ.
+    """
+    if not staged_ids:
+        raise HTTPException(400, "Thiếu mã tệp đính kèm.")
+
+    with _STAGED_LOCK:
+        _prune_staged_files_unlocked()
+        for sid in staged_ids:
+            entry = _STAGED_FILES.get(sid)
+            if not entry:
+                raise HTTPException(404, "Một hoặc nhiều tệp đính kèm tạm thời đã hết hạn. Vui lòng đính kèm lại.")
+            if entry.get("owner_key") != owner_key:
+                raise HTTPException(403, "Bạn không có quyền truy cập tệp đính kèm này.")
+        entries = [_STAGED_FILES.pop(sid) for sid in staged_ids]
+
+    # Hoàn tất song song mọi ảnh đang chạy OCR nền (thường đã xong 0ms trong lúc người dùng gõ prompt)
+    entries = [_finalize_staged_entry(e) for e in entries]
+
+    attachments = [
+        {"file_name": e["file_name"], "file_size": e["file_size"]}
+        for e in entries
+    ]
+
+    if len(entries) == 1:
+        single = dict(entries[0])
+        single["attachments"] = attachments
+        if not pii_guard and single.get("pii_guard"):
+            if single.get("raw_text"):
+                single["cleaned"] = single["raw_text"]
+            elif single.get("pii_vault"):
+                from src.privacy import restore_pii_from_vault
+                single["cleaned"] = restore_pii_from_vault(single["cleaned"], single["pii_vault"])
+            single["pii"] = {}
+            single["pii_vault"] = {}
+        elif pii_guard and not single.get("pii_guard"):
+            cleaned, pii, vault = redact_pii_vault(single.get("raw_text") or single["cleaned"])
+            single["cleaned"], single["pii"], single["pii_vault"] = cleaned, pii, vault
+        return single
+
+    raw_sections: list[str] = []
+    for idx, e in enumerate(entries, 1):
+        raw_txt = e.get("raw_text") or ""
+        if not raw_txt:
+            if e.get("pii_vault"):
+                from src.privacy import restore_pii_from_vault
+                raw_txt = restore_pii_from_vault(e.get("cleaned", ""), e["pii_vault"])
+            else:
+                raw_txt = e.get("cleaned", "")
+        raw_sections.append(f"=== [Tài liệu {idx}/{len(entries)}: {e['file_name']}] ===\n{raw_txt}")
+
+    combined_raw = "\n\n".join(raw_sections)
+    if pii_guard:
+        cleaned, pii, vault = redact_pii_vault(combined_raw)
+    else:
+        cleaned, pii, vault = combined_raw, {}, {}
+
+    total_bytes = sum(int(e.get("bytes_len") or 0) for e in entries)
+    display_name = f"{entries[0]['file_name']} (+{len(entries) - 1} tệp)"
+    classification = classify_contract_document(cleaned, file_name=display_name)
+    any_contract = bool(classification["is_contract"] or any(e.get("is_contract") for e in entries))
+
+    return {
+        "staged_id": entries[0]["staged_id"],
+        "owner_key": owner_key,
+        "file_name": display_name,
+        "file_size": format_human_size(total_bytes),
+        "bytes_len": total_bytes,
+        "attachments": attachments,
+        "pii_guard": pii_guard,
+        "raw_text": combined_raw,
+        "cleaned": cleaned,
+        "pii": pii,
+        "pii_vault": vault,
+        "is_contract": any_contract,
+        "doc_kind": "contract" if any_contract else classification["doc_kind"],
+        "clauses_detected": classification["clauses_detected"],
+        "ingest_ms": round(sum(float(e.get("ingest_ms") or 0.0) for e in entries), 2),
+        "pii_ms": round(sum(float(e.get("pii_ms") or 0.0) for e in entries), 2),
+    }
 
 
 def _get_client_ip(request: Request) -> str:
@@ -286,7 +421,7 @@ async def upload(
 
 
 @router.post("/api/upload/stage")
-@limiter.limit("25/minute")
+@limiter.limit("60/minute")
 async def stage_upload_file(
     request: Request,
     file: UploadFile = File(...),
@@ -294,14 +429,87 @@ async def stage_upload_file(
     user: AuthUser = Depends(get_current_user),
 ):
     """
-    Pre-upload ngầm tức thì ngay khi người dùng chọn/kéo-thả tệp vào khung chat (giống ChatGPT/Claude/Gemini):
-    Bóc tách văn bản (ETL/OCR) + ẩn PII sẵn trong ~100ms để khi bấm Gửi không còn độ trễ upload.
+    Pre-upload tốc độ tức thì (giống ChatGPT/Claude/Gemini):
+    - Tài liệu chữ (.docx, .pdf chữ, .txt, .csv, .md): bóc tách + ẩn PII đồng bộ trong ~10-40ms.
+    - Ảnh chụp/scan (.png, .jpg, .jpeg, .webp): trả phản hồi READY ngay trong <80ms để người dùng nạp liên tiếp nhiều ảnh
+      và gõ prompt không bị chờ, trong khi server chạy Vision OCR + PII Vault song song ngay ở nền!
     """
     data = await file.read()
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File vượt quá 15 MB")
+    if len(data) < 20:
+        raise HTTPException(400, "File này bị rỗng hoặc dung lượng quá nhỏ!")
 
     file_name = file.filename or "tai_lieu"
+    lower_name = file_name.lower()
+    staged_id = "stg_" + uuid.uuid4().hex[:12]
+    human_size = format_human_size(len(data))
+    owner_key = _stage_owner_key(request, user)
+
+    # Nhánh tức thì (<80ms) cho ảnh: kích hoạt OCR song song trên thread pool nền ngay lập tức
+    if lower_name.endswith(_ASYNC_OCR_IMAGE_EXTS):
+        def _bg_ocr_and_pii() -> dict:
+            t0 = time.perf_counter()
+            buf = io.BytesIO(data)
+            buf.name = file_name
+            raw_text = extract_text(buf)
+            ingest_ms = (time.perf_counter() - t0) * 1000.0
+            t1 = time.perf_counter()
+            if pii_guard:
+                cleaned, pii, vault = redact_pii_vault(raw_text)
+            else:
+                cleaned, pii, vault = raw_text, {}, {}
+            pii_ms = (time.perf_counter() - t1) * 1000.0
+            cls_info = classify_contract_document(cleaned, file_name=file_name)
+            return {
+                "raw_text": raw_text,
+                "cleaned": cleaned,
+                "pii": pii,
+                "pii_vault": vault,
+                "is_contract": cls_info["is_contract"],
+                "doc_kind": cls_info["doc_kind"],
+                "clauses_detected": cls_info["clauses_detected"],
+                "ingest_ms": round(ingest_ms, 2),
+                "pii_ms": round(pii_ms, 2),
+            }
+
+        ocr_future = _OCR_STAGE_POOL.submit(_bg_ocr_and_pii)
+        with _STAGED_LOCK:
+            _prune_staged_files_unlocked()
+            _STAGED_FILES[staged_id] = {
+                "staged_id": staged_id,
+                "owner_key": owner_key,
+                "file_name": file_name,
+                "file_size": human_size,
+                "bytes_len": len(data),
+                "pii_guard": pii_guard,
+                "raw_text": "",
+                "cleaned": "",
+                "pii": {},
+                "pii_vault": {},
+                "is_contract": False,
+                "doc_kind": "image_ocr",
+                "clauses_detected": 0,
+                "ingest_ms": 0.0,
+                "pii_ms": 0.0,
+                "ocr_pending": True,
+                "_ocr_future": ocr_future,
+                "created_at": time.time(),
+            }
+        return {
+            "staged_id": staged_id,
+            "file_name": file_name,
+            "file_size": human_size,
+            "char_count": 0,
+            "is_contract": False,
+            "doc_kind": "image_ocr",
+            "clauses_detected": 0,
+            "pii": {},
+            "pii_total": 0,
+            "ingest_ms": 1.0,
+            "ocr_pending": True,
+        }
+
     buf = io.BytesIO(data)
     buf.name = file_name
 
@@ -324,9 +532,6 @@ async def stage_upload_file(
     clauses_detected = classification["clauses_detected"]
     is_contract = classification["is_contract"]
     doc_kind = classification["doc_kind"]
-    staged_id = "stg_" + uuid.uuid4().hex[:12]
-    human_size = format_human_size(len(data))
-    owner_key = _stage_owner_key(request, user)
 
     with _STAGED_LOCK:
         _prune_staged_files_unlocked()
@@ -337,7 +542,7 @@ async def stage_upload_file(
             "file_size": human_size,
             "bytes_len": len(data),
             "pii_guard": pii_guard,
-            "raw_text": raw_text if not pii_guard else "",
+            "raw_text": raw_text,
             "cleaned": cleaned,
             "pii": pii,
             "pii_vault": vault,
@@ -346,6 +551,8 @@ async def stage_upload_file(
             "clauses_detected": clauses_detected,
             "ingest_ms": round(ingest_ms, 2),
             "pii_ms": round(pii_ms, 2),
+            "ocr_pending": False,
+            "_ocr_future": None,
             "created_at": time.time(),
         }
 
@@ -361,6 +568,36 @@ async def stage_upload_file(
         "pii": pii,
         "pii_total": pii_total,
         "ingest_ms": round(ingest_ms, 1),
+        "ocr_pending": False,
+    }
+
+
+@router.get("/api/upload/stage/{staged_id}/status")
+async def get_staged_file_status(
+    staged_id: str,
+    request: Request,
+    user: AuthUser = Depends(get_current_user),
+):
+    """Kiểm tra (và chờ hoàn tất nếu cần) trạng thái OCR nền của ảnh đã pre-stage mà không tiêu thụ staged_id."""
+    owner_key = _stage_owner_key(request, user)
+    with _STAGED_LOCK:
+        _prune_staged_files_unlocked()
+        entry = _STAGED_FILES.get(staged_id)
+        if not entry:
+            raise HTTPException(404, "Tệp đính kèm tạm thời đã hết hạn.")
+        if entry.get("owner_key") != owner_key:
+            raise HTTPException(403, "Bạn không có quyền truy cập tệp đính kèm này.")
+    entry = await asyncio.to_thread(_finalize_staged_entry, entry)
+    pii = entry.get("pii") or {}
+    return {
+        "staged_id": staged_id,
+        "file_name": entry["file_name"],
+        "is_contract": bool(entry.get("is_contract", False)),
+        "doc_kind": entry.get("doc_kind", "general_document"),
+        "clauses_detected": int(entry.get("clauses_detected") or 0),
+        "pii": pii,
+        "pii_total": sum(pii.values()) if isinstance(pii, dict) else 0,
+        "ocr_pending": False,
     }
 
 
@@ -369,6 +606,7 @@ async def stage_upload_file(
 async def upload_and_stream_audit(
     request: Request,
     staged_id: str = Form(None),
+    staged_ids: str = Form(None),
     file: UploadFile = File(None),
     model: str = Form(None),
     pii_guard: bool = Form(True),
@@ -378,7 +616,7 @@ async def upload_and_stream_audit(
 ):
     """
     Thẩm định hợp đồng với luồng tiến trình thời gian thực NDJSON (Server-Streaming Progress Stages),
-    tái sử dụng kết quả đã pre-stage để chuyển cảnh tức thì 0ms.
+    tái sử dụng kết quả đã pre-stage (hỗ trợ 1 hoặc nhiều tệp/ảnh gộp cùng lúc) để chuyển cảnh tức thì 0ms.
     """
     _consume_guest_quota_or_raise(request, user)
     if user.is_authenticated:
@@ -393,8 +631,11 @@ async def upload_and_stream_audit(
     raw_file_bytes = b""
     raw_file_name = "tai_lieu"
 
-    if staged_id:
-        staged_entry = _pop_staged_entry(staged_id, owner_key)
+    resolved_staged_ids = _parse_staged_ids(staged_id=staged_id, staged_ids=staged_ids)
+    if resolved_staged_ids:
+        staged_entry = await asyncio.to_thread(
+            _pop_and_merge_staged_entries, resolved_staged_ids, owner_key, pii_guard
+        )
     elif file is not None:
         raw_file_bytes = await file.read()
         if len(raw_file_bytes) > MAX_UPLOAD_BYTES:
@@ -421,14 +662,11 @@ async def upload_and_stream_audit(
                 is_contract_flag = bool(staged_entry.get("is_contract", True))
                 ingest_ms = float(staged_entry.get("ingest_ms", 0.0))
                 pii_ms = float(staged_entry.get("pii_ms", 0.0))
-                # Nếu người dùng tắt/bật lại PII Guard sau khi đã stage file
-                if not pii_guard and staged_entry.get("pii_guard") and vault:
-                    from src.privacy import restore_pii_from_vault
-                    cleaned = restore_pii_from_vault(cleaned, vault)
-                    pii, vault = {}, {}
+                attachments_meta = staged_entry.get("attachments") or [{"file_name": f_name, "file_size": f_size}]
             else:
                 f_name = raw_file_name
                 f_size = format_human_size(len(raw_file_bytes))
+                attachments_meta = [{"file_name": f_name, "file_size": f_size}]
                 yield _emit_ndjson({"event": "ingest", "progress": 18, "file_name": f_name, "file_size": f_size})
                 buf = io.BytesIO(raw_file_bytes)
                 buf.name = f_name
@@ -547,6 +785,7 @@ async def upload_and_stream_audit(
                         "type": "file",
                         "file_name": f_name,
                         "file_size": f_size,
+                        "attachments": attachments_meta,
                         "content": user_msg_text,
                     }
                 ],
@@ -648,6 +887,7 @@ async def compare_contract_versions(
 class ChatRequest(BaseModel):
     session_id: str | None = None
     staged_id: str | None = None
+    staged_ids: list[str] | None = None
     message: str
     model: str | None = None
     pii_guard: bool = True
@@ -669,8 +909,11 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
         raise HTTPException(400, "Tin nhắn vượt quá giới hạn tối đa 10.000 ký tự.")
 
     staged_entry = None
-    if req.staged_id:
-        staged_entry = _pop_staged_entry(req.staged_id, _stage_owner_key(request, user))
+    resolved_staged_ids = _parse_staged_ids(staged_id=req.staged_id, staged_ids=req.staged_ids)
+    if resolved_staged_ids:
+        staged_entry = await asyncio.to_thread(
+            _pop_and_merge_staged_entries, resolved_staged_ids, _stage_owner_key(request, user), req.pii_guard
+        )
 
     # 1. Input Guardrails: Chống Prompt Injection & Jailbreak Defense (bị chặn thì không trừ oan lượt dùng thử của khách)
     is_safe, guard_cat, guard_msg = check_input_guardrails(text)
@@ -729,14 +972,12 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
             doc_text = staged_entry["cleaned"]
             doc_pii = staged_entry["pii"]
             doc_vault = staged_entry["pii_vault"]
-            if not req.pii_guard and staged_entry.get("pii_guard") and doc_vault:
-                from src.privacy import restore_pii_from_vault
-                doc_text = restore_pii_from_vault(doc_text, doc_vault)
-                doc_pii, doc_vault = {}, {}
             session["file_name"] = staged_entry["file_name"]
             session["file_size"] = staged_entry["file_size"]
             session["is_contract"] = bool(staged_entry.get("is_contract", False))
-            session["doc_context"] = doc_text
+            # Nếu đính kèm thêm tệp trong phiên đã có ngữ cảnh cũ, nối tiếp tài liệu thay vì ghi đè mất ngữ cảnh trước
+            prev_ctx = (session.get("doc_context") or "").strip()
+            session["doc_context"] = f"{prev_ctx}\n\n{doc_text}".strip() if prev_ctx else doc_text
             session["pii"] = doc_pii
             session["pii_vault"] = doc_vault
             pii_count += sum(doc_pii.values()) if isinstance(doc_pii, dict) else 0
@@ -752,6 +993,9 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                     "type": "file",
                     "file_name": staged_entry["file_name"],
                     "file_size": staged_entry["file_size"],
+                    "attachments": staged_entry.get("attachments") or [
+                        {"file_name": staged_entry["file_name"], "file_size": staged_entry["file_size"]}
+                    ],
                     "content": text,
                 }
             )

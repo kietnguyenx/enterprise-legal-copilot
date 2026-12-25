@@ -2917,6 +2917,8 @@ body.resizing-col * {
   transition: width 0.2s ease, padding 0.2s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 .att-chip.is-staging {
+  flex: 1 1 240px;
+  max-width: 100%;
   background: #FAFCFF;
   border-color: #DCE7FA;
   box-shadow: 0 4px 16px rgba(47, 107, 255, 0.07);
@@ -2978,6 +2980,15 @@ body.resizing-col * {
 .att-icon-badge--docx { background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%); }
 .att-icon-badge--img { background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%); }
 .att-icon-badge--txt { background: linear-gradient(135deg, #14B8A6 0%, #0D9488 100%); }
+.att-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid #E2E8F0;
+  background: #F1F5F9;
+}
 
 .att-meta {
   display: flex;
@@ -3188,17 +3199,23 @@ progress.sd-progress::-moz-progress-bar {
   .att-actions-right { width: 100%; justify-content: space-between; }
 }
 
-/* File Attachment Card inside User Chat Bubble */
+/* File Attachment Cards inside User Chat Bubble (supports 1 or multiple files/images) */
+.user-file-bubble-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  max-width: 100%;
+}
 .user-file-bubble-card {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 7px 11px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.16);
   border: 1px solid rgba(255, 255, 255, 0.28);
   color: #FFFFFF;
-  margin-bottom: 6px;
   max-width: 100%;
   text-align: left;
 }

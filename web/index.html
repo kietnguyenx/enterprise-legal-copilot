@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261225b">
+<link rel="stylesheet" href="/static/style.css?v=20261225c">
 </head>
 <body>
 
-<!-- Global Hidden File Input (Hỗ trợ tài liệu + Ảnh OCR) -->
-<input type="file" id="global-file-input" style="display:none" accept=".pdf,.docx,.txt,.csv,.md,.png,.jpg,.jpeg,.webp">
+<!-- Global Hidden File Input (Hỗ trợ chọn nhiều tài liệu + nhiều ảnh OCR cùng lúc) -->
+<input type="file" id="global-file-input" style="display:none" multiple accept=".pdf,.docx,.txt,.csv,.md,.png,.jpg,.jpeg,.webp">
 
 
 <!-- ===== THẨM ĐỊNH TÀI LIỆU (index.html#audit) ===== -->
@@ -952,6 +952,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261225b"></script>
+<script src="/static/app.js?v=20261225c"></script>
 </body>
 </html>

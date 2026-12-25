@@ -1415,3 +1415,112 @@ def test_index_html_has_no_demo_flash_and_starts_chat_only():
         "Risk Score 72",
     ):
         assert forbidden not in html, f"Hardcoded demo string still present in index.html: {forbidden}"
+    assert 'id="global-file-input"' in html and "multiple" in html.split('id="global-file-input"')[1].split(">")[0]
+
+
+def test_ingestion_image_optimization_sha256_cache_and_fast_ocr(monkeypatch):
+    import io
+    from PIL import Image
+    import src.ingestion as ing
+
+    assert ing._OCR_FAST_MODELS[0] == "gemini-3.1-flash-lite"
+
+    # 1. Oversized 3200x2400 PNG must be downscaled to <=1600px JPEG automatically
+    big = Image.new("RGB", (3200, 2400), color=(240, 245, 255))
+    raw_buf = io.BytesIO()
+    big.save(raw_buf, format="PNG")
+    raw_png = raw_buf.getvalue()
+
+    opt_bytes, opt_mime = ing._optimize_image_for_ocr(raw_png, "image/png")
+    assert opt_mime == "image/jpeg"
+    with Image.open(io.BytesIO(opt_bytes)) as opt_img:
+        assert max(opt_img.size) <= ing._OCR_MAX_IMAGE_EDGE
+
+    # 2. SHA-256 extraction/OCR cache prevents redundant OCR on identical uploads
+    ing._EXTRACT_CACHE.clear()
+    ocr_calls = {"n": 0}
+
+    def _fake_ocr(data, mime):
+        ocr_calls["n"] += 1
+        return f"Điều 1. Nội dung OCR lần {ocr_calls['n']} với đầy đủ điều khoản hợp đồng."
+
+    monkeypatch.setattr(ing, "_run_document_ocr", _fake_ocr)
+    f1 = io.BytesIO(opt_bytes); f1.name = "contract_page1.jpg"
+    f2 = io.BytesIO(opt_bytes); f2.name = "contract_page1_copy.jpg"
+    t1 = ing.extract_text(f1)
+    t2 = ing.extract_text(f2)
+    assert t1 == t2
+    assert ocr_calls["n"] == 1
+
+
+def test_multi_image_stage_merge_and_pii_dedupe(monkeypatch):
+    import io
+    from fastapi.testclient import TestClient
+    from server import app
+    import src.ingestion as ing
+    import src.analyzer as analyzer_mod
+    from src.privacy import restore_pii
+    from src.services.session_service import SESSIONS
+
+    ing._EXTRACT_CACHE.clear()
+    ocr_map = {
+        b"IMG_PAGE_ONE_BYTES_00000001": "HỢP ĐỒNG THUÊ VĂN PHÒNG\nĐiều 1. Bên A SĐT 0912345678 cho thuê diện tích 100m2.",
+        b"IMG_PAGE_TWO_BYTES_00000002": "Điều 5. Phạt vi phạm 30% giá trị hợp đồng. Liên hệ Bên B SĐT 0987654321.",
+    }
+    monkeypatch.setattr(ing, "_run_document_ocr", lambda data, mime: ocr_map[data])
+    monkeypatch.setattr(
+        analyzer_mod,
+        "stream_with_fallback",
+        lambda prompt, primary_model="gemini-3.5-flash-lite": iter(["Đã nhận đủ 2 trang ảnh hợp đồng."]),
+    )
+
+    client = TestClient(app)
+    hdrs = {"X-Guest-Id": "guest_7777111122223333"}
+
+    s1 = client.post(
+        "/api/upload/stage",
+        files={"file": ("trang1.png", io.BytesIO(b"IMG_PAGE_ONE_BYTES_00000001"), "image/png")},
+        data={"pii_guard": "true"},
+        headers=hdrs,
+    )
+    s2 = client.post(
+        "/api/upload/stage",
+        files={"file": ("trang2.png", io.BytesIO(b"IMG_PAGE_TWO_BYTES_00000002"), "image/png")},
+        data={"pii_guard": "true"},
+        headers=hdrs,
+    )
+    assert s1.status_code == 200 and s2.status_code == 200
+    assert s1.json()["ocr_pending"] is True and s2.json()["ocr_pending"] is True
+    id1, id2 = s1.json()["staged_id"], s2.json()["staged_id"]
+
+    # Checking status resolves background OCR without consuming staged_id
+    st1 = client.get(f"/api/upload/stage/{id1}/status", headers=hdrs)
+    assert st1.status_code == 200
+    assert st1.json()["ocr_pending"] is False
+    assert st1.json()["pii_total"] >= 1
+
+    chat_res = client.post(
+        "/api/chat",
+        json={
+            "staged_ids": [id1, id2],
+            "message": "Tóm tắt nội dung 2 trang ảnh hợp đồng này giúp tôi",
+            "pii_guard": True,
+        },
+        headers=hdrs,
+    )
+    assert chat_res.status_code == 200
+    sid = chat_res.headers["X-Session-Id"]
+    sess = SESSIONS[sid]
+
+    # Both pages merged in order with zero PII token collision
+    assert "trang1.png" in sess["doc_context"] and "trang2.png" in sess["doc_context"]
+    assert "[PHONE_01]" in sess["doc_context"] and "[PHONE_02]" in sess["doc_context"]
+    assert "0912345678" not in sess["doc_context"] and "0987654321" not in sess["doc_context"]
+    restored = restore_pii(sess["doc_context"], sess["pii_vault"])
+    assert "0912345678" in restored and "0987654321" in restored
+
+    # User message retains full attachments array
+    user_msg = sess["messages"][0]
+    assert len(user_msg.get("attachments") or []) == 2
+    assert [a["file_name"] for a in user_msg["attachments"]] == ["trang1.png", "trang2.png"]
+    assert sess["is_contract"] is True
