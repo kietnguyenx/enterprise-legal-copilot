@@ -1002,8 +1002,9 @@ def test_chat_503_does_not_poison_semantic_cache_and_non_contract_prompt_branch(
         "Tóm tắt nội dung chính",
         is_contract_doc=False,
     )
-    assert "KHÔNG từ chối tài liệu kỹ thuật/học thuật" in p_doc
-    assert "Topical Guardrail" not in p_doc
+    assert "tóm tắt, rút ý chính" in p_doc
+    assert "TUYỆT ĐỐI TỪ CHỐI" in p_doc
+    assert "pgAdmin" in p_doc
 
     # 2. Verify /api/chat returns friendly 503 message without poisoning Semantic Cache
     cache = get_semantic_cache()
@@ -1243,3 +1244,59 @@ def test_workspace_encrypted_byok_keys_agent_skills_and_chat_routing(monkeypatch
         del_k = client.delete(f"/api/workspace/keys/{key_id}", headers=user_a)
         assert del_k.status_code == 200
         client.delete("/api/workspace/agents", headers=user_a)
+
+
+def test_guardrail_blocks_pgadmin_sql_codegen_and_guest_isolation():
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from server import app
+    from src.guardrails import check_input_guardrails
+    from src.services.session_service import SESSIONS, _lock
+
+    # 1. Code generation requests (pgAdmin4 / SQL / DDL) MUST be blocked even if mentioning "tài liệu"
+    for bad_q in (
+        "tạo code trên pgadmin4",
+        "tạo code sql từ tài liệu thiết kế lớp này",
+        "sinh script DDL create table cho PostgreSQL",
+        "viết code python giúp tôi",
+    ):
+        ok, cat, msg = check_input_guardrails(bad_q)
+        assert ok is False, f"Should have blocked: {bad_q}"
+        assert cat == "out_of_scope"
+        assert "Ngoài phạm vi chuyên môn" in msg
+
+    # 2. Per-browser Guest isolation via X-Guest-Id
+    g1 = {"X-Guest-Id": "guest_aaaa1111bbbb2222"}
+    g2 = {"X-Guest-Id": "guest_cccc3333dddd4444"}
+    sid_g1 = "test_guest_iso_g1"
+    sid_legacy = "test_guest_iso_legacy"
+    with _lock:
+        SESSIONS[sid_g1] = {"id": sid_g1, "owner_id": g1["X-Guest-Id"], "title": "Guest 1 Private", "messages": [], "updated": 9999999999.0}
+        SESSIONS[sid_legacy] = {"id": sid_legacy, "owner_id": "guest", "title": "Legacy Shared Guest", "messages": [], "updated": 9999999998.0}
+    try:
+        client = TestClient(app)
+        # Guardrail over HTTP /api/chat
+        blocked = client.post("/api/chat", json={"message": "tạo code trên pgadmin4"}, headers=g1)
+        assert blocked.status_code == 200
+        assert blocked.headers.get("X-Guardrail-Blocked") == "true"
+
+        # Guest 2 must NOT see Guest 1's session OR legacy shared "guest" session
+        list_g2 = client.get("/api/sessions", headers=g2).json()
+        ids_g2 = {s["id"] for s in list_g2}
+        assert sid_g1 not in ids_g2
+        assert sid_legacy not in ids_g2
+        assert client.get(f"/api/sessions/{sid_g1}", headers=g2).status_code == 403
+
+        # Guest 1 sees ONLY Guest 1's own session
+        list_g1 = client.get("/api/sessions", headers=g1).json()
+        ids_g1 = {s["id"] for s in list_g1}
+        assert sid_g1 in ids_g1
+        assert sid_legacy not in ids_g1
+
+        # Verify RBAC CSS final override exists after .side .nav-ghost-btn
+        css = Path("web/style.css").read_text(encoding="utf-8")
+        assert css.rfind(".side .nav-ghost-btn.btn-open-inspector:not(.is-admin-visible)") > css.rfind(".side .nav-ghost-btn {")
+    finally:
+        with _lock:
+            SESSIONS.pop(sid_g1, None)
+            SESSIONS.pop(sid_legacy, None)

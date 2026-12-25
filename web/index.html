@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261224g">
+<link rel="stylesheet" href="/static/style.css?v=20261225a">
 </head>
 <body>
 
@@ -51,7 +51,7 @@
   <button type="button" class="ib btn-open-search" id="btn-audit-search" title="Search (Ctrl+K)" aria-label="Search sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   <button class="ib" id="btn-audit-history" title="Recent Sessions" aria-label="Recent Sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
   <button class="ib s63" id="btn-audit-pinned" title="Pinned" aria-label="Pinned"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg></button>
-  <button class="ib btn-open-inspector" id="btn-audit-inspector" style="display:none" title="AI System & RAG Inspector" aria-label="AI System & RAG Inspector"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg></button>
+  <button class="ib btn-open-inspector" id="btn-audit-inspector" hidden style="display:none" title="AI System & RAG Inspector" aria-label="AI System & RAG Inspector"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg></button>
 </div>
 
 <!-- FULL WIDE VIEW (284px) - Bố cục bên trái New Chat đầy đủ -->
@@ -62,7 +62,7 @@
   </div>
   <a href="#home" class="s14 btn-full-new has-hover-kbd" id="btn-audit-full-new" style="text-decoration:none;" title="New Conversation (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">New Conversation</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></a>
   <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-audit-full-search" title="Search (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Search</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
-  <button class="nav s15 nav-ghost-btn btn-open-inspector" id="btn-audit-full-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
+  <button class="nav s15 nav-ghost-btn btn-open-inspector" id="btn-audit-full-inspector" hidden style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
   <div class="side-scroll-area">
     <div id="audit-pinned-section" class="side-group" hidden>
       <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Pinned</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -293,7 +293,7 @@
   <button class="ib s62" id="btn-home-narrow-new" title="New Conversation (Ctrl+Shift+O)" aria-label="New Conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
   <button type="button" class="ib btn-open-search" id="btn-home-narrow-search" title="Search (Ctrl+K)" aria-label="Search sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   <button class="ib s63" id="btn-home-narrow-pinned" title="Pinned" aria-label="Pinned"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg></button>
-  <button class="ib btn-open-inspector" id="btn-home-narrow-inspector" style="display:none" title="AI System & RAG Inspector" aria-label="AI System & RAG Inspector"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg></button>
+  <button class="ib btn-open-inspector" id="btn-home-narrow-inspector" hidden style="display:none" title="AI System & RAG Inspector" aria-label="AI System & RAG Inspector"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg></button>
 </div>
 
 <!-- FULL WIDE VIEW (284px) (Mặc định trang chủ) -->
@@ -304,7 +304,7 @@
   </div>
   <button class="s14 btn-full-new has-hover-kbd" id="btn-home-new" title="New Conversation (Ctrl+Shift+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="nav-btn-label">New Conversation</span><kbd class="nav-hover-kbd nav-hover-kbd--light">Ctrl+Shift+O</kbd></button>
   <button type="button" class="nav s15 nav-search-btn btn-open-search has-hover-kbd" id="btn-home-search" title="Search (Ctrl+K)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="nav-search-label">Search</span><kbd class="nav-hover-kbd">Ctrl+K</kbd></button>
-  <button class="nav s15 nav-ghost-btn btn-open-inspector" id="btn-home-inspector" style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
+  <button class="nav s15 nav-ghost-btn btn-open-inspector" id="btn-home-inspector" hidden style="display:none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>AI System &amp; RAG</button>
   <div class="side-scroll-area">
     <div id="home-pinned-section" class="side-group" hidden>
       <button type="button" class="side-group-toggle" data-toggle-group="pinned" aria-expanded="true"><span>Pinned</span><svg class="side-group-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -642,7 +642,7 @@
   </div>
 
   <button type="button" id="mob-drawer-new-chat" class="mob-drawer-new">+ Cuộc trò chuyện mới</button>
-  <button type="button" class="mob-drawer-nav btn-open-inspector" style="display:none;">⚙ AI System &amp; RAG (Admin)</button>
+  <button type="button" class="mob-drawer-nav btn-open-inspector" hidden style="display:none;">⚙ AI System &amp; RAG (Admin)</button>
 
   <div class="mob-drawer-label">Lịch sử thẩm định (<span id="mob-hist-count">0</span>)</div>
   <div id="mobile-drawer-history" class="mob-drawer-history">
@@ -940,6 +940,8 @@ function logoutSecureDocUser(e) {
   if (e) e.stopPropagation();
   localStorage.removeItem('securedoc_user');
   localStorage.removeItem('securedoc_access_token');
+  localStorage.removeItem('securedoc_guest_id');
+  localStorage.removeItem('securedoc_session_meta_v1');
   window.location.href = '/auth?mode=signin';
 }
 
@@ -954,6 +956,6 @@ document.addEventListener('click', (e) => {
 syncCurrentUserProfile();
 document.addEventListener('DOMContentLoaded', syncCurrentUserProfile);
 </script>
-<script src="/static/app.js?v=20261224h"></script>
+<script src="/static/app.js?v=20261225a"></script>
 </body>
 </html>

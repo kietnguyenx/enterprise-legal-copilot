@@ -7,6 +7,7 @@ Xác thực người dùng qua Supabase JWT (Bearer Token) và phân tách dữ 
 """
 
 import os
+import re
 import json
 import time
 import hmac
@@ -223,8 +224,15 @@ def get_current_user(request: Request) -> AuthUser:
             is_authenticated=True,
         )
 
+    # Mỗi trình duyệt khách (chưa đăng nhập) có mã định danh ẩn danh riêng X-Guest-Id để cách ly hoàn toàn lịch sử giữa các máy khách
+    raw_guest_id = request.headers.get("X-Guest-Id", "").strip()
+    if re.fullmatch(r"guest_[a-fA-F0-9]{12,32}", raw_guest_id):
+        guest_uid = raw_guest_id.lower()
+    else:
+        guest_uid = "guest"
+
     return AuthUser(
-        id="guest",
+        id=guest_uid,
         email="guest@securedoc.ai",
         name="Guest",
         role="lawyer",
@@ -242,8 +250,11 @@ def require_admin(user: AuthUser = Depends(get_current_user)) -> AuthUser:
 
 
 def can_access_session(session: dict, user: AuthUser) -> bool:
-    """Kiểm tra quyền sở hữu phiên thẩm định (User Isolation): tài khoản mới không bao giờ dính phiên Guest/mẫu."""
+    """Kiểm tra quyền sở hữu phiên thẩm định (User & Guest Isolation tuyệt đối theo owner_id)."""
     owner_id = session.get("owner_id")
     if user.is_authenticated:
+        return owner_id == user.id
+    if user.id != "guest":
+        # Trình duyệt khách có X-Guest-Id riêng -> chỉ thấy đúng phiên do chính trình duyệt đó tạo
         return owner_id == user.id
     return not owner_id or owner_id == "guest"

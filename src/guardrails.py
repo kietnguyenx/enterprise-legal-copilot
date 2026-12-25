@@ -52,8 +52,8 @@ _LEGAL_CONTEXT_HINT = re.compile(
 _OUT_OF_SCOPE_PATTERNS = [
     # Nấu ăn / ẩm thực
     r"(?i)(cách\s*nấu|hướng\s*dẫn\s*nấu|nấu\s*phở|nấu\s*ăn|công\s*thức\s*(nấu|làm\s*bánh|pha\s*chế)|hôm\s*nay\s*ăn\s*gì|món\s*ngon\s*mỗi\s*ngày|how\s+to\s+cook|recipe\s+for)",
-    # Lập trình / viết code / làm game
-    r"(?i)(viết\s*code|lập\s*trình\s*(game|web|app|python|java|c\+\+)|tạo\s*game|rắn\s*săn\s*mồi|code\s*(python|java|c\+\+|javascript|html|css|sql)|debug\s*code|sửa\s*lỗi\s*code|giải\s*leetcode|thuật\s*toán\s*(sắp\s*xếp|tìm\s*kiếm)|write\s+(python|java|js|html)\s+code|build\s+a\s+game)",
+    # Lập trình / viết code / tạo code / SQL / Database script / làm game
+    r"(?i)((?:viết|tạo|sinh|xuất|gen|chuyển\s*(?:sang|thành))\s*(?:đoạn\s*|mã\s*)?(?:code|mã\s*nguồn|script|sql|ddl|dml|hàm|class|trigger|stored\s*procedure|truy\s*vấn|query|database|csdl|bảng\s*sql)|lập\s*trình\s*(?:game|web|app|python|java|c\+\+|c#|js|php|sql)|tạo\s*game|rắn\s*săn\s*mồi|code\s*(?:python|java|c\+\+|c#|javascript|typescript|html|css|sql|postgresql|mysql|pgadmin|trên\s*pgadmin|react|nodejs|arduino|esp32)|pgadmin\s*\d*|postgresql\s*script|create\s+table|debug\s*code|sửa\s*lỗi\s*code|giải\s*leetcode|thuật\s*toán\s*(?:sắp\s*xếp|tìm\s*kiếm)|write\s+(?:python|java|js|html|sql|ddl)\s*(?:code|script|query)?|generate\s+(?:sql|ddl|code)|build\s+a\s+game)",
     # Bài tập toán / lý / hóa phổ thông
     r"(?i)(giải\s*phương\s*trình|tính\s*tích\s*phân|tính\s*đạo\s*hàm|bài\s*tập\s*(toán|vật\s*lý|hóa\s*học|tiếng\s*anh)|cân\s*bằng\s*phương\s*trình\s*hóa|solve\s+this\s+(math|equation))",
     # Giải trí / tử vi / tình cảm / thể thao / xổ số
@@ -61,6 +61,20 @@ _OUT_OF_SCOPE_PATTERNS = [
     # Y tế kê đơn / du lịch / thời tiết
     r"(?i)(uống\s*thuốc\s*gì|kê\s*đơn\s*thuốc|cách\s*chữa\s*bệnh|thời\s*tiết\s*hôm\s*nay|lịch\s*trình\s*du\s*lịch|địa\s*điểm\s*du\s*lịch)",
 ]
+
+# Yêu cầu sinh mã nguồn / SQL / lập trình: chặn kể cả khi nhắc tới "tài liệu"/"văn bản",
+# nhưng vẫn cho qua câu hỏi pháp lý thật về hợp đồng gia công phần mềm (chứa hợp đồng / bản quyền / điều khoản / luật...)
+_STRONG_LEGAL_HINT = re.compile(
+    r"(?i)\b("
+    r"hợp\s*đồng|điều\s*khoản|điều\s+\d+|khoản\s+\d+|luật|bộ\s*luật|nghị\s*định|thông\s*tư|"
+    r"pháp\s*lý|pháp\s*luật|phạt\s*vi\s*phạm|bồi\s*thường|tranh\s*chấp|bản\s*quyền|"
+    r"sở\s*hữu\s*trí\s*tuệ|bên\s*a|bên\s*b|nda|thẩm\s*định|redline|contract|clause|legal"
+    r")\b"
+)
+_STRICT_CODEGEN_PATTERN = re.compile(
+    r"(?i)((?:viết|tạo|sinh|xuất|gen|chuyển\s*(?:sang|thành))\s*(?:đoạn\s*|mã\s*)?(?:code|mã\s*nguồn|script|sql|ddl|dml|truy\s*vấn\s*sql)|"
+    r"pgadmin\s*\d*|create\s+table|write\s+(?:python|java|js|html|sql|ddl)\s*(?:code|script|query)?|generate\s+(?:sql|ddl|code))"
+)
 
 OUT_OF_SCOPE_REPLY = (
     "⚖️ **Ngoài phạm vi chuyên môn:** SecureDoc AI là trợ lý pháp lý chuyên biệt về "
@@ -111,6 +125,10 @@ def check_input_guardrails(user_prompt: str) -> Tuple[bool, str, str]:
             )
 
     # 3. Topical Guardrail (Zero-Token): Chặn câu hỏi ngoài phạm vi Pháp luật / Hợp đồng để tránh tốn token LLM
+    if _STRICT_CODEGEN_PATTERN.search(text) and not _STRONG_LEGAL_HINT.search(text):
+        logger.info(f"🛡️ Topical Guardrail chặn yêu cầu sinh code/SQL ngoài phạm vi: '{text[:60]}'")
+        return False, "out_of_scope", OUT_OF_SCOPE_REPLY
+
     if not _LEGAL_CONTEXT_HINT.search(text):
         for pattern in _OUT_OF_SCOPE_PATTERNS:
             if re.search(pattern, text, flags=re.DOTALL):

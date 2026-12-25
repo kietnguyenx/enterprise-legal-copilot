@@ -4917,3 +4917,12 @@ dialog.ws-settings-dialog[open] {
   border-top: 1px solid #EEF2F6;
   background: #FAFCFF;
 }
+
+/* RBAC (Final Override): Ẩn tuyệt đối nút AI System & RAG với Khách & User thường, kể cả khi .s15 / .nav-ghost-btn dùng display:flex !important */
+.btn-open-inspector[hidden],
+.btn-open-inspector:not(.is-admin-visible),
+.side .nav-ghost-btn.btn-open-inspector:not(.is-admin-visible),
+.view-home .s15.btn-open-inspector:not(.is-admin-visible),
+.view-audit .s15.btn-open-inspector:not(.is-admin-visible) {
+  display: none !important;
+}

@@ -62,7 +62,9 @@ def build_chat_prompt(
     {question}
 
     NGUYÊN TẮC PHẢN HỒI CHO VĂN BẢN THÔNG THƯỜNG (BẮT BUỘC TUÂN THỦ):
-    1. **Bám sát 100% nội dung tệp đính kèm:** Trả lời trực tiếp, chính xác và tự nhiên theo đúng yêu cầu của người dùng (tóm tắt, rút ý chính, lập bảng so sánh, giải thích nội dung, dịch thuật hoặc trích xuất thông tin từ tệp). KHÔNG từ chối tài liệu kỹ thuật/học thuật mà người dùng tự tải lên.
+    1. **Giới hạn phạm vi đọc hiểu văn bản (Chống sinh code & ngoài lề):**
+       - CHỈ hỗ trợ **tóm tắt, rút ý chính, lập bảng đối chiếu thông tin, giải thích nội dung hoặc dịch thuật** dựa trên chính nội dung tệp đính kèm.
+       - **TUYỆT ĐỐI TỪ CHỐI** yêu cầu viết/sinh mã nguồn lập trình, script SQL/DDL (`pgAdmin`, `PostgreSQL`, `MySQL`, `Python`, `Java`, `C++`, `HTML/JS`…), làm bài tập lập trình/toán/lý/hóa, hoặc tác vụ ngoài phạm vi đọc hiểu tài liệu & pháp lý. Nếu người dùng yêu cầu tạo code/SQL từ tài liệu, chỉ từ chối lịch sự trong 2 câu rằng SecureDoc AI là trợ lý tài liệu & pháp lý (không sinh mã nguồn lập trình/SQL) và gợi ý tóm tắt nội dung tài liệu hoặc thẩm định hợp đồng.
     2. **KHÔNG ép khuôn Thẩm định Hợp đồng:** TUYỆT ĐỐI KHÔNG chấm điểm rủi ro hợp đồng, KHÔNG tự bịa Legal Redline Diff hay kịch bản đàm phán Bên A/Bên B. Nếu người dùng chủ động hỏi 'thẩm định rủi ro hợp đồng' trên tệp này, hãy thông báo lịch sự rằng đây là văn bản thông thường nên không mở bảng Thẩm định Hợp đồng, rồi gợi ý tóm tắt nội dung hoặc mời tải hợp đồng pháp lý lên.
     3. **Bố cục trình bày sạch, dễ đọc chuẩn LLM:**
        - Mở đầu bằng **1–2 câu tổng quan ngắn gọn** (tên đề tài/tài liệu & mục tiêu chính).

@@ -30,6 +30,25 @@
     }
   }
 
+  function getOrCreateGuestId() {
+    const STORAGE_KEY = 'securedoc_guest_id';
+    try {
+      let gid = localStorage.getItem(STORAGE_KEY) || '';
+      if (/^guest_[a-f0-9]{16}$/.test(gid)) return gid;
+      const bytes = new Uint8Array(8);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      gid = 'guest_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(STORAGE_KEY, gid);
+      return gid;
+    } catch (e) {
+      return 'guest_' + Math.random().toString(16).slice(2, 18).padEnd(16, '0');
+    }
+  }
+
   function getAuthHeaders(extra = {}) {
     const headers = Object.assign({}, extra);
     let token = localStorage.getItem('securedoc_access_token');
@@ -40,14 +59,21 @@
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     } else {
+      let hasLocalEmail = false;
       try {
         const rawUser = localStorage.getItem('securedoc_user');
         if (rawUser) {
           const u = JSON.parse(rawUser);
-          if (u && u.email && u.email.includes('@')) headers['X-User-Email'] = encodeURIComponent(u.email);
-          if (u && u.name) headers['X-User-Name'] = encodeURIComponent(u.name);
+          if (u && u.email && u.email.includes('@')) {
+            headers['X-User-Email'] = encodeURIComponent(u.email);
+            hasLocalEmail = true;
+          }
+          if (u && u.name && hasLocalEmail) headers['X-User-Name'] = encodeURIComponent(u.name);
         }
       } catch (e) {}
+      if (!hasLocalEmail) {
+        headers['X-Guest-Id'] = getOrCreateGuestId();
+      }
     }
     return headers;
   }
@@ -3537,6 +3563,8 @@
   // Phân quyền RBAC UI: Mặc định ẩn tuyệt đối nút AI System & RAG, chỉ hiện khi Admin được xác thực
   document.querySelectorAll('.btn-open-inspector').forEach(btn => {
     btn.classList.remove('is-admin-visible');
+    btn.hidden = true;
+    btn.style.display = 'none';
   });
   fetch('/api/auth/me')
     .then(async r => {
@@ -3553,9 +3581,10 @@
         return;
       }
       isUserAuthenticated = Boolean(me.is_authenticated);
-      if (me.role === 'admin') {
+      if (me.is_authenticated && me.role === 'admin') {
         document.querySelectorAll('.btn-open-inspector').forEach(btn => {
           btn.classList.add('is-admin-visible');
+          btn.hidden = false;
           btn.style.display = '';
         });
       }
