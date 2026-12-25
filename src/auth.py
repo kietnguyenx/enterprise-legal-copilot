@@ -249,11 +249,30 @@ def require_admin(user: AuthUser = Depends(get_current_user)) -> AuthUser:
     return user
 
 
+def canonical_email_owner_id(email: str) -> str:
+    """Sinh mã định danh ổn định theo email (khớp với định dạng local_<sha256[:16]> khi fallback X-User-Email)."""
+    norm = (email or "").strip().lower()
+    if not norm or "@" not in norm:
+        return ""
+    return "local_" + hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+
+
 def can_access_session(session: dict, user: AuthUser) -> bool:
-    """Kiểm tra quyền sở hữu phiên thẩm định (User & Guest Isolation tuyệt đối theo owner_id)."""
+    """
+    Kiểm tra quyền sở hữu phiên thẩm định (User & Guest Isolation tuyệt đối):
+    - User đã xác thực bằng Supabase JWT (Google OAuth / mật khẩu) được quyền truy cập cả phiên lưu theo
+      Supabase UUID lẫn phiên cũ lưu theo mã email `local_<hash>` của chính email đã xác minh đó.
+    - Trình duyệt khách có X-Guest-Id riêng chỉ thấy đúng phiên do chính trình duyệt đó tạo.
+    """
     owner_id = session.get("owner_id")
     if user.is_authenticated:
-        return owner_id == user.id
+        if owner_id == user.id:
+            return True
+        if not str(user.id).startswith("local_") and user.email:
+            email_owner = canonical_email_owner_id(user.email)
+            if email_owner and owner_id == email_owner:
+                return True
+        return False
     if user.id != "guest":
         # Trình duyệt khách có X-Guest-Id riêng -> chỉ thấy đúng phiên do chính trình duyệt đó tạo
         return owner_id == user.id

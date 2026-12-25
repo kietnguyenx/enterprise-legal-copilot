@@ -1524,3 +1524,48 @@ def test_multi_image_stage_merge_and_pii_dedupe(monkeypatch):
     assert len(user_msg.get("attachments") or []) == 2
     assert [a["file_name"] for a in user_msg["attachments"]] == ["trang1.png", "trang2.png"]
     assert sess["is_contract"] is True
+
+
+def test_oauth_jwt_user_sees_legacy_email_hash_sessions_and_pytest_is_db_isolated():
+    import os
+    from src.auth import AuthUser, can_access_session, canonical_email_owner_id
+
+    # 1. Pytest MUST run against isolated SQLite, never production PostgreSQL
+    assert os.environ.get("DATABASE_URL", "").startswith("sqlite+aiosqlite://")
+
+    email = "nguyendaoanhkiet2606@gmail.com"
+    email_hash_owner = canonical_email_owner_id(email)
+    oauth_user = AuthUser(
+        id="b99fa67f-c80c-4d7b-a5d7-1482a7e3dd14",
+        email=email,
+        name="Nguyễn Kiệt",
+        role="admin",
+        is_authenticated=True,
+    )
+    local_user = AuthUser(
+        id=email_hash_owner,
+        email=email,
+        name="Nguyễn Kiệt",
+        role="lawyer",
+        is_authenticated=True,
+    )
+    other_oauth = AuthUser(
+        id="00000000-1111-2222-3333-444444444444",
+        email="other@gmail.com",
+        name="Other",
+        role="lawyer",
+        is_authenticated=True,
+    )
+
+    sess_uuid = {"id": "s1", "owner_id": oauth_user.id}
+    sess_local = {"id": "s2", "owner_id": email_hash_owner}
+
+    # Verified OAuth user accesses BOTH UUID sessions and legacy email-hash sessions of their own email
+    assert can_access_session(sess_uuid, oauth_user) is True
+    assert can_access_session(sess_local, oauth_user) is True
+    # Other users cannot access either
+    assert can_access_session(sess_uuid, other_oauth) is False
+    assert can_access_session(sess_local, other_oauth) is False
+    # Unverified X-User-Email fallback cannot access UUID-owned sessions
+    assert can_access_session(sess_uuid, local_user) is False
+    assert can_access_session(sess_local, local_user) is True
