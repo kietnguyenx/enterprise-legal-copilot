@@ -4409,18 +4409,19 @@ dialog.workspace-action-dialog::backdrop {
 
 /* ================= WORKSPACE SETTINGS DIALOG (BYOK API KEYS & AGENTS/SKILLS) ================= */
 .model-pill-trigger {
-  background: #FFFFFF !important;
-  border: 1.5px solid #93C5FD !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  border: 1px solid rgba(29, 58, 122, 0.08) !important;
   color: #0F2147 !important;
   font-weight: 600 !important;
   gap: 7px !important;
   padding: 7px 14px !important;
-  box-shadow: 0 2px 8px rgba(47, 107, 255, 0.08) !important;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease !important;
+  box-shadow: none !important;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
 .model-pill-trigger:hover {
-  border-color: #2F6BFF !important;
-  box-shadow: 0 4px 12px rgba(47, 107, 255, 0.14) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(47, 107, 255, 0.24) !important;
+  box-shadow: 0 4px 14px rgba(47, 80, 160, 0.1) !important;
 }
 .model-pill-spark {
   color: #2F6BFF;
