@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, R
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from src.auth import AuthUser, get_current_user, can_access_session
+from src.auth import AuthUser, get_current_user, can_access_session, get_user_owner_ids
 from src.config import MAX_UPLOAD_BYTES, resolve_model, format_human_size
 from src.limiter import limiter, get_real_client_ip
 from src.ingestion import extract_text
@@ -264,7 +264,7 @@ async def _resolve_byok_and_agents(
     if raw_model.startswith("byok:"):
         key_id = raw_model[5:].strip()
         if user.is_authenticated:
-            rec = await db_get_user_key_secret(user.id, key_id)
+            rec = await db_get_user_key_secret(get_user_owner_ids(user), key_id)
             if not rec:
                 raise HTTPException(404, "Không tìm thấy API Key BYOK đã chọn. Vui lòng kiểm tra lại trong Workspace Settings.")
             try:
@@ -295,7 +295,7 @@ async def _resolve_byok_and_agents(
         selected_model = resolve_model(raw_model)
 
     if user.is_authenticated:
-        agent_instructions = await db_get_active_agent_instructions(user.id)
+        agent_instructions = await db_get_active_agent_instructions(get_user_owner_ids(user))
     else:
         agent_instructions = (guest_agent_instructions or "").strip()[:14000]
 

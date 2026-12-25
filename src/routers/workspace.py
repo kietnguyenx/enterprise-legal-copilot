@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from src.auth import AuthUser, get_current_user
+from src.auth import AuthUser, get_current_user, get_user_owner_ids
 from src.crypto_vault import (
     PROVIDER_DEFAULT_MODELS,
     detect_provider_from_key,
@@ -58,8 +58,9 @@ async def get_workspace_settings(user: AuthUser = Depends(get_current_user)):
     """Lấy danh sách BYOK API Keys (đã che) và file Agent/Skill đã nạp của user."""
     if not user.is_authenticated:
         return {"synced": False, "keys": [], "agents": []}
-    keys = await db_list_user_keys(user.id)
-    agents = await db_list_user_agents(user.id, include_content=False)
+    owner_ids = get_user_owner_ids(user)
+    keys = await db_list_user_keys(owner_ids)
+    agents = await db_list_user_agents(owner_ids, include_content=False)
     return {"synced": True, "keys": keys, "agents": agents}
 
 
@@ -71,7 +72,7 @@ async def add_workspace_key(req: AddKeyRequest, user: AuthUser = Depends(get_cur
     if len(raw_key) < 8:
         raise HTTPException(400, "API Key không hợp lệ hoặc quá ngắn.")
 
-    existing = await db_list_user_keys(user.id)
+    existing = await db_list_user_keys(get_user_owner_ids(user))
     if len(existing) >= MAX_KEYS_PER_USER:
         raise HTTPException(400, f"Mỗi tài khoản tối đa {MAX_KEYS_PER_USER} API Keys.")
 
@@ -102,7 +103,7 @@ async def add_workspace_key(req: AddKeyRequest, user: AuthUser = Depends(get_cur
 @router.delete("/api/workspace/keys/{key_id}")
 async def delete_workspace_key(key_id: str, user: AuthUser = Depends(get_current_user)):
     _require_auth(user)
-    ok = await db_delete_user_key(user.id, key_id)
+    ok = await db_delete_user_key(get_user_owner_ids(user), key_id)
     if not ok:
         raise HTTPException(404, "Không tìm thấy API Key này.")
     return {"deleted": True, "id": key_id}
@@ -111,7 +112,7 @@ async def delete_workspace_key(key_id: str, user: AuthUser = Depends(get_current
 @router.delete("/api/workspace/keys")
 async def clear_workspace_keys(user: AuthUser = Depends(get_current_user)):
     _require_auth(user)
-    count = await db_clear_user_keys(user.id)
+    count = await db_clear_user_keys(get_user_owner_ids(user))
     return {"deleted": count}
 
 
@@ -122,7 +123,7 @@ async def upload_workspace_agent(
 ):
     """Nạp tệp Agent / Skill (.md, .txt, .json, .yaml, .yml, tối đa 2 MB) từ GitHub/máy tính."""
     _require_auth(user)
-    existing = await db_list_user_agents(user.id, include_content=False)
+    existing = await db_list_user_agents(get_user_owner_ids(user), include_content=False)
     if len(existing) >= MAX_AGENTS_PER_USER:
         raise HTTPException(400, f"Mỗi tài khoản tối đa {MAX_AGENTS_PER_USER} tệp Agent/Skill.")
 
@@ -160,7 +161,7 @@ async def upload_workspace_agent(
 @router.patch("/api/workspace/agents/{agent_id}")
 async def toggle_workspace_agent(agent_id: str, req: ToggleAgentRequest, user: AuthUser = Depends(get_current_user)):
     _require_auth(user)
-    ok = await db_toggle_user_agent(user.id, agent_id, enabled=req.enabled)
+    ok = await db_toggle_user_agent(get_user_owner_ids(user), agent_id, enabled=req.enabled)
     if not ok:
         raise HTTPException(404, "Không tìm thấy tệp Agent/Skill này.")
     return {"id": agent_id, "enabled": bool(req.enabled)}
@@ -169,7 +170,7 @@ async def toggle_workspace_agent(agent_id: str, req: ToggleAgentRequest, user: A
 @router.delete("/api/workspace/agents/{agent_id}")
 async def delete_workspace_agent(agent_id: str, user: AuthUser = Depends(get_current_user)):
     _require_auth(user)
-    ok = await db_delete_user_agent(user.id, agent_id)
+    ok = await db_delete_user_agent(get_user_owner_ids(user), agent_id)
     if not ok:
         raise HTTPException(404, "Không tìm thấy tệp Agent/Skill này.")
     return {"deleted": True, "id": agent_id}
@@ -178,5 +179,5 @@ async def delete_workspace_agent(agent_id: str, user: AuthUser = Depends(get_cur
 @router.delete("/api/workspace/agents")
 async def clear_workspace_agents(user: AuthUser = Depends(get_current_user)):
     _require_auth(user)
-    count = await db_clear_user_agents(user.id)
+    count = await db_clear_user_agents(get_user_owner_ids(user))
     return {"deleted": count}

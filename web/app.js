@@ -49,6 +49,56 @@
     }
   }
 
+  // Tự động gia hạn Supabase JWT bằng refresh_token trước khi hết hạn 1 giờ (tránh rơi về X-User-Email làm tách lịch sử/mất quyền Admin)
+  let _refreshTokenPromise = null;
+  async function refreshSupabaseTokenIfNeeded(force = false) {
+    const refreshTok = localStorage.getItem('securedoc_refresh_token');
+    if (!refreshTok) return false;
+    const curTok = localStorage.getItem('securedoc_access_token');
+    if (!force && curTok && isTokenUsable(curTok)) {
+      try {
+        const decodeFn = window.decodeJwtPayloadSafe;
+        const p = typeof decodeFn === 'function' ? decodeFn(curTok) : null;
+        if (p && typeof p.exp === 'number' && (p.exp * 1000) > (Date.now() + 5 * 60 * 1000)) {
+          return true;
+        }
+      } catch (e) {
+        return true;
+      }
+    }
+    if (_refreshTokenPromise) return _refreshTokenPromise;
+    _refreshTokenPromise = (async () => {
+      try {
+        const cfgRes = await _nativeFetch('/api/auth/config');
+        if (!cfgRes.ok) return false;
+        const cfg = await cfgRes.json();
+        if (!cfg || !cfg.supabase_url || !cfg.supabase_anon_key) return false;
+        const sbRes = await _nativeFetch(`${cfg.supabase_url}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': cfg.supabase_anon_key,
+          },
+          body: JSON.stringify({ refresh_token: refreshTok }),
+        });
+        if (!sbRes.ok) {
+          if (sbRes.status === 400 || sbRes.status === 401) {
+            localStorage.removeItem('securedoc_refresh_token');
+          }
+          return false;
+        }
+        const data = await sbRes.json();
+        if (data && data.access_token) {
+          localStorage.setItem('securedoc_access_token', data.access_token);
+          if (data.refresh_token) localStorage.setItem('securedoc_refresh_token', data.refresh_token);
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    })().finally(() => { _refreshTokenPromise = null; });
+    return _refreshTokenPromise;
+  }
+
   function getAuthHeaders(extra = {}) {
     const headers = Object.assign({}, extra);
     let token = localStorage.getItem('securedoc_access_token');
@@ -917,7 +967,7 @@
         auditFirstUserMsg.innerHTML = renderUserFileBubbleHtml(
           firstAtts,
           '',
-          firstUser.content || `Thẩm định tài liệu ${firstUser.file_name || s.file_name}`
+          firstUser.content || ''
         );
       } else {
         auditFirstUserMsg.textContent = (firstUser && firstUser.content)
@@ -3814,16 +3864,19 @@
     btn.hidden = true;
     btn.style.display = 'none';
   });
-  fetch('/api/auth/me')
-    .then(async r => {
-      if (r.status === 401 && localStorage.getItem('securedoc_access_token')) {
-        localStorage.removeItem('securedoc_access_token');
-        const retry = await fetch('/api/auth/me');
-        return retry.ok ? retry.json() : null;
-      }
-      return r.ok ? r.json() : null;
-    })
-    .then(me => {
+  // Gia hạn JWT tự động (nếu có refresh_token) trước khi nạp hồ sơ & lịch sử phiên
+  refreshSupabaseTokenIfNeeded().then(() => {
+    fetch('/api/auth/me')
+      .then(async r => {
+        if (r.status === 401 && localStorage.getItem('securedoc_access_token')) {
+          const refreshed = await refreshSupabaseTokenIfNeeded(true);
+          if (!refreshed) localStorage.removeItem('securedoc_access_token');
+          const retry = await fetch('/api/auth/me');
+          return retry.ok ? retry.json() : null;
+        }
+        return r.ok ? r.json() : null;
+      })
+      .then(me => {
       if (!me) {
         loadWorkspaceSettings();
         return;
@@ -3878,25 +3931,26 @@
       loadWorkspaceSettings();
     })
     .catch(() => { loadWorkspaceSettings(); });
-  loadSessions().then(async () => {
-    window.__securedocSessionCount = sessionsCache.length;
-    if (typeof window.updateDynamicGreeting === 'function') {
-      window.updateDynamicGreeting(undefined, sessionsCache.length);
-    }
-    if (window.location.hash === '#audit') {
-      let savedSid = null;
-      try { savedSid = sessionStorage.getItem(ACTIVE_SESSION_STORAGE_KEY); } catch (e) {}
-      if (savedSid && sessionsCache.some(s => s.id === savedSid)) {
-        const ok = await openSession(savedSid);
-        if (ok) return;
+    loadSessions().then(async () => {
+      window.__securedocSessionCount = sessionsCache.length;
+      if (typeof window.updateDynamicGreeting === 'function') {
+        window.updateDynamicGreeting(undefined, sessionsCache.length);
       }
-      if (sessionsCache.length) {
-        await openSession(sessionsCache[0].id);
-      } else {
-        setActiveSessionId(null);
-        window.location.hash = 'home';
+      if (window.location.hash === '#audit') {
+        let savedSid = null;
+        try { savedSid = sessionStorage.getItem(ACTIVE_SESSION_STORAGE_KEY); } catch (e) {}
+        if (savedSid && sessionsCache.some(s => s.id === savedSid)) {
+          const ok = await openSession(savedSid);
+          if (ok) return;
+        }
+        if (sessionsCache.length) {
+          await openSession(sessionsCache[0].id);
+        } else {
+          setActiveSessionId(null);
+          window.location.hash = 'home';
+        }
       }
-    }
+    });
   });
 
   // ================= 10. CHATGPT-STYLE SEARCH PALETTE DIALOG =================

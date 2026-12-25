@@ -11,7 +11,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
 DATA_DIR = BASE_DIR / "data"
 LAWS_DIR = DATA_DIR / "laws"
-STORE_PATH = DATA_DIR / "web_sessions.json"
+STORE_PATH = Path(os.getenv("SECURED_STORE_PATH", str(DATA_DIR / "web_sessions.json")))
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()

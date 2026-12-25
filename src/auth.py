@@ -257,6 +257,16 @@ def canonical_email_owner_id(email: str) -> str:
     return "local_" + hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
 
 
+def get_user_owner_ids(user: AuthUser) -> list[str]:
+    """Trả về danh sách các owner_id hợp lệ thuộc quyền sở hữu của user (hợp nhất UUID JWT + mã email cũ cho user đã xác thực)."""
+    ids = [user.id]
+    if user.is_authenticated and not str(user.id).startswith("local_") and user.email:
+        email_owner = canonical_email_owner_id(user.email)
+        if email_owner and email_owner not in ids:
+            ids.append(email_owner)
+    return ids
+
+
 def can_access_session(session: dict, user: AuthUser) -> bool:
     """
     Kiểm tra quyền sở hữu phiên thẩm định (User & Guest Isolation tuyệt đối):
@@ -266,13 +276,7 @@ def can_access_session(session: dict, user: AuthUser) -> bool:
     """
     owner_id = session.get("owner_id")
     if user.is_authenticated:
-        if owner_id == user.id:
-            return True
-        if not str(user.id).startswith("local_") and user.email:
-            email_owner = canonical_email_owner_id(user.email)
-            if email_owner and owner_id == email_owner:
-                return True
-        return False
+        return owner_id in get_user_owner_ids(user)
     if user.id != "guest":
         # Trình duyệt khách có X-Guest-Id riêng -> chỉ thấy đúng phiên do chính trình duyệt đó tạo
         return owner_id == user.id

@@ -334,10 +334,19 @@ async def check_db_health() -> Dict[str, Any]:
 
 # ================= USER WORKSPACE SETTINGS (ENCRYPTED BYOK KEYS & AGENT SKILLS) =================
 
-async def db_list_user_keys(owner_id: str) -> List[Dict[str, Any]]:
+def _normalize_owner_ids(owner_id: str | List[str]) -> List[str]:
+    if isinstance(owner_id, (list, tuple, set)):
+        return [str(x) for x in owner_id if x]
+    return [str(owner_id)] if owner_id else []
+
+
+async def db_list_user_keys(owner_id: str | List[str]) -> List[Dict[str, Any]]:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return []
     try:
         async with AsyncSessionLocal() as db:
-            stmt = select(UserApiKey).where(UserApiKey.owner_id == owner_id).order_by(UserApiKey.created_at.desc())
+            stmt = select(UserApiKey).where(UserApiKey.owner_id.in_(ids)).order_by(UserApiKey.created_at.desc())
             rows = (await db.execute(stmt)).scalars().all()
             return [
                 {
@@ -388,10 +397,13 @@ async def db_add_user_key(
     }
 
 
-async def db_get_user_key_secret(owner_id: str, key_id: str) -> Optional[Dict[str, Any]]:
+async def db_get_user_key_secret(owner_id: str | List[str], key_id: str) -> Optional[Dict[str, Any]]:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return None
     try:
         async with AsyncSessionLocal() as db:
-            stmt = select(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.owner_id == owner_id)
+            stmt = select(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.owner_id.in_(ids))
             row = (await db.execute(stmt)).scalar_one_or_none()
             if not row:
                 return None
@@ -407,24 +419,33 @@ async def db_get_user_key_secret(owner_id: str, key_id: str) -> Optional[Dict[st
         return None
 
 
-async def db_delete_user_key(owner_id: str, key_id: str) -> bool:
+async def db_delete_user_key(owner_id: str | List[str], key_id: str) -> bool:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return False
     async with AsyncSessionLocal() as db:
-        res = await db.execute(delete(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.owner_id == owner_id))
+        res = await db.execute(delete(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.owner_id.in_(ids)))
         await db.commit()
         return bool(res.rowcount)
 
 
-async def db_clear_user_keys(owner_id: str) -> int:
+async def db_clear_user_keys(owner_id: str | List[str]) -> int:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return 0
     async with AsyncSessionLocal() as db:
-        res = await db.execute(delete(UserApiKey).where(UserApiKey.owner_id == owner_id))
+        res = await db.execute(delete(UserApiKey).where(UserApiKey.owner_id.in_(ids)))
         await db.commit()
         return int(res.rowcount or 0)
 
 
-async def db_list_user_agents(owner_id: str, include_content: bool = False) -> List[Dict[str, Any]]:
+async def db_list_user_agents(owner_id: str | List[str], include_content: bool = False) -> List[Dict[str, Any]]:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return []
     try:
         async with AsyncSessionLocal() as db:
-            stmt = select(UserAgentSkill).where(UserAgentSkill.owner_id == owner_id).order_by(UserAgentSkill.created_at.desc())
+            stmt = select(UserAgentSkill).where(UserAgentSkill.owner_id.in_(ids)).order_by(UserAgentSkill.created_at.desc())
             rows = (await db.execute(stmt)).scalars().all()
             out = []
             for r in rows:
@@ -477,9 +498,12 @@ async def db_add_user_agent(
     }
 
 
-async def db_toggle_user_agent(owner_id: str, agent_id: str, enabled: bool) -> bool:
+async def db_toggle_user_agent(owner_id: str | List[str], agent_id: str, enabled: bool) -> bool:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return False
     async with AsyncSessionLocal() as db:
-        stmt = select(UserAgentSkill).where(UserAgentSkill.id == agent_id, UserAgentSkill.owner_id == owner_id)
+        stmt = select(UserAgentSkill).where(UserAgentSkill.id == agent_id, UserAgentSkill.owner_id.in_(ids))
         row = (await db.execute(stmt)).scalar_one_or_none()
         if not row:
             return False
@@ -488,21 +512,27 @@ async def db_toggle_user_agent(owner_id: str, agent_id: str, enabled: bool) -> b
         return True
 
 
-async def db_delete_user_agent(owner_id: str, agent_id: str) -> bool:
+async def db_delete_user_agent(owner_id: str | List[str], agent_id: str) -> bool:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return False
     async with AsyncSessionLocal() as db:
-        res = await db.execute(delete(UserAgentSkill).where(UserAgentSkill.id == agent_id, UserAgentSkill.owner_id == owner_id))
+        res = await db.execute(delete(UserAgentSkill).where(UserAgentSkill.id == agent_id, UserAgentSkill.owner_id.in_(ids)))
         await db.commit()
         return bool(res.rowcount)
 
 
-async def db_clear_user_agents(owner_id: str) -> int:
+async def db_clear_user_agents(owner_id: str | List[str]) -> int:
+    ids = _normalize_owner_ids(owner_id)
+    if not ids:
+        return 0
     async with AsyncSessionLocal() as db:
-        res = await db.execute(delete(UserAgentSkill).where(UserAgentSkill.owner_id == owner_id))
+        res = await db.execute(delete(UserAgentSkill).where(UserAgentSkill.owner_id.in_(ids)))
         await db.commit()
         return int(res.rowcount or 0)
 
 
-async def db_get_active_agent_instructions(owner_id: str, max_chars: int = 14000) -> str:
+async def db_get_active_agent_instructions(owner_id: str | List[str], max_chars: int = 14000) -> str:
     """Gom nội dung các file Agent / Skill đang bật của user (cắt gọn an toàn tránh tràn context window)."""
     agents = await db_list_user_agents(owner_id, include_content=True)
     active = [a for a in agents if a.get("enabled") and (a.get("content") or "").strip()]

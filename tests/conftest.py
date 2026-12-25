@@ -8,12 +8,15 @@ import tempfile
 from pathlib import Path
 
 _TEST_DB_PATH = Path(tempfile.gettempdir()) / "securedoc_pytest_isolated.db"
-try:
-    if _TEST_DB_PATH.exists():
-        _TEST_DB_PATH.unlink()
-except OSError:
-    pass
+_TEST_STORE_PATH = Path(tempfile.gettempdir()) / "securedoc_pytest_sessions.json"
+for _p in (_TEST_DB_PATH, _TEST_STORE_PATH):
+    try:
+        if _p.exists():
+            _p.unlink()
+    except OSError:
+        pass
 
-# Must be set before any test imports `src.database` or `server`
+# Must be set before any test imports `src.database`, `src.config`, or `server`
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB_PATH.as_posix()}"
 os.environ["PGVECTOR_ENABLED"] = "false"
+os.environ["SECURED_STORE_PATH"] = str(_TEST_STORE_PATH)
