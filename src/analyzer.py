@@ -199,6 +199,61 @@ def _audit_missed_clauses_patch(
         return []
 
 
+def _heal_ungrounded_citations_patch(
+    audit_data: dict,
+    ungrounded_articles: list[str],
+    legal_grounding_text: str,
+    model_name: str,
+    byok: dict | None = None,
+) -> dict | None:
+    """
+    Citation Grounding Self-Healing Pass (chỉ kích hoạt khi Critic phát hiện trích dẫn ngoài kho RAG
+    hoặc viện dẫn văn bản hết hiệu lực như Nghị định 13/2023/NĐ-CP):
+    Gửi đúng các mục bị dính trích dẫn chưa kiểm chứng để viết lại bám sát 100% Ground-Truth MOJ RAG.
+    """
+    if not ungrounded_articles or not isinstance(audit_data, dict):
+        return None
+    compact_clauses = [
+        {"ref": c.get("ref", ""), "note": c.get("note", "")}
+        for c in (audit_data.get("clauses") or [])
+        if isinstance(c, dict)
+    ]
+    repair_prompt = f"""
+    Bạn là Chuyên gia Kiểm định Trích dẫn Pháp lý (Citation Grounding Critic Agent).
+    Báo cáo thẩm định trước chứa các trích dẫn pháp lý KHÔNG CÓ TRONG KHO LUẬT MOJ HIỆN HÀNH hoặc ĐÃ HẾT HIỆU LỰC:
+    {json.dumps(ungrounded_articles, ensure_ascii=False)}
+
+    CHỈ ĐƯỢC PHÉP trích dẫn đúng các Điều luật và tên Luật có mặt trong GROUND TRUTH LAW (MOJ vbpl.vn) dưới đây:
+    --------------------------------------------------
+    {legal_grounding_text}
+    --------------------------------------------------
+
+    DỮ LIỆU CẦN HIỆU ĐÍNH (giữ nguyên nhận định rủi ro và số Điều hợp đồng, CHỈ sửa/gỡ các trích dẫn điều luật ngoài kho RAG hoặc văn bản hết hiệu lực như Nghị định 13/2023/NĐ-CP):
+    - executive_summary: {json.dumps(audit_data.get("executive_summary", ""), ensure_ascii=False)}
+    - recommendation: {json.dumps(audit_data.get("recommendation", ""), ensure_ascii=False)}
+    - clauses: {json.dumps(compact_clauses, ensure_ascii=False)}
+
+    BẮT BUỘC TRẢ VỀ DUY NHẤT 1 JSON HỢP LỆ:
+    {{
+      "executive_summary": "<Đã hiệu đính trích dẫn chuẩn MOJ RAG>",
+      "recommendation": "<Đã hiệu đính trích dẫn chuẩn MOJ RAG>",
+      "clauses": [
+        {{"ref": "<Giữ đúng ref gốc>", "note": "<Đã hiệu đính, chỉ viện dẫn Điều luật có trong GROUND TRUTH LAW hoặc giải thích rủi ro thương mại không bịa số điều>"}}
+      ]
+    }}
+    """
+    try:
+        extra_kw = {"byok": byok} if byok else {}
+        raw = call_with_fallback(repair_prompt, primary_model=model_name, json_mode=True, **extra_kw)
+        repaired = _safe_parse_audit_json(raw)
+        if not isinstance(repaired, dict) or not repaired.get("executive_summary"):
+            return None
+        return repaired
+    except Exception as e:
+        logging.warning(f"⚠️ Citation Self-Healing Pass bỏ qua do lỗi nhẹ: {e}")
+        return None
+
+
 def audit_document(
     cleaned_text: str,
     model_name: str = "gemini-3.5-flash-lite",
@@ -263,7 +318,7 @@ def audit_document(
 
     # Giai đoạn 2: Batch Multi-Query Legal RAG (1 HTTP call duy nhất)
     t_rag = time.perf_counter()
-    relevant_laws = retrieve_laws_multi_query(rag_engine, cleaned_text, extracted_clauses, max_laws=5)
+    relevant_laws = retrieve_laws_multi_query(rag_engine, cleaned_text, extracted_clauses, max_laws=6)
     legal_grounding_text = rag_engine.format_laws_for_prompt(relevant_laws)
     trace.add_span(
         "Hybrid RAG + Rerank",
@@ -402,6 +457,40 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
                 data.setdefault("clauses", []).extend(patched_clauses)
                 data = verify_and_reconcile_audit(data, cleaned_text, extracted_clauses, relevant_laws)
                 data["verification"]["self_healed_clauses"] = len(patched_clauses)
+
+    # Giai đoạn 5b (Conditional Citation Self-Healing): Chỉ kích hoạt nếu còn trích dẫn ngoài kho MOJ RAG hoặc văn bản hết hiệu lực
+    verif = data.get("verification") or {}
+    ungrounded_list = verif.get("ungrounded_law_articles") or []
+    if ungrounded_list and relevant_laws:
+        logging.info(f"🛡️ Citation Self-Healing Agent phát hiện {len(ungrounded_list)} trích dẫn chưa kiểm chứng ({ungrounded_list}), đang hiệu đính...")
+        t_csh = time.perf_counter()
+        repaired = _heal_ungrounded_citations_patch(
+            data, ungrounded_list, legal_grounding_text, model_name=model_name, byok=byok
+        )
+        trace.add_span(
+            "Citation Self-Healing Critic",
+            kind="GENERATION",
+            model=model_name,
+            duration_ms=(time.perf_counter() - t_csh) * 1000.0,
+            metadata={"ungrounded_before": len(ungrounded_list), "repaired": bool(repaired)},
+        )
+        if repaired:
+            if repaired.get("executive_summary"):
+                data["executive_summary"] = repaired["executive_summary"]
+            if repaired.get("recommendation"):
+                data["recommendation"] = repaired["recommendation"]
+            repaired_notes = {
+                str(c.get("ref", "")).strip().lower(): c.get("note", "")
+                for c in (repaired.get("clauses") or [])
+                if isinstance(c, dict) and c.get("ref") and c.get("note")
+            }
+            for cl in (data.get("clauses") or []):
+                if isinstance(cl, dict):
+                    k_ref = str(cl.get("ref", "")).strip().lower()
+                    if k_ref in repaired_notes:
+                        cl["note"] = repaired_notes[k_ref]
+            data = verify_and_reconcile_audit(data, cleaned_text, extracted_clauses, relevant_laws)
+            data["verification"]["self_healed_citations"] = len(ungrounded_list)
 
     trace.add_span(
         "Citation Verifier",

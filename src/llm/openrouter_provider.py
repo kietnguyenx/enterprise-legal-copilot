@@ -40,10 +40,16 @@ def _run(coro):
 
 async def acall_openrouter(prompt: str, model: str, json_mode: bool = False) -> str:
     payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
-    if json_mode: payload["response_format"] = {"type": "json_object"}
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
         response = await client.post(API_URL, headers=_headers(), json=payload)
-        response.raise_for_status(); data = response.json()
+        if response.status_code == 400 and json_mode:
+            # Some OpenRouter free endpoints (e.g., Gemma 4 Free) reject response_format=json_object
+            payload.pop("response_format", None)
+            response = await client.post(API_URL, headers=_headers(), json=payload)
+        response.raise_for_status()
+        data = response.json()
     return data["choices"][0]["message"].get("content") or ""
 
 

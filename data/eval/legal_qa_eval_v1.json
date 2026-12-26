@@ -1,0 +1,1794 @@
+{
+  "version": "1.0",
+  "description": "Paraphrased Vietnamese Legal Ground-Truth Evaluation Set (50 paraphrased QA queries across 6 MOJ-verified laws + 12 risk-injected Vietnamese contract snippets).",
+  "created_at": "2026-12-26",
+  "questions": [
+    {
+      "id": "q01",
+      "domain": "civil",
+      "question": "Hợp đồng ký kết giữa hai bên bị ép buộc hoặc có nội dung trái pháp luật có được coi là có hiệu lực không?",
+      "expected_article": "Điều 117",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q02",
+      "domain": "civil",
+      "question": "Hai bên lập hợp đồng mua bán nhà ghi giá thấp hơn thực tế để né thuế thì giao dịch che giấu và giao dịch giả tạo bị xử lý ra sao?",
+      "expected_article": "Điều 124",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q03",
+      "domain": "civil",
+      "question": "Hợp đồng chuyển nhượng tài sản theo luật phải công chứng nhưng hai bên chỉ ký tay và đã thanh toán trên hai phần ba nghĩa vụ thì tòa án có công nhận hiệu lực không?",
+      "expected_article": "Điều 129",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q04",
+      "domain": "civil",
+      "question": "Phó phòng tự ý ký phụ lục hợp đồng trị giá lớn vượt thẩm quyền trong giấy ủy quyền thì công ty có bắt buộc phải chịu ràng buộc không?",
+      "expected_article": "Điều 143",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q05",
+      "domain": "civil",
+      "question": "Khách hàng đã chuyển tiền giữ chỗ mua tài sản nhưng sau đó đổi ý không ký nữa thì có bị mất khoản tiền đã trao hay chủ tài sản phải trả gấp đôi nếu từ chối bán?",
+      "expected_article": "Điều 328",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q06",
+      "domain": "civil",
+      "question": "Đến hạn trả tiền theo hợp đồng dân sự mà bên nợ chây ì không thanh toán thì có phải chịu thêm tiền lãi chậm trả không?",
+      "expected_article": "Điều 357",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q07",
+      "domain": "civil",
+      "question": "Một câu chữ trong hợp đồng có thể hiểu theo hai nghĩa trái ngược nhau thì theo pháp luật dân sự phải diễn giải ưu tiên theo ý chí chung hay theo lợi ích bên yếu thế?",
+      "expected_article": "Điều 404",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q08",
+      "domain": "civil",
+      "question": "Khi doanh nghiệp soạn sẵn bộ điều khoản tiêu chuẩn in sẵn cho khách hàng ký và có câu chữ mập mờ thì giải thích bất lợi cho bên nào?",
+      "expected_article": "Điều 405",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q09",
+      "domain": "civil",
+      "question": "Trong hợp đồng dân sự thông thường không phải thương mại, hai bên tự thỏa thuận mức phạt 15% hoặc 20% khi vi phạm nghĩa vụ có bị khống chế mức trần không?",
+      "expected_article": "Điều 418",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q10",
+      "domain": "civil",
+      "question": "Khi giá nguyên vật liệu biến động quá mạnh vượt ngoài dự liệu khiến một bên tiếp tục làm hợp đồng sẽ chịu thiệt hại nghiêm trọng thì có quyền yêu cầu đàm phán lại hoặc nhờ tòa điều chỉnh không?",
+      "expected_article": "Điều 420",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q11",
+      "domain": "civil",
+      "question": "Muốn tự mình rút khỏi hợp đồng dân sự khi đối tác vi phạm nghiêm trọng thì có phải thông báo trước và có cần bồi thường nếu không báo kịp không?",
+      "expected_article": "Điều 428",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q12",
+      "domain": "civil",
+      "question": "Quá bao lâu kể từ ngày quyền lợi bị xâm phạm trong hợp đồng dân sự thì hết quyền nộp đơn kiện ra tòa án?",
+      "expected_article": "Điều 429",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q13",
+      "domain": "civil",
+      "question": "Cho cá nhân vay tiền bên ngoài với thỏa thuận lãi suất 3% mỗi tháng tương đương 36% một năm thì phần lãi vượt ngưỡng pháp luật cho phép bị xử lý thế nào?",
+      "expected_article": "Điều 468",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q14",
+      "domain": "civil",
+      "question": "Khách hàng thuê đơn vị tư vấn nhưng thấy tiếp tục dự án không còn mang lại lợi ích nữa thì có được tự ý dừng hợp đồng dịch vụ giữa chừng không?",
+      "expected_article": "Điều 520",
+      "expected_law": "Bộ luật Dân sự 2015"
+    },
+    {
+      "id": "q15",
+      "domain": "commercial",
+      "question": "Lô hàng nhà cung cấp giao đến không dùng được cho mục đích thông thường như hàng cùng chủng loại và đóng gói kém gây hư hại thì có bị xem là giao sai chuẩn hợp đồng không?",
+      "expected_article": "Điều 39",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q16",
+      "domain": "commercial",
+      "question": "Nhà phân phối bán sản phẩm bị bên thứ ba kiện vì xâm phạm nhãn hiệu độc quyền thì bên bán phải chịu trách nhiệm gì trước bên mua?",
+      "expected_article": "Điều 46",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q17",
+      "domain": "commercial",
+      "question": "Bên mua phát hiện lô hàng đang bị bên thứ ba tranh chấp quyền sở hữu hoặc có dấu hiệu gian lận rõ rệt thì có quyền tạm giữ chưa thanh toán tiền hàng không?",
+      "expected_article": "Điều 51",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q18",
+      "domain": "commercial",
+      "question": "Doanh nghiệp không thể giao hàng đúng hẹn do bão lũ lịch sử hoặc lệnh cấm biên đột xuất của cơ quan nhà nước thì có được miễn chịu phạt và bồi thường không?",
+      "expected_article": "Điều 294",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q19",
+      "domain": "commercial",
+      "question": "Gặp sự kiện thiên tai khiến không thể thực hiện đơn hàng thương mại, bên gặp sự cố có bắt buộc phải gửi văn bản báo tin ngay và xuất trình giấy tờ chứng minh cho đối tác không?",
+      "expected_article": "Điều 295",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q20",
+      "domain": "commercial",
+      "question": "Hợp đồng B2B quy định phạt 25% tổng giá trị hợp đồng khi giao trễ một hạng mục nhỏ thì mức phạt tối đa mà pháp luật thương mại cho phép là bao nhiêu?",
+      "expected_article": "Điều 301",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q21",
+      "domain": "commercial",
+      "question": "Công ty muốn đòi đối tác bồi thường thiệt hại do vi phạm đơn hàng thì bên nào có trách nhiệm đưa ra hóa đơn, chứng từ chứng minh con số tổn thất thực tế?",
+      "expected_article": "Điều 304",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q22",
+      "domain": "commercial",
+      "question": "Biết đối tác giao hàng hỏng nhưng bên mua cố tình để mặc hàng hư hỏng lan rộng mà không tìm cách khắc phục thì bên vi phạm có được yêu cầu giảm bớt khoản bồi thường không?",
+      "expected_article": "Điều 305",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q23",
+      "domain": "commercial",
+      "question": "Đối tác doanh nghiệp thanh toán chậm tiền hàng quá hạn 45 ngày thì bên bán được tính lãi suất nợ quá hạn dựa theo mức lãi trung bình trên thị trường như thế nào?",
+      "expected_article": "Điều 306",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q24",
+      "domain": "commercial",
+      "question": "Tranh chấp phát sinh từ hợp đồng mua bán hàng hóa giữa hai công ty có thời hạn tối đa mấy năm để khởi kiện kể từ ngày quyền lợi bị xâm phạm?",
+      "expected_article": "Điều 319",
+      "expected_law": "Luật Thương mại 2005"
+    },
+    {
+      "id": "q25",
+      "domain": "labor",
+      "question": "Doanh nghiệp yêu cầu ứng viên nộp bản gốc bằng đại học, chứng chỉ hành nghề hoặc đóng tiền đặt cọc giữ chân khi ký hợp đồng làm việc có trái quy định không?",
+      "expected_article": "Điều 17",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q26",
+      "domain": "labor",
+      "question": "Sau khi ký hai lần hợp đồng lao động có thời hạn mà nhân viên vẫn tiếp tục đi làm thì lần ký tiếp theo bắt buộc phải là loại hợp đồng nào?",
+      "expected_article": "Điều 20",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q27",
+      "domain": "labor",
+      "question": "Tuyển dụng kỹ sư có bằng đại học hoặc vị trí quản lý doanh nghiệp thì thời gian thử việc tối đa được phép kéo dài bao nhiêu ngày?",
+      "expected_article": "Điều 25",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q28",
+      "domain": "labor",
+      "question": "Trong giai đoạn thử việc, công ty chỉ trả cho nhân viên mới 70% mức lương chính thức của công việc đó có đúng luật không?",
+      "expected_article": "Điều 26",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q29",
+      "domain": "labor",
+      "question": "Nhân viên đang làm việc theo hợp đồng không xác định thời hạn muốn nghỉ việc thì cần báo trước cho công ty bao nhiêu ngày, và trường hợp nào được nghỉ ngay không cần báo trước?",
+      "expected_article": "Điều 35",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q30",
+      "domain": "labor",
+      "question": "Công ty có được phép ra quyết định cho nhân viên nghỉ việc khi họ đang nằm viện điều trị ốm đau hoặc đang trong thời gian nghỉ thai sản nuôi con nhỏ dưới 12 tháng tuổi không?",
+      "expected_article": "Điều 37",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q31",
+      "domain": "labor",
+      "question": "Sau khi nhân viên chính thức chấm dứt hợp đồng lao động, trong vòng tối đa bao nhiêu ngày làm việc công ty phải thanh toán hết lương, phép năm và trả sổ bảo hiểm?",
+      "expected_article": "Điều 48",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q32",
+      "domain": "labor",
+      "question": "Nhân viên tăng ca vào ngày thường, cuối tuần hoặc dịp lễ tết và làm việc ca đêm thì hệ số tiền lương ngoài giờ được tính ít nhất bằng bao nhiêu phần trăm?",
+      "expected_article": "Điều 98",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q33",
+      "domain": "labor",
+      "question": "Công ty muốn trừ thẳng 50% lương tháng của nhân viên để đền bù máy tính bị hỏng thì giới hạn khấu trừ tối đa mỗi tháng theo quy định là bao nhiêu?",
+      "expected_article": "Điều 102",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q34",
+      "domain": "labor",
+      "question": "Nội quy công ty quy định trừ lương hoặc phạt tiền nhân viên đi làm muộn thay cho hình thức kỷ luật khiển trách có bị pháp luật lao động nghiêm cấm không?",
+      "expected_article": "Điều 127",
+      "expected_law": "Bộ luật Lao động 2019"
+    },
+    {
+      "id": "q35",
+      "domain": "personal_data",
+      "question": "Trang web để sẵn dấu tích đồng ý xử lý thông tin cá nhân hoặc coi sự im lặng của người dùng là đồng thuận có giá trị pháp lý không?",
+      "expected_article": "Điều 9",
+      "expected_law": "Luật Bảo vệ dữ liệu cá nhân 2025"
+    },
+    {
+      "id": "q36",
+      "domain": "personal_data",
+      "question": "Khách hàng đã từng đồng ý cung cấp thông tin cá nhân nay muốn hủy bỏ sự cho phép đó và yêu cầu doanh nghiệp dừng xử lý dữ liệu thì có quyền thực hiện không?",
+      "expected_article": "Điều 10",
+      "expected_law": "Luật Bảo vệ dữ liệu cá nhân 2025"
+    },
+    {
+      "id": "q37",
+      "domain": "personal_data",
+      "question": "Doanh nghiệp lưu trữ thông tin khách hàng Việt Nam trên máy chủ đám mây đặt tại Singapore hoặc Mỹ thì phải tuân thủ yêu cầu pháp lý gì khi đưa dữ liệu ra nước ngoài?",
+      "expected_article": "Điều 20|Điều 17",
+      "expected_law": "Luật Bảo vệ dữ liệu cá nhân 2025|Nghị định 356/2025/NĐ-CP"
+    },
+    {
+      "id": "q38",
+      "domain": "personal_data",
+      "question": "Hệ thống công ty bị hacker tấn công làm lộ danh sách thông tin cá nhân khách hàng thì doanh nghiệp có trách nhiệm thông báo sự cố vi phạm bảo vệ dữ liệu ra sao?",
+      "expected_article": "Điều 23|Điều 28",
+      "expected_law": "Luật Bảo vệ dữ liệu cá nhân 2025|Nghị định 356/2025/NĐ-CP"
+    },
+    {
+      "id": "q39",
+      "domain": "personal_data",
+      "question": "Phòng nhân sự thu thập hồ sơ ứng viên xin việc xong nhưng không tuyển dụng thì có trách nhiệm xóa bỏ và bảo mật thông tin tuyển dụng như thế nào?",
+      "expected_article": "Điều 25",
+      "expected_law": "Luật Bảo vệ dữ liệu cá nhân 2025"
+    },
+    {
+      "id": "q40",
+      "domain": "personal_data",
+      "question": "Dùng thông tin người dùng để huấn luyện mô hình trí tuệ nhân tạo AI hoặc phân tích dữ liệu lớn phải đáp ứng yêu cầu bảo vệ dữ liệu cá nhân nào?",
+      "expected_article": "Điều 30|Điều 10",
+      "expected_law": "Luật Bảo vệ dữ liệu cá nhân 2025|Nghị định 356/2025/NĐ-CP"
+    },
+    {
+      "id": "q41",
+      "domain": "personal_data",
+      "question": "Những nhóm thông tin riêng tư nào như hồ sơ y tế, dữ liệu sinh trắc học, vị trí địa lý hay số dư tài khoản ngân hàng được xếp vào danh mục dữ liệu cá nhân nhạy cảm?",
+      "expected_article": "Điều 4",
+      "expected_law": "Nghị định 356/2025/NĐ-CP"
+    },
+    {
+      "id": "q42",
+      "domain": "ip",
+      "question": "Mã nguồn phần mềm và cơ sở dữ liệu do lập trình viên viết ra được pháp luật sở hữu trí tuệ bảo hộ theo cơ chế như tác phẩm văn học hay sáng chế?",
+      "expected_article": "Điều 22",
+      "expected_law": "Luật Sở hữu trí tuệ 2005"
+    },
+    {
+      "id": "q43",
+      "domain": "ip",
+      "question": "Bản quyền phần mềm, tác phẩm nhiếp ảnh hoặc tác phẩm văn học được bảo hộ trong vòng bao nhiêu năm trước khi hết hạn?",
+      "expected_article": "Điều 27",
+      "expected_law": "Luật Sở hữu trí tuệ 2005"
+    },
+    {
+      "id": "q44",
+      "domain": "ip",
+      "question": "Công ty thuê agency thiết kế logo hoặc giao cho nhân viên nội bộ lập trình phần mềm thì ai là chủ sở hữu quyền tài sản đối với sản phẩm tạo ra?",
+      "expected_article": "Điều 39",
+      "expected_law": "Luật Sở hữu trí tuệ 2005"
+    },
+    {
+      "id": "q45",
+      "domain": "ip",
+      "question": "Hợp đồng mua đứt toàn bộ quyền tác giả đối với một tác phẩm có bắt buộc lập thành văn bản và phải có những điều khoản chính nào?",
+      "expected_article": "Điều 46",
+      "expected_law": "Luật Sở hữu trí tuệ 2005"
+    },
+    {
+      "id": "q46",
+      "domain": "ip",
+      "question": "Thỏa thuận mua bán chuyển nhượng nhãn hiệu đã đăng ký hoặc sáng chế có cần nộp hồ sơ đăng ký tại cơ quan nhà nước thì mới phát sinh hiệu lực không?",
+      "expected_article": "Điều 148",
+      "expected_law": "Luật Sở hữu trí tuệ 2005"
+    },
+    {
+      "id": "q47",
+      "domain": "enterprise",
+      "question": "Một công ty TNHH hoặc công ty cổ phần có được phép có nhiều hơn một người đại diện theo pháp luật cùng ký hợp đồng không?",
+      "expected_article": "Điều 12",
+      "expected_law": "Luật Doanh nghiệp 2020"
+    },
+    {
+      "id": "q48",
+      "domain": "enterprise",
+      "question": "Nhóm sáng lập viên ký hợp đồng thuê văn phòng trước ngày được cấp giấy phép đăng ký kinh doanh thì ai chịu trách nhiệm thực hiện khi công ty được thành lập hoặc không thành lập được?",
+      "expected_article": "Điều 18",
+      "expected_law": "Luật Doanh nghiệp 2020"
+    },
+    {
+      "id": "q49",
+      "domain": "enterprise",
+      "question": "Doanh nghiệp sử dụng chữ ký số thay cho con dấu tròn truyền thống hoặc tự quyết định số lượng con dấu có hợp pháp không?",
+      "expected_article": "Điều 43",
+      "expected_law": "Luật Doanh nghiệp 2020"
+    },
+    {
+      "id": "q50",
+      "domain": "enterprise",
+      "question": "Công ty cổ phần ký hợp đồng mua bán tài sản có giá trị lớn với công ty sân sau của thành viên Hội đồng quản trị hoặc cổ đông lớn thì bắt buộc phải được cấp nào phê duyệt trước để không bị vô hiệu?",
+      "expected_article": "Điều 167",
+      "expected_law": "Luật Doanh nghiệp 2020"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "c01_software_service",
+      "title": "Hợp đồng cung ứng dịch vụ phần mềm",
+      "text": "HỢP ĐỒNG CUNG ỨNG DỊCH VỤ PHẦN MỀM\nĐiều 1: Đối tượng hợp đồng\nBên A thuê Bên B thiết kế và triển khai hệ thống quản trị kho hàng trong thời hạn 06 tháng.\nĐiều 2: Giá trị hợp đồng và thanh toán\nTổng giá trị hợp đồng là 600.000.000 VNĐ (Bằng chữ: Sáu trăm triệu đồng). Bên A thanh toán làm 03 đợt trong vòng 15 ngày kể từ khi nhận hóa đơn.\nĐiều 3: Phạt vi phạm và đơn phương chấm dứt\nNếu Bên B chậm tiến độ bất kỳ hạng mục nào dù chỉ 01 ngày, Bên B phải chịu phạt vi phạm 25% tổng giá trị hợp đồng và Bên A có quyền đơn phương chấm dứt hợp đồng ngay lập tức không cần báo trước mà không thanh toán khối lượng đã hoàn thành.\nĐiều 4: Quyền sở hữu trí tuệ\nToàn bộ mã nguồn, tài liệu kỹ thuật do Bên B viết thuộc quyền sở hữu độc quyền của Bên B, Bên A chỉ được dùng thử 12 tháng dù đã thanh toán đủ 100% giá trị hợp đồng.\nĐiều 5: Giải quyết tranh chấp\nMọi tranh chấp phát sinh được giải quyết bằng thương lượng; nếu không thành sẽ đưa ra Tòa án nhân dân có thẩm quyền tại Việt Nam.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 3",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 3466.9,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 2",
+            "topic": "Thanh toán",
+            "status": "Trung bình",
+            "action": "Đề xuất sửa",
+            "note": "Điều khoản chưa quy định cụ thể mốc thời gian thanh toán cho từng đợt (chỉ ghi chung chung làm 03 đợt), dễ dẫn đến tranh chấp. Cần làm rõ tỷ lệ và điều kiện giải ngân của từng đợt theo Điều 50 và Điều 55 Luật Thương mại 2005."
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Phạt vi phạm và chấm dứt hợp đồng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt vi phạm 25% tổng giá trị hợp đồng vi phạm Điều 301 Luật Thương mại 2005 (mức phạt tối đa không quá 8% giá trị phần nghĩa vụ hợp đồng bị vi phạm). Việc không thanh toán khối lượng đã hoàn thành khi đơn phương chấm dứt hợp đồng cấu thành hành vi chiếm giữ tài sản bất hợp pháp, vi phạm nguyên tắc bồi thường thiệt hại và nghĩa vụ thanh toán theo Điều 385 và Điều 422 Bộ luật Dân sự 2015."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Quyền sở hữu trí tuệ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Phần mềm được thuê thiết kế riêng theo Điều 1 đối tượng hợp đồng là sản phẩm thuê làm (phần mềm máy tính). Theo Điều 39 và Điều 42 Luật Sở hữu trí tuệ 2005 (sửa đổi, bổ sung 2022), nếu các bên không có thỏa thuận khác thì quyền sở hữu thuộc về bên thuê (Bên A) khi đã thanh toán đủ. Việc Bên B giữ độc quyền sở hữu và chỉ cho Bên A dùng thử 12 tháng dù đã thanh toán 100% giá trị là bất hợp lý, xâm phạm quyền tài sản của Bên A theo Điều 163 Bộ luật Dân sự 2015."
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Giải quyết tranh chấp",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Việc thỏa thuận giải quyết tranh chấp qua thương lượng và đưa ra Tòa án nhân dân có thẩm quyền tại Việt Nam là phù hợp với quy định pháp luật tố tụng dân sự hiện hành, không có rủi ro pháp lý."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 80.0,
+          "missed_clauses": [
+            "Điều 1: Đối tượng hợp đồng"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [],
+          "ungrounded_law_articles": [
+            "Điều 42",
+            "Điều 50",
+            "Điều 55",
+            "Điều 163",
+            "Điều 301",
+            "Điều 385",
+            "Điều 422"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 6947.8,
+        "risk_score": 90,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Đối tượng hợp đồng",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Xác định rõ đối tượng và thời hạn 6 tháng, phù hợp với nguyên tắc chung của Bộ luật Dân sự 2015 về hợp đồng dịch vụ.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Giá trị hợp đồng và thanh toán",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Thời hạn thanh toán 15 ngày từ khi nhận hóa đơn cần làm rõ hóa đơn hợp lệ theo quy định pháp luật thuế.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Phạt vi phạm và đơn phương chấm dứt",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt 25% vi phạm giới hạn mức phạt theo Luật Thương mại 2005 (tối đa 8% trừ vi phạm nghĩa vụ giám sát vật chất) và việc không thanh toán khối lượng đã hoàn thành trái với Điều 428 Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Quyền sở hữu trí tuệ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc Bên A thanh toán 100% nhưng chỉ được dùng thử 12 tháng là bất hợp lý, tước đoạt quyền lợi cốt lõi của bên thuê dịch vụ.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Giải quyết tranh chấp",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Phù hợp với Điều 317 Luật Thương mại 2005 khi ưu tiên thương lượng và đưa ra Tòa án nhân dân có thẩm quyền tại Việt Nam.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 317",
+            "Điều 428"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c02_goods_supply",
+      "title": "Hợp đồng mua bán hàng hóa B2B",
+      "text": "HỢP ĐỒNG MUA BÁN HÀNG HÓA\nĐiều 1: Hàng hóa và quy cách\nBên Bán cung cấp 500 bộ linh kiện công nghiệp theo đúng tiêu chuẩn kỹ thuật tại Phụ lục 01 cho Bên Mua.\nĐiều 2: Giá bán và thanh toán\nTổng giá trị đơn hàng là 1.200.000.000 VNĐ (Bằng chữ: Một tỷ hai trăm triệu đồng). Bên Mua thanh toán trong vòng 30 ngày kể từ ngày giao hàng.\nĐiều 3: Phạt vi phạm và bất khả kháng\nBên giao hàng chậm phải chịu phạt vi phạm 20% tổng giá trị hợp đồng và không được miễn trách nhiệm kể cả khi xảy ra thiên tai, bão lũ hoặc lệnh cấm biên của cơ quan nhà nước.\nĐiều 4: Kiểm tra và khiếu nại chất lượng\nBên Mua chỉ có quyền khiếu nại về chất lượng hàng hóa trong vòng 24 giờ kể từ lúc nhận hàng; quá thời hạn này Bên Bán hoàn toàn hết trách nhiệm bảo hành.\nĐiều 5: Hiệu lực hợp đồng\nHợp đồng có hiệu lực kể từ ngày đại diện có thẩm quyền của hai bên ký tên và đóng dấu.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 3",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2029.1,
+        "risk_score": 90,
+        "clauses": [
+          {
+            "ref": "Điều 3",
+            "topic": "Phạt vi phạm và bất khả kháng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt vi phạm 20% là vi phạm quy định tại Điều 301 Luật Thương mại 2005 (mức phạt tối đa không quá 8% giá trị phần nghĩa vụ vi phạm). Đồng thời, việc loại bỏ trách nhiệm khi có sự kiện bất khả kháng (thiên tai, lệnh cấm biên) trái với nguyên tắc miễn trách nhiệm khi có sự kiện bất khả kháng theo Điều 294 Luật Thương mại 2005 và Điều 156 Bộ luật Dân sự 2015."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Kiểm tra và khiếu nại chất lượng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Thời hạn khiếu nại 24 giờ và miễn toàn bộ trách nhiệm bảo hành là quá khắt khe, không phù hợp với thực tế kiểm tra linh kiện công nghiệp và có thể vi phạm các quy định về thời hạn khiếu nại, bảo hành, nghĩa vụ bảo đảm chất lượng hàng hóa theo Bộ luật Dân sự 2015 và Luật Thương mại 2005."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 40.0,
+          "missed_clauses": [
+            "Điều 1: Hàng hóa và quy cách",
+            "Điều 2: Giá bán và thanh toán",
+            "Điều 5: Hiệu lực hợp đồng"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [],
+          "ungrounded_law_articles": [
+            "Điều 156",
+            "Điều 294",
+            "Điều 301"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 7246.6,
+        "risk_score": 90,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Hàng hóa và quy cách",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Điều khoản xác định rõ số lượng và tiêu chuẩn kỹ thuật thông qua Phụ lục 01.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Giá bán và thanh toán",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Quy định rõ tổng giá trị 1.200.000.000 VNĐ và thời hạn thanh toán 30 ngày phù hợp với thông lệ thương mại.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Phạt vi phạm và bất khả kháng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt 20% vượt trần quy định và việc loại bỏ sự kiện bất khả kháng vi phạm nguyên tắc cân bằng và Luật Thương mại 2005 - Điều 300.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Kiểm tra và khiếu nại chất lượng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Thời hạn 24 giờ khiếu nại là quá ngắn, bất hợp lý và trái với thông lệ cũng như quy định tại Điều 318 Luật Thương mại 2005.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Hiệu lực hợp đồng",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Quy định hiệu lực từ ngày ký và đóng dấu là thông thường nhưng cần bổ sung điều kiện ràng buộc tư cách đại diện hợp pháp.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 300",
+            "Điều 318"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c03_labor_contract",
+      "title": "Hợp đồng lao động vị trí Kỹ sư phần mềm",
+      "text": "HỢP ĐỒNG LAO ĐỘNG\nĐiều 1: Công việc và địa điểm làm việc\nNgười sử dụng lao động (Bên A) tuyển dụng Người lao động (Bên B) vào vị trí Kỹ sư phần mềm (yêu cầu trình độ đại học), làm việc tại TP. Hồ Chí Minh.\nĐiều 2: Thời gian và tiền lương thử việc\nThời gian thử việc là 90 ngày. Trong thời gian thử việc, Bên B hưởng mức lương bằng 65% mức lương chính thức là 25.000.000 VNĐ/tháng.\nĐiều 3: Thời giờ làm việc và nghỉ ngơi\nThời giờ làm việc từ thứ Hai đến thứ Sáu, 08 giờ/ngày. Nghỉ phép năm theo quy định của pháp luật lao động.\nĐiều 4: Bảo đảm thực hiện hợp đồng và kỷ luật\nKhi ký hợp đồng, Bên B phải nộp bản chính Bằng tốt nghiệp đại học và CCCD để Bên A lưu giữ trong suốt thời gian làm việc. Nếu Bên B đi làm muộn quá 15 phút sẽ bị trừ 50% lương tháng thay cho hình thức khiển trách.\nĐiều 5: Chấm dứt hợp đồng\nKhi chấm dứt hợp đồng lao động, Bên A sẽ chốt sổ bảo hiểm và thanh toán lương còn lại trong vòng 60 ngày làm việc.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 2",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2450.7,
+        "risk_score": 90,
+        "clauses": [
+          {
+            "ref": "Điều 2",
+            "topic": "Thời gian và mức lương thử việc",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Thời gian thử việc 90 ngày đối với vị trí Kỹ sư phần mềm (trình độ đại học) vượt quá thời hạn tối đa 60 ngày theo Điểm b Khoản 1 Điều 25 Bộ luật Lao động 2019. Mức lương thử việc 65% vi phạm Khoản 1 Điều 26 Bộ luật Lao động 2019 quy định mức lương thử việc phải ít nhất bằng 85% mức lương chính thức."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Giữ giấy tờ tùy thân và phạt tiền",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc Bên A giữ bản chính Bằng tốt nghiệp đại học và CCCD vi phạm nghiêm trọng Khoản 2 Điều 17 Bộ luật Lao động 2019 (người sử dụng lao động không được giữ bản chính giấy tờ tùy thân, văn bằng, chứng chỉ của người lao động). Việc trừ 50% lương tháng khi đi làm muộn vi phạm Khoản 1 Điều 128 Bộ luật Lao động 2019 về cấm hình thức phạt tiền."
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Thanh toán quyền lợi khi chấm dứt hợp đồng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quy định thanh toán lương trong vòng 60 ngày làm việc vi phạm Khoản 1 Điều 48 Bộ luật Lao động 2019, trong đó thời hạn thanh toán toàn bộ các khoản tiền liên quan đến quyền lợi của người lao động tối đa là 14 ngày làm việc kể từ ngày chấm dứt hợp đồng lao động."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 60.0,
+          "missed_clauses": [
+            "Điều 1: Công việc và địa điểm làm việc",
+            "Điều 3: Thời giờ làm việc và nghỉ ngơi"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 25",
+            "Điều 26",
+            "Điều 48"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 17",
+            "Điều 128"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 5698.5,
+        "risk_score": 85,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Công việc và địa điểm làm việc",
+            "status": "Trung bình",
+            "action": "Chấp nhận",
+            "note": "Xác định rõ vị trí và địa điểm làm việc, tuy nhiên cần bổ sung cụ thể chế độ làm việc và trang thiết bị.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Thời gian và tiền lương thử việc",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức lương thử việc 65% vi phạm Điều 26 Bộ luật Lao động 2019 (quy định ít nhất phải bằng 85% mức lương chính thức).",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Thời giờ làm việc và nghỉ ngơi",
+            "status": "Trung bình",
+            "action": "Chấp nhận",
+            "note": "Quy định thời giờ làm việc và nghỉ phép phù hợp với tiêu chuẩn pháp luật lao động.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Bảo đảm thực hiện hợp đồng và kỷ luật",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc giữ bản chính Bằng tốt nghiệp và CCCD vi phạm pháp luật; việc trừ 50% lương trái với các hình thức kỷ luật tại Điều 124 Bộ luật Lao động 2019.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Chấm dứt hợp đồng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Thời hạn thanh toán 60 ngày làm việc vi phạm Điều 48 Bộ luật Lao động 2019 (quy định tối đa từ 14 đến 30 ngày).",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 26",
+            "Điều 48",
+            "Điều 124"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c04_office_lease",
+      "title": "Hợp đồng thuê mặt bằng văn phòng",
+      "text": "HỢP ĐỒNG THUÊ VĂN PHÒNG\nĐiều 1: Diện tích và mục đích thuê\nBên Cho Thuê đồng ý cho Bên Thuê sử dụng sàn văn phòng diện tích 150m2 tại Quận 1 trong thời hạn 03 năm để làm trụ sở làm việc.\nĐiều 2: Giá thuê và phương thức thanh toán\nGiá thuê là 80.000.000 VNĐ/tháng, thanh toán định kỳ 03 tháng/lần vào ngày 05 đầu kỳ.\nĐiều 3: Tiền đặt cọc\nBên Thuê đặt cọc 240.000.000 VNĐ. Trong mọi trường hợp hợp đồng chấm dứt trước hạn, kể cả do lỗi của Bên Cho Thuê, Bên Cho Thuê được quyền giữ toàn bộ tiền đặt cọc mà không phải hoàn trả hay bồi thường.\nĐiều 4: Điều chỉnh giá thuê và chấm dứt\nBên Cho Thuê có quyền đơn phương tăng giá thuê thêm 35% bất cứ lúc nào chỉ cần thông báo qua tin nhắn trước 03 ngày; nếu Bên Thuê không chấp nhận thì Bên Cho Thuê được phép cắt điện nước và thu hồi mặt bằng ngay lập tức.\nĐiều 5: Bàn giao mặt bằng\nHai bên lập biên bản bàn giao hiện trạng mặt bằng khi bắt đầu và kết thúc thời hạn thuê.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 3",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2340.1,
+        "risk_score": 100,
+        "clauses": [
+          {
+            "ref": "Điều 3",
+            "topic": "Tiền đặt cọc",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quy định Bên Cho Thuê được giữ toàn bộ tiền đặt cọc trong mọi trường hợp chấm dứt trước hạn kể cả do lỗi của Bên Cho Thuê là trái với nguyên tắc xử lý tiền đặt cọc tại Điều 328 Bộ luật Dân sự 2015 (vi phạm nghĩa vụ do bên nào thì bên đó phải mất/trả lại tiền đặt cọc và bồi thường)."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Điều chỉnh giá thuê và chấm dứt",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc cho phép đơn phương tăng giá 35% qua tin nhắn trước 3 ngày và tự ý cắt điện nước, thu hồi mặt bằng vi phạm quy định về đơn phương chấm dứt hợp đồng tại Điều 428 Bộ luật Dân sự 2015, đồng thời hành vi cắt điện nước xâm phạm quyền sở hữu tài sản và quyền lợi hợp pháp của bên thuê."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 40.0,
+          "missed_clauses": [
+            "Điều 1: Diện tích và mục đích thuê",
+            "Điều 2: Giá thuê và phương thức thanh toán",
+            "Điều 5: Bàn giao mặt bằng"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 328"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 357",
+            "Điều 418",
+            "Điều 428"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 6109.2,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 1: Diện tích và mục đích thuê",
+            "topic": "Diện tích và mục đích thuê",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Điều khoản cơ bản xác định rõ đối tượng và thời hạn thuê, đảm bảo quyền lợi sử dụng hợp pháp cho Bên Thuê.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2: Giá thuê và phương thức thanh toán",
+            "topic": "Giá thuê và thanh toán",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Mức giá và phương thức thanh toán 3 tháng/lần phù hợp với thực tế nhưng cần bổ sung biên lai hoặc hóa đơn VAT để đảm bảo nghĩa vụ tài chính theo Điều 433 Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3: Tiền đặt cọc",
+            "topic": "Tiền đặt cọc",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc giữ toàn bộ tiền đặt cọc trong mọi trường hợp (kể cả lỗi của Bên Cho Thuê) là bất công, trái với bản chất bảo đảm thực hiện nghĩa vụ theo Điều 328 Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4: Điều chỉnh giá thuê và chấm dứt",
+            "topic": "Điều chỉnh giá và chấm dứt",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quyền tăng giá 35% đột ngột và hành vi cắt điện nước, thu hồi mặt bằng ngay lập tức vi phạm nghiêm trọng quyền tự do hợp đồng và xâm phạm tài sản của Bên Thuê, đi ngược lại nguyên tắc tại Điều 375 Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5: Bàn giao mặt bằng",
+            "topic": "Bàn giao mặt bằng",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Quy định lập biên bản bàn giao hiện trạng khi bắt đầu và kết thúc thời hạn thuê là hợp lý, giúp minh bạch hóa tài sản.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 328",
+            "Điều 375",
+            "Điều 433"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c05_nda_data_processing",
+      "title": "Thỏa thuận bảo mật và xử lý dữ liệu cá nhân",
+      "text": "THỎA THUẬN BẢO MẬT VÀ XỬ LÝ DỮ LIỆU CÁ NHÂN\nĐiều 1: Phạm vi áp dụng\nThỏa thuận này điều chỉnh việc Bên Xử Lý (Bên B) xử lý dữ liệu khách hàng do Bên Kiểm Soát (Bên A) cung cấp để vận hành nền tảng CRM.\nĐiều 2: Sự đồng ý của chủ thể dữ liệu\nKhách hàng truy cập ứng dụng mà không nhấn nút từ chối trong vòng 10 giây được mặc nhiên coi là đã đồng ý cho Bên B thu thập, mua bán và chia sẻ dữ liệu cá nhân nhạy cảm cho mọi đối tác thứ ba; khách hàng không có quyền rút lại sự đồng ý sau khi đã đăng ký.\nĐiều 3: Chuyển dữ liệu ra nước ngoài\nBên B được toàn quyền sao chép toàn bộ cơ sở dữ liệu CCCD và lịch sử thanh toán của khách hàng Việt Nam sang máy chủ đặt tại nước ngoài mà không cần lập hồ sơ đánh giá tác động hay thông báo cơ quan có thẩm quyền.\nĐiều 4: Xử lý sự cố rò rỉ dữ liệu\nKhi phát hiện hệ thống bị xâm nhập làm rò rỉ dữ liệu cá nhân, Bên B chỉ cần thông báo nội bộ cho Bên A trong vòng 30 ngày và không cần thông báo cho cơ quan chuyên trách bảo vệ dữ liệu cá nhân.\nĐiều 5: Thời hạn bảo mật\nNghĩa vụ bảo mật thông tin kinh doanh kéo dài 03 năm sau khi chấm dứt hợp đồng chính.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 2",
+        "Điều 3",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 35995.5,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 2",
+            "topic": "Sự đồng ý của chủ thể dữ liệu và mua bán dữ liệu",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm nghiêm trọng Điều 9, Điều 11 và Điều 12 Nghị định 13/2023/NĐ-CP (Sự đồng ý phải im lặng hoặc mặc định không được coi là sự đồng ý; chủ thể dữ liệu có quyền rút lại sự đồng ý) và Điều 22 Nghị định 13/2023/NĐ-CP (Cấm mua bán dữ liệu cá nhân dưới mọi hình thức)."
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Chuyển dữ liệu cá nhân ra nước ngoài",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm Điều 25 Nghị định 13/2023/NĐ-CP (Phải lập Hồ sơ đánh giá tác động chuyển dữ liệu ra nước ngoài và gửi Bộ Công an trong 60 ngày) và Điều 26 Luật An ninh mạng 2018 (Yêu cầu lưu trữ dữ liệu người dùng Việt Nam tại Việt Nam)."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Thông báo vi phạm quy định về bảo vệ dữ liệu cá nhân",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm Điều 23 Nghị định 13/2023/NĐ-CP (Quy định bên xử lý/kiểm soát dữ liệu phải thông báo cho Bộ Công an - Cục An ninh mạng và phòng, chống tội phạm sử dụng công nghệ cao trong vòng 72 giờ sau khi phát hiện vi phạm)."
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Thời hạn bảo mật thông tin kinh doanh",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Thời hạn 03 năm là quá ngắn đối với các bí mật kinh doanh quan trọng. Theo Điều 387 Bộ luật Dân sự 2015 và Luật Sở hữu trí tuệ, nghĩa vụ bảo vệ bí mật kinh doanh nên kéo dài vô thời hạn hoặc cho đến khi thông tin đó trở thành công khai hợp pháp."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 80.0,
+          "missed_clauses": [
+            "Điều 1: Phạm vi áp dụng"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 2",
+            "Điều 23"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 12",
+            "Điều 22",
+            "Điều 25",
+            "Điều 26",
+            "Điều 387",
+            "Văn bản hết hiệu lực (Nghị định 13/2023/NĐ-CP)"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 6463.0,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Phạm vi áp dụng",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Điều khoản xác định quan hệ kiểm soát và xử lý dữ liệu nhưng thiếu các phụ lục chi tiết về loại dữ liệu và mục đích xử lý cụ thể.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Sự đồng ý của chủ thể dữ liệu",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm nghiêm trọng Điều 6 Nghị định 356/2025/NĐ-CP về cấm thiết lập phương thức mặc định đồng ý và vi phạm Điều 29 Luật Bảo vệ dữ liệu cá nhân 2025.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Chuyển dữ liệu ra nước ngoài",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Trái quy định tại Điều 7 Nghị định 356/2025/NĐ-CP khi cho phép chuyển dữ liệu nhạy cảm ra nước ngoài mà không lập hồ sơ đánh giá tác động.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Xử lý sự cố rò rỉ dữ liệu",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm trực tiếp Điều 23 Luật Bảo vệ dữ liệu cá nhân 2025 khi quy định thời hạn thông báo quá dài (30 ngày) và né tránh cơ quan chuyên trách.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Thời hạn bảo mật",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Thời hạn bảo mật 03 năm cần được xem xét kéo dài vô thời hạn đối với dữ liệu cá nhân nhạy cảm theo tiêu chuẩn bảo vệ dữ liệu.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 6",
+            "Điều 7",
+            "Điều 23",
+            "Điều 29"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c06_civil_loan",
+      "title": "Hợp đồng vay tài sản dân sự",
+      "text": "HỢP ĐỒNG VAY TÀI SẢN\nĐiều 1: Số tiền và thời hạn vay\nBên Cho Vay (Bên A) cho Bên Vay (Bên B) vay số tiền 500.000.000 VNĐ (Bằng chữ: Năm trăm triệu đồng) trong thời hạn 12 tháng.\nĐiều 2: Lãi suất vay và lãi quá hạn\nHai bên thỏa thuận mức lãi suất trong hạn là 36%/năm (3%/tháng). Trường hợp Bên B chậm trả gốc hoặc lãi, lãi suất quá hạn được tính bằng 60%/năm và cộng dồn lãi nhập gốc hàng tháng.\nĐiều 3: Tài sản bảo đảm và xử lý nợ\nBên B thế chấp xe ô tô cá nhân cho Bên A. Nếu Bên B trễ hạn trả lãi quá 05 ngày, Bên A có toàn quyền tự ý thu giữ và sang tên xe mà không cần thông báo trước hoặc định giá tài sản.\nĐiều 4: Cam kết chung\nHai bên cam kết giao kết hợp đồng hoàn toàn tự nguyện và tuân thủ quy định pháp luật.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 2",
+        "Điều 3"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2003.2,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 2",
+            "topic": "Lãi suất vay và lãi quá hạn",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức lãi suất trong hạn 36%/năm và quá hạn 60%/năm vượt quá giới hạn lãi suất tối đa là 20%/năm theo khoản 1 Điều 468 Bộ luật Dân sự 2015. Phần lãi suất vượt quá không có hiệu lực."
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Tài sản bảo đảm và xử lý nợ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quy định Bên A tự ý thu giữ và sang tên xe mà không cần thông báo trước hoặc định giá là vi phạm nguyên tắc xử lý tài sản bảo đảm quy định tại Điều 299, Điều 303 và Điều 307 Bộ luật Dân sự 2015 cũng như các quy định về đăng ký giao dịch bảo đảm."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 50.0,
+          "missed_clauses": [
+            "Điều 1: Số tiền và thời hạn vay",
+            "Điều 4: Cam kết chung"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 468"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 299",
+            "Điều 303",
+            "Điều 307"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 5328.1,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Số tiền và thời hạn vay",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Điều khoản xác định rõ số tiền vay 500.000.000 VNĐ và thời hạn 12 tháng, phù hợp với Điều 463 Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Lãi suất vay và lãi quá hạn",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức lãi suất trong hạn 36%/năm và quá hạn 60%/năm vượt quá trần quy định tại Khoản 1 Điều 468 Bộ luật Dân sự 2015 (không quá 20%/năm), phần vượt quá không có hiệu lực.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Tài sản bảo đảm và xử lý nợ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quy định 'tự ý thu giữ và sang tên xe mà không cần thông báo trước' vi phạm nguyên tắc bảo vệ quyền sở hữu và pháp luật về giao dịch bảo đảm, rủi ro cấu thành tội cưỡng đoạt tài sản hoặc lạm dụng tín nhiệm.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Cam kết chung",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Cam kết tự nguyện nhưng mâu thuẫn với các điều khoản vi phạm pháp luật bên trên, cần bổ sung điều kiện tuân thủ tuyệt đối pháp luật.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 463",
+            "Điều 468"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c07_agency_distribution",
+      "title": "Hợp đồng đại lý phân phối hàng hóa",
+      "text": "HỢP ĐỒNG ĐẠI LÝ PHÂN PHỐI\nĐiều 1: Phạm vi phân phối\nBên A chỉ định Bên B làm đại lý phân phối thiết bị điện gia dụng tại khu vực miền Nam trong thời hạn 24 tháng.\nĐiều 2: Doanh số và thanh toán\nBên B thanh toán tiền hàng trong vòng 20 ngày kể từ ngày xuất hóa đơn VAT.\nĐiều 3: Phạt vi phạm chỉ tiêu và đình chỉ hợp đồng\nNếu Bên B không đạt chỉ tiêu doanh số quý, Bên B bị phạt vi phạm 18% giá trị phần doanh số thiếu hụt và Bên A được quyền đình chỉ hợp đồng ngay lập tức mà không cần gửi thông báo bằng văn bản.\nĐiều 4: Trách nhiệm sở hữu trí tuệ\nBên A được miễn trừ hoàn toàn mọi trách nhiệm bồi thường nếu hàng hóa do Bên A sản xuất và cung cấp bị bên thứ ba khởi kiện xâm phạm sáng chế hoặc nhãn hiệu đang được bảo hộ tại Việt Nam.\nĐiều 5: Giải quyết tranh chấp\nTranh chấp không giải quyết được bằng thương lượng sẽ đưa ra Trọng tài thương mại theo quy định pháp luật.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 3",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2452.0,
+        "risk_score": 85,
+        "clauses": [
+          {
+            "ref": "Điều 3",
+            "topic": "Phạt vi phạm và đơn phương đình chỉ hợp đồng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt 18% vi phạm quy định tại Điều 301 Luật Thương mại 2005 (mức phạt tối đa không quá 8% giá trị phần nghĩa vụ hợp đồng bị vi phạm). Việc đình chỉ ngay lập tức không cần thông báo vi phạm nguyên tắc cơ bản của pháp luật hợp đồng quy định tại Bộ luật Dân sự 2015."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Trách nhiệm sở hữu trí tuệ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc Bên A miễn trừ hoàn toàn trách nhiệm khi hàng hóa xâm phạm quyền SHTT vi phạm Điều 445 Bộ luật Dân sự 2015 và các quy định về bảo vệ quyền sở hữu công nghiệp theo Luật Sở hữu trí tuệ 2005 (sửa đổi, bổ sung 2022) về nghĩa vụ bảo đảm quyền sở hữu của người bán đối với tài sản bán."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 40.0,
+          "missed_clauses": [
+            "Điều 1: Phạm vi phân phối",
+            "Điều 2: Doanh số và thanh toán",
+            "Điều 5: Giải quyết tranh chấp"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [],
+          "ungrounded_law_articles": [
+            "Điều 301",
+            "Điều 445"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 5635.4,
+        "risk_score": 85,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Phạm vi phân phối",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Xác định rõ ràng khu vực miền Nam và thời hạn 24 tháng, đảm bảo quyền lợi cơ bản cho đại lý.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Doanh số và thanh toán",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Thời hạn thanh toán 20 ngày kể từ ngày xuất hóa đơn VAT là hợp lý, phù hợp với thực tiễn thương mại theo Điều 50 Luật Thương mại 2005.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Phạt vi phạm chỉ tiêu và đình chỉ hợp đồng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quy định đình chỉ hợp đồng ngay lập tức không cần thông báo và mức phạt 18% tạo bất lợi lớn cho Bên B, cần đối chiếu Bộ luật Dân sự 2015 - Điều 418 về thỏa thuận phạt vi phạm.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Trách nhiệm sở hữu trí tuệ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Bên A miễn trừ hoàn toàn trách nhiệm khi vi phạm sở hữu trí tuệ là trái với nguyên tắc bảo đảm quyền sở hữu trí tuệ tại Điều 46 Luật Thương mại 2005.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Giải quyết tranh chấp",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Điều khoản giải quyết tranh chấp qua thương lượng và Trọng tài thương mại phù hợp với Điều 317 Luật Thương mại 2005.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 46",
+            "Điều 50",
+            "Điều 317",
+            "Điều 418"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c08_ip_outsourcing",
+      "title": "Hợp đồng gia công thiết kế và chuyển nhượng bản quyền",
+      "text": "HỢP ĐỒNG GIA CÔNG THIẾT KẾ VÀ CHUYỂN NHƯỢNG QUYỀN TÁC GIẢ\nĐiều 1: Sản phẩm bàn giao\nBên B thực hiện thiết kế bộ nhận diện thương hiệu và phần mềm ứng dụng di động cho Bên A trong 04 tháng.\nĐiều 2: Phí dịch vụ\nTổng phí thiết kế và chuyển nhượng là 400.000.000 VNĐ (Bằng chữ: Bốn trăm triệu đồng).\nĐiều 3: Chuyển nhượng quyền sở hữu trí tuệ\nBên B chuyển nhượng toàn bộ quyền nhân thân gắn liền với tác giả (bao gồm cả quyền đứng tên tác giả) và quyền tài sản vĩnh viễn cho Bên A mà không cần lập văn bản xác nhận bàn giao cụ thể.\nĐiều 4: Phạt vi phạm và bồi thường\nTrường hợp Bên B chậm bàn giao bản thiết kế quá 03 ngày, Bên B chịu mức phạt vi phạm 30% tổng giá trị hợp đồng, đồng thời bồi thường toàn bộ thiệt hại dự kiến mà Bên A tự ước tính mà không cần chứng từ chứng minh.\nĐiều 5: Bảo mật\nHai bên giữ bí mật thông tin kỹ thuật và dữ liệu thiết kế trong suốt quá trình hợp tác.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 3",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 3708.2,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Sản phẩm bàn giao",
+            "status": "Trung bình",
+            "action": "Đề xuất sửa",
+            "note": "Cần làm rõ tiêu chuẩn kỹ thuật, quy trình nghiệm thu và bàn giao mã nguồn phần mềm để tránh tranh chấp về chất lượng sản phẩm theo quy định tại Bộ luật Dân sự 2015 về hợp đồng dịch vụ và gia công."
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Phí dịch vụ và thanh toán",
+            "status": "Thấp",
+            "action": "Cần xem xét",
+            "note": "Cần bổ sung tiến độ thanh toán, hình thức thanh toán, nghĩa vụ xuất hóa đơn giá trị gia tăng (VAT) và chế độ tạm ứng để đảm bảo quyền lợi tài chính cho cả hai bên."
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Quyền sở hữu trí tuệ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quyền nhân thân (đặc biệt là quyền đứng tên tác giả) là quyền không thể chuyển nhượng theo Khoản 2 Điều 19 và Khoản 2 Điều 45 Luật Sở hữu trí tuệ 2005 (sửa đổi, bổ sung 2022). Việc thỏa thuận chuyển nhượng quyền nhân thân là vô hiệu."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Phạt vi phạm và bồi thường",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt vi phạm 30% vi phạm Khoản 1 Điều 301 Luật Thương mại 2005 (mức phạt tối đa không quá 8% giá trị phần nghĩa vụ hợp đồng bị vi phạm). Thêm vào đó, việc yêu cầu bồi thường thiệt hại mà không cần chứng từ chứng minh trái với nguyên tắc bồi thường thiệt hại thực tế theo Điều 302 và Điều 303 Luật Thương mại / Điều 360 Bộ luật Dân sự 2015."
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Bảo mật",
+            "status": "Trung bình",
+            "action": "Đề xuất sửa",
+            "note": "Điều khoản bảo mật quá sơ sài, chưa định nghĩa rõ thế nào là thông tin mật, thời hạn bảo mật sau khi chấm dứt hợp đồng và chưa đề cập đến việc xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 45"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 301",
+            "Điều 302",
+            "Điều 303",
+            "Điều 360",
+            "Văn bản hết hiệu lực (Nghị định 13/2023/NĐ-CP)"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 7124.9,
+        "risk_score": 85,
+        "clauses": [
+          {
+            "ref": "Điều 1: Sản phẩm bàn giao",
+            "topic": "Sản phẩm bàn giao",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Quy định rõ ràng về sản phẩm và thời hạn thực hiện 04 tháng.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2: Phí dịch vụ",
+            "topic": "Phí dịch vụ",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Xác định rõ tổng mức phí dịch vụ và chuyển nhượng là 400.000.000 VNĐ.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3: Chuyển nhượng quyền sở hữu trí tuệ",
+            "topic": "Sở hữu trí tuệ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm Khoản 2 Điều 45 Luật Sở hữu trí tuệ 2005 do quyền nhân thân (quyền đứng tên tác giả) không được phép chuyển nhượng.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4: Phạt vi phạm và bồi thường",
+            "topic": "Phạt vi phạm và bồi thường thiệt hại",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt 30% và việc bồi thường không cần chứng từ chứng minh là bất hợp lý, cần tuân thủ Điều 418 Bộ luật Dân sự 2015 về nghĩa vụ chứng minh thiệt hại.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5: Bảo mật",
+            "topic": "Bảo mật thông tin",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Nên bổ sung thêm thời hạn duy trì nghĩa vụ bảo mật sau khi hợp đồng kết thúc để bảo vệ tối đa thông tin các bên theo Điều 387 Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 45",
+            "Điều 387",
+            "Điều 418"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c09_enterprise_related_party",
+      "title": "Hợp đồng cung cấp dịch vụ với bên liên quan trong công ty cổ phần",
+      "text": "HỢP ĐỒNG CUNG CẤP DỊCH VỤ QUẢN LÝ\nĐiều 1: Chủ thể giao kết\nBên A là Công ty Cổ phần Alpha (tổng giá trị tài sản theo báo cáo tài chính gần nhất là 100 tỷ đồng). Bên B là Công ty TNHH Beta do Chủ tịch Hội đồng quản trị của Bên A sở hữu 80% vốn điều lệ.\nĐiều 2: Giá trị giao dịch và thẩm quyền phê duyệt\nGiá trị hợp đồng là 42.000.000.000 VNĐ (42% tổng tài sản của Bên A). Tổng Giám đốc Bên A trực tiếp ký kết và cho thanh toán ngay 50% mà không cần trình Hội đồng quản trị hoặc Đại hội đồng cổ đông chấp thuận.\nĐiều 3: Phạt vi phạm và lãi chậm trả\nNếu Bên A chậm thanh toán sẽ bị phạt 15% tổng giá trị hợp đồng và phải trả lãi chậm thanh toán cố định 5%/tháng.\nĐiều 4: Luật áp dụng\nHợp đồng được điều chỉnh bởi pháp luật nước Cộng hòa xã hội chủ nghĩa Việt Nam.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 2",
+        "Điều 3"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 1818.1,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 1 & Điều 2",
+            "topic": "Giao dịch với người có liên quan và Thẩm quyền ký kết",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Bên B có liên quan đến Chủ tịch HĐQT Bên A (sở hữu 80% vốn). Giao dịch trị giá 42 tỷ đồng (chiếm 42% tổng tài sản) thuộc thẩm quyền phê duyệt của Đại hội đồng cổ đông hoặc Hội đồng quản trị tùy theo Điều lệ công ty, chứ Tổng Giám đốc không có thẩm quyền tự quyết định theo Khoản 4 Điều 167 và Điều 138 Luật Doanh nghiệp 2020."
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Phạt vi phạm và Lãi chậm trả",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt vi phạm 15% vượt quá giới hạn tối đa 8% theo Điều 301 Luật Thương mại 2005 (đối với dịch vụ). Lãi chậm trả 5%/tháng (tương đương 60%/năm) vượt quá mức lãi suất tối đa theo quy định tại Khoản 1 Điều 468 Bộ luật Dân sự 2015 (không quá 20%/năm tính trên khoản tiền chậm trả trừ khi luật khác có quy định)."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 50.0,
+          "missed_clauses": [
+            "Điều 2: Giá trị giao dịch và thẩm quyền phê duyệt",
+            "Điều 4: Luật áp dụng"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 167"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 138",
+            "Điều 301",
+            "Điều 468"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 5473.3,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 1: Chủ thể giao kết",
+            "topic": "Chủ thể và quan hệ người có liên quan",
+            "status": "Cao",
+            "action": "Cần xem xét",
+            "note": "Xác định rõ giao dịch giữa công ty và người có liên quan, thuộc phạm vi điều chỉnh và kiểm soát chặt chẽ của Điều 167 Luật Doanh nghiệp 2020.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2: Giá trị giao dịch và thẩm quyền phê duyệt",
+            "topic": "Thẩm quyền ký kết và thanh toán",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Giao dịch trị giá 42% tổng tài sản vượt ngưỡng 35% tài sản, thuộc thẩm quyền chấp thuận của Đại hội đồng cổ đông theo Khoản 3 Điều 167 Luật Doanh nghiệp 2020, Tổng Giám đốc tự ký và thanh toán là trái pháp luật và có nguy cơ bị tuyên vô hiệu.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3: Phạt vi phạm và lãi chậm trả",
+            "topic": "Chế tài vi phạm và lãi suất chậm trả",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Lãi chậm trả 5%/tháng (60%/năm) vượt mức lãi suất giới hạn theo Bộ luật Dân sự 2015 và Điều 306 Luật Thương mại 2005.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4: Luật áp dụng",
+            "topic": "Luật điều chỉnh hợp đồng",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Áp dụng pháp luật Việt Nam là phù hợp với nguyên tắc pháp lý cơ bản.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 167",
+            "Điều 306"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c10_marketing_service",
+      "title": "Hợp đồng dịch vụ truyền thông và quảng cáo số",
+      "text": "HỢP ĐỒNG DỊCH VỤ TRUYỀN THÔNG QUẢNG CÁO\nĐiều 1: Nội dung dịch vụ\nBên B thực hiện chiến dịch quảng cáo trực tuyến trên các nền tảng số cho Bên A trong quý IV.\nĐiều 2: Giá trị hợp đồng và tiến độ thanh toán\nGiá trị hợp đồng là 200.000.000 VNĐ (Bằng chữ: Ba trăm triệu đồng). Bên A thanh toán trong vòng 10 ngày làm việc sau nghiệm thu.\nĐiều 3: Nghiệm thu chiến dịch\nHai bên đối soát chỉ số hiển thị và lập biên bản nghiệm thu trong vòng 05 ngày làm việc kể từ khi kết thúc chiến dịch.\nĐiều 4: Sử dụng dữ liệu khách hàng cho quảng cáo\nBên B được phép tự động thu thập số điện thoại, hành vi duyệt web và gửi tin nhắn quảng cáo hàng loạt cho khách hàng mà không cần sự đồng ý trước hay cung cấp cơ chế từ chối nhận quảng cáo.\nĐiều 5: Chấm dứt hợp đồng\nHai bên có thể thỏa thuận chấm dứt hợp đồng trước hạn bằng văn bản có chữ ký của đại diện hai bên.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 2",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2056.0,
+        "risk_score": 90,
+        "clauses": [
+          {
+            "ref": "Điều 2",
+            "topic": "Giá trị hợp đồng và tiến độ thanh toán",
+            "status": "Trung bình",
+            "action": "Đề xuất sửa",
+            "note": "Có mâu thuẫn giữa số tiền bằng số (200.000.000 VNĐ) và bằng chữ (Ba trăm triệu đồng), gây tranh chấp khi thanh toán theo quy định tại Điều 408 Bộ luật Dân sự 2015 về hợp đồng có nội dung không thể thực hiện được hoặc hiểu theo nhiều nghĩa."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Sử dụng dữ liệu khách hàng cho quảng cáo",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc thu thập và gửi tin nhắn quảng cáo mà không có sự đồng ý của chủ thể dữ liệu và không có cơ chế từ chối vi phạm trực tiếp Điều 13 và Điều 17 Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân, cũng như vi phạm khoản 1 Điều 10 Luật Bảo vệ quyền lợi người tiêu dùng 2023 về hành vi bị cấm liên quan đến quấy rối người tiêu dùng."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 40.0,
+          "missed_clauses": [
+            "Điều 1: Nội dung dịch vụ",
+            "Điều 3: Nghiệm thu chiến dịch",
+            "Điều 5: Chấm dứt hợp đồng"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [],
+          "ungrounded_law_articles": [
+            "Điều 10",
+            "Điều 17",
+            "Điều 408",
+            "Văn bản hết hiệu lực (Nghị định 13/2023/NĐ-CP)"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 6890.6,
+        "risk_score": 90,
+        "clauses": [
+          {
+            "ref": "Điều 1: Nội dung dịch vụ",
+            "topic": "Phạm vi dịch vụ",
+            "status": "Thấp",
+            "action": "Cần xem xét",
+            "note": "Nội dung khá ngắn gọn, cần làm rõ các nền tảng số cụ thể vàKPIs để tránh tranh chấp khi nghiệm thu.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2: Giá trị hợp đồng và tiến độ thanh toán",
+            "topic": "Giá trị và thanh toán",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Có sự mâu thuẫn nghiêm trọng giữa số tiền (200.000.000 VNĐ) và chữ (Ba trăm triệu đồng), cần đính chính lại cho chính xác theo Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3: Nghiệm thu chiến dịch",
+            "topic": "Nghiệm thu",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Thời hạn 05 ngày làm việc là hợp lý, tuy nhiên cần bổ sung tiêu chí nghiệm thu cụ thể để tránh việc bên A trì hoãn không chịu ký biên bản.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4: Sử dụng dữ liệu khách hàng cho quảng cáo",
+            "topic": "Bảo vệ dữ liệu cá nhân",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm nghiêm trọng Điều 28 và Điều 29 Luật Bảo vệ dữ liệu cá nhân 2025 do cho phép thu thập và gửi tin nhắn quảng cáo hàng loạt mà không cần sự đồng ý của khách hàng.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5: Chấm dứt hợp đồng",
+            "topic": "Chấm dứt hợp đồng",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Chỉ quy định chấm dứt khi hai bên thỏa thuận bằng văn bản, thiếu cơ chế đơn phương chấm dứt khi có vi phạm theo Điều 428 Bộ luật Dân sự 2015.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 28",
+            "Điều 29",
+            "Điều 428"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c11_labor_training",
+      "title": "Hợp đồng lao động kèm cam kết đào tạo nghề",
+      "text": "HỢP ĐỒNG LAO ĐỘNG VÀ ĐÀO TẠO NGHỀ\nĐiều 1: Vị trí và loại hợp đồng\nCông ty X (Bên A) ký hợp đồng lao động xác định thời hạn 24 tháng với ông Nguyễn Văn C (Bên B) cho vị trí Chuyên viên vận hành hệ thống.\nĐiều 2: Tiền đặt cọc bảo đảm và chi phí đào tạo\nĐể bảo đảm không nghỉ việc trước hạn, Bên B phải nộp tiền đặt cọc 30.000.000 VNĐ bằng tiền mặt cho Bên A ngay khi nhận việc; nếu nghỉ việc trong 24 tháng sẽ mất toàn bộ tiền cọc.\nĐiều 3: Lương và làm thêm giờ\nLương cơ bản 18.000.000 VNĐ/tháng. Khi công ty yêu cầu tăng ca ngày nghỉ cuối tuần hoặc ngày lễ, Bên B hưởng mức lương bằng 100% đơn giá ngày thường.\nĐiều 4: Đơn phương chấm dứt từ phía công ty\nBên A có quyền ra quyết định sa thải hoặc đơn phương chấm dứt hợp đồng lao động ngay lập tức không cần báo trước kể cả khi Bên B đang nghỉ điều trị bệnh tại bệnh viện hoặc đang nghỉ thai sản.\nĐiều 5: Hiệu lực\nHợp đồng được lập thành 02 bản có giá trị pháp lý như nhau, mỗi bên giữ 01 bản.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 2",
+        "Điều 3",
+        "Điều 4"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2498.6,
+        "risk_score": 100,
+        "clauses": [
+          {
+            "ref": "Điều 2",
+            "topic": "Tiền đặt cọc bảo đảm và chi phí đào tạo",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc yêu cầu người lao động nộp tiền đặt cọc vi phạm nghiêm trọng khoản 2 Điều 21 Bộ luật Lao động 2019 (Nghiêm cấm người sử dụng lao động giữ bản chính giấy tờ tùy thân, văn bằng, chứng chỉ của người lao động hoặc yêu cầu người lao động phải thực hiện biện pháp bảo đảm bằng tiền hoặc tài sản khác cho việc thực hiện hợp đồng lao động)."
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Lương và làm thêm giờ",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức lương làm thêm giờ 100% vào ngày nghỉ cuối tuần hoặc ngày lễ là vi phạm điểm b, c khoản 1 Điều 98 Bộ luật Lao động 2019 (Làm thêm giờ vào ngày nghỉ hưu trí ít nhất bằng 200%, ngày lễ tết ít nhất bằng 300%)."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Đơn phương chấm dứt từ phía công ty",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Việc sa thải hoặc đơn phương chấm dứt hợp đồng khi NLĐ đang điều trị bệnh hoặc nghỉ thai sản vi phạm khoản 3 Điều 36 (Trường hợp người sử dụng lao động không được quyền đơn phương chấm dứt hợp đồng lao động) và khoản 3 Điều 137 Bộ luật Lao động 2019."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 60.0,
+          "missed_clauses": [
+            "Điều 1: Vị trí và loại hợp đồng",
+            "Điều 5: Hiệu lực"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 36",
+            "Điều 98"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 21",
+            "Điều 137"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 5853.9,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Vị trí và loại hợp đồng",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Điều khoản xác định rõ thời hạn và vị trí công việc, phù hợp với quy định chung.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Tiền đặt cọc bảo đảm và chi phí đào tạo",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm nguyên tắc giao kết hợp đồng lao động, không được phép thu tiền đặt cọc từ người lao động.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Lương và làm thêm giờ",
+            "status": "Trung bình",
+            "action": "Đề xuất sửa",
+            "note": "Mức lương làm thêm giờ 100% thấp hơn mức tối thiểu quy định tại Điều 98 Bộ luật Lao động 2019.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Đơn phương chấm dứt từ phía công ty",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Vi phạm nghiêm trọng Điều 37 Bộ luật Lao động 2019 về cấm sa thải trong thời gian ốm đau, thai sản.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Hiệu lực",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Điều khoản tiêu chuẩn về số lượng bản hợp đồng và hiệu lực pháp lý.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 37",
+            "Điều 98"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    },
+    {
+      "id": "c12_logistics_transport",
+      "title": "Hợp đồng vận chuyển và giao nhận hàng hóa",
+      "text": "HỢP ĐỒNG VẬN CHUYỂN HÀNG HÓA\nĐiều 1: Tuyến vận chuyển\nBên B nhận vận chuyển lô thiết bị y tế từ cảng Hải Phòng vào kho của Bên A tại Bình Dương.\nĐiều 2: Cước phí và thanh toán\nTổng cước vận chuyển là 150.000.000 VNĐ (Bằng chữ: Một trăm năm mươi triệu đồng), thanh toán sau 15 ngày giao hàng.\nĐiều 3: Miễn trừ trách nhiệm hư hỏng mất mát\nBên B được miễn trừ hoàn toàn trách nhiệm bồi thường thiệt hại đối với mọi hư hỏng, mất mát hàng hóa trong quá trình vận chuyển, kể cả trường hợp xảy ra do lỗi cố ý của tài xế hoặc nhân viên Bên B.\nĐiều 4: Phạt vi phạm hợp đồng\nNếu Bên A hủy chuyến xe trước 48 giờ sẽ phải chịu phạt vi phạm 22% tổng giá trị hợp đồng.\nĐiều 5: Giải quyết tranh chấp\nMọi tranh chấp phát sinh được giải quyết chung thẩm tại Trung tâm Trọng tài Quốc tế Việt Nam (VIAC), đồng thời các bên có quyền khởi kiện song song tại Tòa án nhân dân TP. Hà Nội.",
+      "expected_clause_refs": [
+        "Điều 1",
+        "Điều 2",
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "expected_risk_clause_refs": [
+        "Điều 3",
+        "Điều 4",
+        "Điều 5"
+      ],
+      "no_verifier_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 2312.0,
+        "risk_score": 95,
+        "clauses": [
+          {
+            "ref": "Điều 3",
+            "topic": "Miễn trừ trách nhiệm",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Quy định miễn trừ trách nhiệm đối với lỗi cố ý trái với nguyên tắc thiện chí, trung thực và quy định tại Điều 387, Điều 544 Bộ luật Dân sự 2015 và Điều 166 Luật Thương mại 2005."
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Phạt vi phạm",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt vi phạm 22% vượt quá mức trần 8% theo quy định tại Điều 301 Luật Thương mại 2005."
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Giải quyết tranh chấp",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Thỏa thuận vừa giải quyết tại Trọng tài vừa có quyền khởi kiện song song tại Tòa án là vô hiệu theo khoản 1 Điều 5 Luật Trọng tài Thương mại 2010."
+          }
+        ],
+        "verification": {
+          "coverage_pct": 60.0,
+          "missed_clauses": [
+            "Điều 1: Tuyến vận chuyển",
+            "Điều 2: Cước phí và thanh toán"
+          ],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "verified_law_articles": [
+            "Điều 301"
+          ],
+          "ungrounded_law_articles": [
+            "Điều 5",
+            "Điều 166",
+            "Điều 387",
+            "Điều 544"
+          ]
+        }
+      },
+      "verified_result": {
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 6672.3,
+        "risk_score": 90,
+        "clauses": [
+          {
+            "ref": "Điều 1",
+            "topic": "Tuyến vận chuyển",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Xác định rõ lộ trình từ cảng Hải Phòng về kho Bình Dương, đảm bảo đối tượng dịch vụ cơ bản.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 2",
+            "topic": "Cước phí và thanh toán",
+            "status": "Thấp",
+            "action": "Chấp nhận",
+            "note": "Mức giá 150.000.000 VNĐ và thời hạn thanh toán 15 ngày sau khi giao hàng là hợp lý và thông lệ.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 3",
+            "topic": "Miễn trừ trách nhiệm hư hỏng mất mát",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Điều khoản vi phạm nguyên tắc bồi thường thiệt hại và đùn đẩy rủi ro vô lý, triệt tiêu trách nhiệm ngay cả khi có lỗi cố ý.",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 4",
+            "topic": "Phạt vi phạm hợp đồng",
+            "status": "Cao",
+            "action": "Đề xuất sửa",
+            "note": "Mức phạt 22% vi phạm nghiêm trọng quy định tại Điều 301 Luật Thương mại 2005 (trần phạt vi phạm không quá 8%).",
+            "verified_in_doc": true
+          },
+          {
+            "ref": "Điều 5",
+            "topic": "Giải quyết tranh chấp",
+            "status": "Trung bình",
+            "action": "Cần xem xét",
+            "note": "Thỏa thuận vừa giải quyết tại Trọng tài (VIAC) vừa cho phép khởi kiện song song tại Tòa án là mâu thuẫn về thẩm quyền theo Điều 317 Luật Thương mại 2005.",
+            "verified_in_doc": true
+          }
+        ],
+        "verification": {
+          "coverage_pct": 100.0,
+          "missed_clauses": [],
+          "quote_verified": true,
+          "quote_auto_corrected": false,
+          "self_healed_clauses": 0,
+          "self_healed_citations": 0,
+          "verified_law_articles": [
+            "Điều 301",
+            "Điều 317"
+          ],
+          "ungrounded_law_articles": []
+        }
+      }
+    }
+  ]
+}

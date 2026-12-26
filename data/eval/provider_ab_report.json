@@ -1,0 +1,59 @@
+{
+  "prompt_version": "v2.2",
+  "clauses_in_sample": 4,
+  "results": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "provider": "gemini",
+      "prompt_version": "v2.2",
+      "status": "ok",
+      "latency_ms": 7343.0,
+      "risk_score": 90,
+      "clause_coverage_pct": 100.0,
+      "grounded_citations": 4,
+      "ungrounded_citations": 0,
+      "est_input_tokens": 2450,
+      "est_output_tokens": 1446,
+      "est_cost_usd": 0.000309
+    },
+    {
+      "model": "gemini-3.8-flash",
+      "provider": "gemini",
+      "prompt_version": "v2.2",
+      "status": "ok",
+      "latency_ms": 134042.6,
+      "risk_score": 75,
+      "clause_coverage_pct": 100.0,
+      "grounded_citations": 5,
+      "ungrounded_citations": 0,
+      "est_input_tokens": 2450,
+      "est_output_tokens": 1494,
+      "est_cost_usd": 0.000843
+    },
+    {
+      "model": "nvidia/nemotron-3.5-super-vl:free",
+      "provider": "openrouter",
+      "prompt_version": "v2.2",
+      "status": "ok",
+      "latency_ms": 134700.7,
+      "risk_score": 82,
+      "clause_coverage_pct": 100.0,
+      "grounded_citations": 3,
+      "ungrounded_citations": 0,
+      "est_input_tokens": 2450,
+      "est_output_tokens": 1169,
+      "est_cost_usd": 0.0
+    },
+    {
+      "model": "google/gemma-4-31b-it:free",
+      "provider": "openrouter",
+      "status": "error: HTTPStatusError",
+      "latency_ms": 1428.0
+    },
+    {
+      "model": "ollama:qwen3.5",
+      "provider": "ollama",
+      "status": "skipped (ollama offline)"
+    }
+  ]
+}

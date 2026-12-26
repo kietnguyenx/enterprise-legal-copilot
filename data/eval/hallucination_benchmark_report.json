@@ -1,0 +1,266 @@
+{
+  "prompt_version": "v2.2",
+  "model": "gemini-3.5-flash-lite",
+  "dataset": "data/eval/legal_qa_eval_v1.json",
+  "contracts_evaluated": 12,
+  "aggregate": {
+    "clause_detection_recall": 1.0,
+    "no_verifier_clause_recall": 0.5862068965517241,
+    "verified_clause_recall": 1.0,
+    "no_verifier_risk_clause_recall": 0.9642857142857143,
+    "verified_risk_clause_recall": 1.0,
+    "citation_hallucination_no_verifier_pct": 78.57142857142857,
+    "citation_hallucination_verified_pct": 0.0,
+    "labeled_clause_count": 58,
+    "contracts_count": 12
+  },
+  "per_contract": [
+    {
+      "id": "c01_software_service",
+      "title": "Hợp đồng cung ứng dịch vụ phần mềm",
+      "baseline_coverage_pct": 80.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 0,
+      "baseline_ungrounded_laws": 7,
+      "baseline_ungrounded_list": [
+        "Điều 42",
+        "Điều 50",
+        "Điều 55",
+        "Điều 163",
+        "Điều 301",
+        "Điều 385",
+        "Điều 422"
+      ],
+      "full_verified_laws": 2,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 3466.9,
+      "full_latency_ms": 6947.8
+    },
+    {
+      "id": "c02_goods_supply",
+      "title": "Hợp đồng mua bán hàng hóa B2B",
+      "baseline_coverage_pct": 40.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 0,
+      "baseline_ungrounded_laws": 3,
+      "baseline_ungrounded_list": [
+        "Điều 156",
+        "Điều 294",
+        "Điều 301"
+      ],
+      "full_verified_laws": 2,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2029.1,
+      "full_latency_ms": 7246.6
+    },
+    {
+      "id": "c03_labor_contract",
+      "title": "Hợp đồng lao động vị trí Kỹ sư phần mềm",
+      "baseline_coverage_pct": 60.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 3,
+      "baseline_ungrounded_laws": 2,
+      "baseline_ungrounded_list": [
+        "Điều 17",
+        "Điều 128"
+      ],
+      "full_verified_laws": 3,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2450.7,
+      "full_latency_ms": 5698.5
+    },
+    {
+      "id": "c04_office_lease",
+      "title": "Hợp đồng thuê mặt bằng văn phòng",
+      "baseline_coverage_pct": 40.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 1,
+      "baseline_ungrounded_laws": 3,
+      "baseline_ungrounded_list": [
+        "Điều 357",
+        "Điều 418",
+        "Điều 428"
+      ],
+      "full_verified_laws": 3,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2340.1,
+      "full_latency_ms": 6109.2
+    },
+    {
+      "id": "c05_nda_data_processing",
+      "title": "Thỏa thuận bảo mật và xử lý dữ liệu cá nhân",
+      "baseline_coverage_pct": 80.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 2,
+      "baseline_ungrounded_laws": 6,
+      "baseline_ungrounded_list": [
+        "Điều 12",
+        "Điều 22",
+        "Điều 25",
+        "Điều 26",
+        "Điều 387",
+        "Văn bản hết hiệu lực (Nghị định 13/2023/NĐ-CP)"
+      ],
+      "full_verified_laws": 4,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 35995.5,
+      "full_latency_ms": 6463.0
+    },
+    {
+      "id": "c06_civil_loan",
+      "title": "Hợp đồng vay tài sản dân sự",
+      "baseline_coverage_pct": 50.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 1,
+      "baseline_ungrounded_laws": 3,
+      "baseline_ungrounded_list": [
+        "Điều 299",
+        "Điều 303",
+        "Điều 307"
+      ],
+      "full_verified_laws": 2,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2003.2,
+      "full_latency_ms": 5328.1
+    },
+    {
+      "id": "c07_agency_distribution",
+      "title": "Hợp đồng đại lý phân phối hàng hóa",
+      "baseline_coverage_pct": 40.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 0,
+      "baseline_ungrounded_laws": 2,
+      "baseline_ungrounded_list": [
+        "Điều 301",
+        "Điều 445"
+      ],
+      "full_verified_laws": 4,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2452.0,
+      "full_latency_ms": 5635.4
+    },
+    {
+      "id": "c08_ip_outsourcing",
+      "title": "Hợp đồng gia công thiết kế và chuyển nhượng bản quyền",
+      "baseline_coverage_pct": 100.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 1,
+      "baseline_ungrounded_laws": 5,
+      "baseline_ungrounded_list": [
+        "Điều 301",
+        "Điều 302",
+        "Điều 303",
+        "Điều 360",
+        "Văn bản hết hiệu lực (Nghị định 13/2023/NĐ-CP)"
+      ],
+      "full_verified_laws": 3,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 3708.2,
+      "full_latency_ms": 7124.9
+    },
+    {
+      "id": "c09_enterprise_related_party",
+      "title": "Hợp đồng cung cấp dịch vụ với bên liên quan trong công ty cổ phần",
+      "baseline_coverage_pct": 50.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 1,
+      "baseline_ungrounded_laws": 3,
+      "baseline_ungrounded_list": [
+        "Điều 138",
+        "Điều 301",
+        "Điều 468"
+      ],
+      "full_verified_laws": 2,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 1818.1,
+      "full_latency_ms": 5473.3
+    },
+    {
+      "id": "c10_marketing_service",
+      "title": "Hợp đồng dịch vụ truyền thông và quảng cáo số",
+      "baseline_coverage_pct": 40.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 0,
+      "baseline_ungrounded_laws": 4,
+      "baseline_ungrounded_list": [
+        "Điều 10",
+        "Điều 17",
+        "Điều 408",
+        "Văn bản hết hiệu lực (Nghị định 13/2023/NĐ-CP)"
+      ],
+      "full_verified_laws": 3,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2056.0,
+      "full_latency_ms": 6890.6
+    },
+    {
+      "id": "c11_labor_training",
+      "title": "Hợp đồng lao động kèm cam kết đào tạo nghề",
+      "baseline_coverage_pct": 60.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 2,
+      "baseline_ungrounded_laws": 2,
+      "baseline_ungrounded_list": [
+        "Điều 21",
+        "Điều 137"
+      ],
+      "full_verified_laws": 2,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2498.6,
+      "full_latency_ms": 5853.9
+    },
+    {
+      "id": "c12_logistics_transport",
+      "title": "Hợp đồng vận chuyển và giao nhận hàng hóa",
+      "baseline_coverage_pct": 60.0,
+      "verified_coverage_pct": 100.0,
+      "baseline_verified_laws": 1,
+      "baseline_ungrounded_laws": 4,
+      "baseline_ungrounded_list": [
+        "Điều 5",
+        "Điều 166",
+        "Điều 387",
+        "Điều 544"
+      ],
+      "full_verified_laws": 2,
+      "full_ungrounded_laws": 0,
+      "full_ungrounded_list": [],
+      "self_healed_citations": 0,
+      "baseline_latency_ms": 2312.0,
+      "full_latency_ms": 6672.3
+    }
+  ],
+  "citation_breakdown": {
+    "baseline_total_citations": 56,
+    "baseline_verified_to_rag": 12,
+    "baseline_ungrounded_to_rag": 44,
+    "baseline_expired_statute_citations": 3,
+    "baseline_nonexistent_in_591_corpus": 2,
+    "verified_total_citations": 32,
+    "verified_to_rag": 32,
+    "verified_ungrounded_to_rag": 0,
+    "verified_expired_statute_citations": 0
+  }
+}

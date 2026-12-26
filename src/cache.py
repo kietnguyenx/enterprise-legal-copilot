@@ -24,6 +24,89 @@ def _tokenize(text: str) -> List[str]:
     return [w for w in cleaned.split() if w]
 
 
+_PARTY_PATTERNS = (
+    ("ben_cho_thue", r"\bbên\s+cho\s+thuê\b"),
+    ("ben_thue", r"\bbên\s+thuê\b"),
+    ("ben_cho_vay", r"\bbên\s+cho\s+vay\b"),
+    ("ben_vay", r"\bbên\s+vay\b"),
+    ("ben_mua", r"\bbên\s+mua\b"),
+    ("ben_ban", r"\bbên\s+bán\b"),
+    ("ben_giao", r"\bbên\s+giao\b"),
+    ("ben_nhan", r"\bbên\s+nhận\b"),
+    ("ben_a", r"\b(?:bên|party)\s+a\b"),
+    ("ben_b", r"\b(?:bên|party)\s+b\b"),
+    ("ben_c", r"\b(?:bên|party)\s+c\b"),
+    ("nsdld", r"\bngười\s+sử\s+dụng\s+lao\s+động\b"),
+    ("nld", r"\bngười\s+lao\s+động\b"),
+    ("ben_kiem_soat", r"\bbên\s+kiểm\s+soát\b"),
+    ("ben_xu_ly", r"\bbên\s+xử\s+lý\b"),
+)
+
+_LEGAL_POLARITY_PATTERNS = (
+    ("ban_goc", r"\b(?:bản\s+gốc|bản\s+chính)\b"),
+    ("ban_sao", r"\b(?:bản\s+sao|bản\s+photo|sao\s+y)\b"),
+    ("gia_han", r"\bgia\s+hạn\b"),
+    ("cham_dut", r"\bchấm\s+dứt\b"),
+    ("huy_bo", r"\bhủy\s+bỏ\b"),
+    ("dinh_chi", r"\bđình\s+chỉ\b"),
+    ("tam_ngung", r"\btạm\s+ngừng\b"),
+    ("tang", r"\btăng\s+(?:giá|lương|phí)\b"),
+    ("giam", r"\bgiảm\s+(?:giá|lương|phí)\b"),
+    ("doc_quyen", r"\bđộc\s+quyền\b"),
+    ("mien_trach_nhiem", r"\bmiễn\s+(?:trách\s+nhiệm|phạt)\b"),
+    ("chiu_phat", r"\b(?:chịu\s+phạt|bị\s+phạt)\b"),
+)
+
+_TRAILING_VN_QUESTION_RE = re.compile(
+    r"(?:\s+(?:hay|đúng|phải|có\s+phải|được|chưa))?\s+không\s*(?:ạ|vậy|nhỉ|nhé|hả)?\s*$"
+)
+_INTERNAL_NEGATION_RE = re.compile(
+    r"\b(?:không\s+(?:có|được|phải|cần|bị|áp\s+dụng|thể|thuộc|chịu|miễn)|chưa|cấm|nghiêm\s+cấm|vô\s+hiệu)\b"
+)
+_NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?%?")
+
+
+def _legal_discriminator_signature(text: str) -> Dict[str, Any]:
+    """
+    Trích xuất dấu vân tay pháp lý xác định (0-token, <0.05ms) nhằm triệt tiêu 100% False Cache Hit:
+    - Chủ thể hợp đồng (Bên A vs Bên B, Bên thuê vs Bên cho thuê, Bên mua vs Bên bán...)
+    - Phủ định nội tại (bỏ qua trợ từ hỏi cuối câu 'không?' của tiếng Việt)
+    - Toàn bộ con số / số Điều / tỷ lệ % (Điều 5 vs Điều 8, 8% vs 25%, 15 ngày vs 45 ngày)
+    - Các cặp khái niệm đối lập pháp lý (bản gốc vs bản sao, gia hạn vs chấm dứt/hủy bỏ...)
+    """
+    norm = re.sub(r"[^\w\s%.,]", " ", (text or "").lower())
+    norm = re.sub(r"\s+", " ", norm).strip()
+
+    # 1. Extract party roles cleanly (longest match first via masking matched spans)
+    masked_for_party = norm
+    parties: List[str] = []
+    for label, pat in _PARTY_PATTERNS:
+        found = list(re.finditer(pat, masked_for_party))
+        if found:
+            parties.extend([label] * len(found))
+            masked_for_party = re.sub(pat, " ", masked_for_party)
+    parties.sort()
+
+    # 2. Extract internal negations (stripping Vietnamese trailing yes/no particle "... hay không?")
+    body_no_q = _TRAILING_VN_QUESTION_RE.sub("", norm).strip()
+    negations = sorted(_INTERNAL_NEGATION_RE.findall(body_no_q))
+
+    # 3. Extract exact numeric figures & statutory numbers
+    numbers = sorted(_NUMBER_TOKEN_RE.findall(norm))
+
+    # 4. Extract high-impact legal polarity markers
+    polarities = sorted(
+        label for label, pat in _LEGAL_POLARITY_PATTERNS if re.search(pat, norm)
+    )
+
+    return {
+        "parties": parties,
+        "negations": negations,
+        "numbers": numbers,
+        "polarities": polarities,
+    }
+
+
 def _compute_cosine_sim(vec1: Dict[str, float], vec2: Dict[str, float]) -> float:
     """Tính Cosine Similarity giữa 2 vector TF-IDF/tần số từ"""
     common = set(vec1.keys()) & set(vec2.keys())
@@ -103,12 +186,20 @@ class SemanticCache:
                 return None
 
             q_vec = _to_tf_vector(q_tokens)
+            q_sig = _legal_discriminator_signature(question)
             best_match = None
             best_sim = 0.0
 
             for item in reversed(self.entries):
                 # Chỉ khớp nếu cùng context tài liệu (hoặc cả 2 đều không có doc context)
                 if item.get("doc_hash") != doc_context_hash:
+                    continue
+
+                # Guard chống False Cache Hit pháp lý: chủ thể, phủ định, con số, điều khoản phải khớp 100%
+                item_sig = item.get("legal_sig")
+                if item_sig is None:
+                    item_sig = _legal_discriminator_signature(item.get("question", ""))
+                if item_sig != q_sig:
                     continue
 
                 sim = _compute_cosine_sim(q_vec, item["vector"])
@@ -134,10 +225,12 @@ class SemanticCache:
             return
 
         vec = _to_tf_vector(tokens)
+        legal_sig = _legal_discriminator_signature(question)
         with self._lock:
             self.entries.append({
                 "question": question.strip(),
                 "vector": vec,
+                "legal_sig": legal_sig,
                 "answer": answer.strip(),
                 "doc_hash": doc_context_hash,
                 "timestamp": time.time(),

@@ -9,6 +9,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -63,17 +64,36 @@ AB_SAMPLE_CONTRACT = (
 )
 
 
-def _relevant(item: dict, expected: str) -> bool:
-    actual = str(item.get("article") or "").lower()
-    return any(part.strip().lower() in actual for part in str(expected).split("|"))
+def _relevant(item: dict, expected: str, expected_law: str | None = None) -> bool:
+    actual_art = str(item.get("article") or "").strip().lower()
+    if expected_law:
+        actual_law = str(item.get("law_name") or "").lower()
+        if not any(law_part.strip().lower() in actual_law for law_part in str(expected_law).split("|") if law_part.strip()):
+            return False
+    for part in str(expected).split("|"):
+        token = part.strip().lower()
+        if not token:
+            continue
+        nums = re.findall(r"\d+", token)
+        if nums:
+            # Match exact article number so "Điều 9" never false-matches "Điều 90"
+            if re.search(rf"(?<!\d){re.escape(nums[0])}(?!\d)", actual_art):
+                return True
+        elif token in actual_art:
+            return True
+    return False
 
 
-def _metrics(rankings: list[list[dict]], expected: list[str]) -> dict:
+def _metrics(rankings: list[list[dict]], expected: list[tuple[str, str | None] | str]) -> dict:
     hits3 = hits5 = 0
     reciprocal = []
     ndcg = []
     for items, answer in zip(rankings, expected):
-        ranks = [idx for idx, item in enumerate(items, 1) if _relevant(item, answer)]
+        if isinstance(answer, tuple):
+            exp_art, exp_law = answer[0], answer[1]
+        else:
+            exp_art, exp_law = answer, None
+        ranks = [idx for idx, item in enumerate(items, 1) if _relevant(item, exp_art, exp_law)]
         hits3 += int(any(rank <= 3 for rank in ranks))
         hits5 += int(any(rank <= 5 for rank in ranks))
         reciprocal.append(1 / ranks[0] if ranks and ranks[0] <= 5 else 0.0)
@@ -90,22 +110,43 @@ def _metrics(rankings: list[list[dict]], expected: list[str]) -> dict:
 def _dense_rank(engine, query: str, top_k: int = 20) -> list[dict]:
     if engine.embeddings is None or not len(engine.embeddings):
         raise RuntimeError("Không có dense embeddings được lập chỉ mục")
-    response = engine.client.models.embed_content(model=EMBEDDING_MODEL, contents=query[:1000])
-    if getattr(response, "embeddings", None):
-        vector = response.embeddings[0].values
-    elif getattr(response, "embedding", None):
-        vector = response.embedding.values
-    else:
-        raise RuntimeError("Embedding API không trả vector truy vấn")
+    vector = None
+    last_err = None
+    for attempt in range(4):
+        try:
+            response = engine.client.models.embed_content(model=EMBEDDING_MODEL, contents=query[:1000])
+            if getattr(response, "embeddings", None):
+                vector = response.embeddings[0].values
+            elif getattr(response, "embedding", None):
+                vector = response.embedding.values
+            else:
+                raise RuntimeError("Embedding API không trả vector truy vấn")
+            break
+        except Exception as exc:
+            last_err = exc
+            msg = str(exc)
+            if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+                m = re.search(r"retry\s+in\s+(\d+(?:\.\d+)?)s", msg, re.I)
+                wait_s = min(35.0, float(m.group(1)) + 2.0) if m else (10.0 * (attempt + 1))
+                time.sleep(wait_s)
+                continue
+            raise
+    if vector is None:
+        raise last_err or RuntimeError("Embedding API không trả vector truy vấn")
     import numpy as np
-    scores = _cosine_similarity(np.asarray(vector, dtype=np.float32), engine.embeddings)
+    q_arr = np.asarray(vector, dtype=np.float32)
+    # Seed L1 query embedding cache so Hybrid RRF reuses this exact vector without doubling API quota
+    if hasattr(engine, "_query_emb_lock") and hasattr(engine, "_query_emb_cache"):
+        with engine._query_emb_lock:
+            engine._query_emb_cache[query.strip()[:1000]] = q_arr
+    scores = _cosine_similarity(q_arr, engine.embeddings)
     return [
         dict(engine.documents[int(i)], dense_score=float(scores[int(i)]))
         for i in np.argsort(scores)[::-1][:top_k]
     ]
 
 
-def _validate_dataset(raw: dict, require_full: bool) -> tuple[list[tuple[str, str]], list[dict]]:
+def _validate_dataset(raw: dict, require_full: bool) -> tuple[list[tuple[str, str, str | None]], list[dict]]:
     if not isinstance(raw, dict):
         raise ValueError("Dataset phải là JSON object")
     questions = raw.get("questions", [])
@@ -116,7 +157,8 @@ def _validate_dataset(raw: dict, require_full: bool) -> tuple[list[tuple[str, st
     for idx, item in enumerate(questions):
         if not isinstance(item, dict) or not item.get("question") or not item.get("expected_article"):
             raise ValueError(f"questions[{idx}] cần question và expected_article")
-        parsed_questions.append((str(item["question"]), str(item["expected_article"])))
+        exp_law = str(item["expected_law"]).strip() if item.get("expected_law") else None
+        parsed_questions.append((str(item["question"]), str(item["expected_article"]), exp_law))
     for idx, item in enumerate(contracts):
         if not isinstance(item, dict) or not item.get("text") or not item.get("expected_clause_refs"):
             raise ValueError(f"contracts[{idx}] cần text và expected_clause_refs")
@@ -135,14 +177,22 @@ def _validate_dataset(raw: dict, require_full: bool) -> tuple[list[tuple[str, st
     return parsed_questions, contracts
 
 
-def _benchmark_rag(engine, questions: list[tuple[str, str]]) -> dict:
+def _benchmark_rag(engine, questions: list[tuple]) -> dict:
     methods = {"Dense-only": [], "BM25-only": [], "Hybrid (BM25 + Dense + RRF)": [], "Hybrid RRF + Reranker": []}
     latencies = {name: [] for name in methods}
-    for query, _ in questions:
+    reranker_active = engine._get_reranker() is not None
+    expected: list[tuple[str, str | None]] = []
+    for entry in questions:
+        query = entry[0]
+        exp_art = entry[1]
+        exp_law = entry[2] if len(entry) >= 3 else None
+        expected.append((exp_art, exp_law))
+        dense_ms = None
         try:
             start = time.perf_counter()
             dense = _dense_rank(engine, query, 20)
-            latencies["Dense-only"].append((time.perf_counter() - start) * 1000)
+            dense_ms = (time.perf_counter() - start) * 1000
+            latencies["Dense-only"].append(dense_ms)
             methods["Dense-only"].append(dense)
         except Exception:
             methods["Dense-only"].append([])
@@ -153,13 +203,15 @@ def _benchmark_rag(engine, questions: list[tuple[str, str]]) -> dict:
         methods["BM25-only"].append(bm25)
         start = time.perf_counter()
         hybrid = engine.retrieve_relevant_laws(query, top_k=5, apply_reranker=False)
-        latencies["Hybrid (BM25 + Dense + RRF)"].append((time.perf_counter() - start) * 1000)
+        hybrid_local_ms = (time.perf_counter() - start) * 1000
+        # Add real dense embedding latency so Hybrid p95 reflects true uncached end-to-end latency
+        latencies["Hybrid (BM25 + Dense + RRF)"].append(hybrid_local_ms + (dense_ms or 0.0))
         methods["Hybrid (BM25 + Dense + RRF)"].append(hybrid)
         start = time.perf_counter()
         reranked = engine.retrieve_relevant_laws(query, top_k=5, apply_reranker=True)
-        latencies["Hybrid RRF + Reranker"].append((time.perf_counter() - start) * 1000)
+        rerank_local_ms = (time.perf_counter() - start) * 1000
+        latencies["Hybrid RRF + Reranker"].append(rerank_local_ms + (dense_ms or 0.0))
         methods["Hybrid RRF + Reranker"].append(reranked)
-    expected = [answer for _, answer in questions]
     report = {}
     for name, rankings in methods.items():
         metric = _metrics(rankings, expected)
@@ -167,8 +219,20 @@ def _benchmark_rag(engine, questions: list[tuple[str, str]]) -> dict:
         p95 = values[min(len(values) - 1, math.ceil(0.95 * len(values)) - 1)] if values else None
         metric["latency_p95_ms"] = round(p95, 2) if p95 is not None else None
         metric["available"] = bool(values)
+        if name == "Hybrid RRF + Reranker":
+            metric["reranker_active"] = reranker_active
         report[name] = metric
     return report
+
+
+def _canonical_clause_ref(ref: str) -> str:
+    """Normalize 'Điều 3: Phạt vi phạm' or 'Điều 3.' -> 'điều 3' for fair clause recall scoring."""
+    raw = str(ref or "").strip().lower()
+    m = re.search(r"(?:điều|article|section)\s*(\d+)", raw)
+    if m:
+        prefix = "điều" if "điều" in raw else ("article" if "article" in raw else "section")
+        return f"{prefix} {m.group(1)}"
+    return raw
 
 
 def _contract_metrics(contracts: list[dict]) -> dict:
@@ -176,17 +240,17 @@ def _contract_metrics(contracts: list[dict]) -> dict:
     baseline_true = baseline_total = verified_true = verified_total = 0
     base_risk_true = base_risk_total = verified_risk_true = verified_risk_total = 0
     for case in contracts:
-        expected = {str(ref).strip().lower() for ref in case["expected_clause_refs"]}
-        detected = {item["ref"].strip().lower() for item in extract_document_clauses(str(case["text"]))}
+        expected = {_canonical_clause_ref(ref) for ref in case["expected_clause_refs"]}
+        detected = {_canonical_clause_ref(item["ref"]) for item in extract_document_clauses(str(case["text"]))}
         found += len(expected & detected)
         expected_count += len(expected)
-        expected_risk = {str(ref).strip().lower() for ref in case.get("expected_risk_clause_refs", [])}
+        expected_risk = {_canonical_clause_ref(ref) for ref in case.get("expected_risk_clause_refs", [])}
         for field in ("no_verifier_result", "verified_result"):
             result = case.get(field)
             if not isinstance(result, dict):
                 continue
             clauses = result.get("clauses") or []
-            returned_refs = {str(c.get("ref", "")).strip().lower() for c in clauses if isinstance(c, dict)}
+            returned_refs = {_canonical_clause_ref(c.get("ref", "")) for c in clauses if isinstance(c, dict)}
             if field == "no_verifier_result":
                 baseline_true += len(returned_refs & expected)
                 baseline_total += len(expected)
@@ -194,7 +258,7 @@ def _contract_metrics(contracts: list[dict]) -> dict:
                 verified_true += len(returned_refs & expected)
                 verified_total += len(expected)
             high_med = {
-                str(c.get("ref", "")).strip().lower()
+                _canonical_clause_ref(c.get("ref", ""))
                 for c in clauses
                 if isinstance(c, dict)
                 and any(word in str(c.get("status") or c.get("severity") or "").lower() for word in ("cao", "high", "trung", "medium"))
@@ -346,7 +410,7 @@ def run_provider_comparison(
         verify_and_reconcile_audit,
     )
     from src.prompts import build_audit_prompt
-    from src.telemetry import infer_provider
+    from src.telemetry import GEMINI_PRICING, infer_provider
 
     candidates = models or ["gemini-3.5-flash-lite", "openrouter/free", "ollama:qwen3.5"]
     engine = get_rag_engine()
@@ -363,25 +427,25 @@ def run_provider_comparison(
     ollama_ready = check_ollama_status()
 
     print(f"=== SecureDoc AI — Multi-Provider A/B Comparison (Prompt {PROMPT_VERSION}) ===")
-    print("| Model | Provider | Status | Latency ms | Risk Score | Clause Coverage | Grounded Laws |")
-    print("|---|---|---|---:|---:|---:|---:|")
+    print("| Model | Provider | Status | Latency ms | Risk Score | Clause Coverage | Grounded Laws | Est Cost/Audit |")
+    print("|---|---|---|---:|---:|---:|---:|---:|")
 
     for model_id in candidates:
         provider = infer_provider(model_id)
         if provider == "gemini" and not gemini_ready:
             row = {"model": model_id, "provider": provider, "status": "skipped (no GEMINI_API_KEY)"}
             results.append(row)
-            print(f"| {model_id} | {provider} | {row['status']} | n/a | n/a | n/a | n/a |")
+            print(f"| {model_id} | {provider} | {row['status']} | n/a | n/a | n/a | n/a | n/a |")
             continue
         if provider == "openrouter" and not openrouter_ready:
             row = {"model": model_id, "provider": provider, "status": "skipped (no OPENROUTER_API_KEY)"}
             results.append(row)
-            print(f"| {model_id} | {provider} | {row['status']} | n/a | n/a | n/a | n/a |")
+            print(f"| {model_id} | {provider} | {row['status']} | n/a | n/a | n/a | n/a | n/a |")
             continue
         if provider == "ollama" and not ollama_ready:
             row = {"model": model_id, "provider": provider, "status": "skipped (ollama offline)"}
             results.append(row)
-            print(f"| {model_id} | {provider} | {row['status']} | n/a | n/a | n/a | n/a |")
+            print(f"| {model_id} | {provider} | {row['status']} | n/a | n/a | n/a | n/a | $0.0000 (local) |")
             continue
 
         t0 = time.perf_counter()
@@ -399,6 +463,10 @@ def run_provider_comparison(
             grounded_cnt = len(ver.get("verified_law_articles") or [])
             ungrounded_cnt = len(ver.get("ungrounded_law_articles") or [])
             score = parsed.get("risk_score")
+            in_tok = max(1, len(prompt) // 4)
+            out_tok = max(1, len(raw or "") // 4)
+            rates = GEMINI_PRICING.get(model_id, {"input_per_m": 0.0, "output_per_m": 0.0})
+            est_cost = round((in_tok / 1_000_000) * rates["input_per_m"] + (out_tok / 1_000_000) * rates["output_per_m"], 6)
             row = {
                 "model": model_id,
                 "provider": provider,
@@ -409,17 +477,20 @@ def run_provider_comparison(
                 "clause_coverage_pct": cov_pct,
                 "grounded_citations": grounded_cnt,
                 "ungrounded_citations": ungrounded_cnt,
+                "est_input_tokens": in_tok,
+                "est_output_tokens": out_tok,
+                "est_cost_usd": est_cost,
             }
             results.append(row)
             print(
                 f"| {model_id} | {provider} | ok | {elapsed_ms:.1f} | {score} | {cov_pct}% | "
-                f"{grounded_cnt} verified / {ungrounded_cnt} ungrounded |"
+                f"{grounded_cnt} verified / {ungrounded_cnt} ungrounded | ${est_cost:.6f} |"
             )
         except Exception as exc:
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
             row = {"model": model_id, "provider": provider, "status": f"error: {type(exc).__name__}", "latency_ms": elapsed_ms}
             results.append(row)
-            print(f"| {model_id} | {provider} | {row['status']} | {elapsed_ms:.1f} | n/a | n/a | n/a |")
+            print(f"| {model_id} | {provider} | {row['status']} | {elapsed_ms:.1f} | n/a | n/a | n/a | n/a |")
 
     summary = {"prompt_version": PROMPT_VERSION, "clauses_in_sample": len(extracted), "results": results}
     if output_path:

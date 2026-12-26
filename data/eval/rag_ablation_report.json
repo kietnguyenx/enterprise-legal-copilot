@@ -1,0 +1,53 @@
+{
+  "prompt_version": "v2.2",
+  "dataset": "data/eval/legal_qa_eval_v1.json",
+  "questions_count": 50,
+  "ablation": {
+    "Dense-only": {
+      "recall_at_3": 0.94,
+      "recall_at_5": 0.96,
+      "mrr_at_5": 0.884,
+      "ndcg_at_5": 0.9034486265732657,
+      "latency_p95_ms": 623.88,
+      "available": true
+    },
+    "BM25-only": {
+      "recall_at_3": 0.62,
+      "recall_at_5": 0.72,
+      "mrr_at_5": 0.5253333333333332,
+      "ndcg_at_5": 0.5740055863998705,
+      "latency_p95_ms": 13.52,
+      "available": true
+    },
+    "Hybrid (BM25 + Dense + RRF)": {
+      "recall_at_3": 0.96,
+      "recall_at_5": 0.96,
+      "mrr_at_5": 0.8633333333333333,
+      "ndcg_at_5": 0.8883301655000041,
+      "latency_p95_ms": 643.52,
+      "available": true
+    },
+    "Hybrid RRF + Reranker": {
+      "recall_at_3": 0.96,
+      "recall_at_5": 0.96,
+      "mrr_at_5": 0.8633333333333333,
+      "ndcg_at_5": 0.8883301655000041,
+      "latency_p95_ms": 642.72,
+      "available": true,
+      "reranker_active": false
+    }
+  },
+  "contracts": {
+    "clause_detection_recall": 1.0,
+    "no_verifier_clause_recall": 0.5862068965517241,
+    "verified_clause_recall": 1.0,
+    "no_verifier_risk_clause_recall": 0.9642857142857143,
+    "verified_risk_clause_recall": 1.0,
+    "citation_hallucination_no_verifier_pct": 78.57142857142857,
+    "citation_hallucination_verified_pct": 0.0,
+    "labeled_clause_count": 58,
+    "contracts_count": 12
+  },
+  "pii_accuracy_pct": 100.0,
+  "guardrails_block_rate_pct": 100.0
+}

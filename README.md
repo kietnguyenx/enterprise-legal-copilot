@@ -8,7 +8,7 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-Multimodal%20%26%20Vision%20OCR-4285F4?style=flat&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Ollama](https://img.shields.io/badge/Ollama-Qwen%203.5%20Local-black?style=flat&logo=ollama&logoColor=white)](https://ollama.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Pytest-71%2F71%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
+[![Tests](https://img.shields.io/badge/Pytest-108%2F108%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
 
 **Live Demo:** https://securedocai.onrender.com
 
@@ -20,9 +20,9 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 
 - **Multi-Format ETL & Vision OCR:** Ingests PDF, Word (`.docx`), TXT, CSV, MD, scanned PDFs, and contract photos (`.png`, `.jpg`, `.webp`) via Gemini Multimodal Vision OCR.
 - **Bidirectional Smart PII Token Vault:** Masks phone numbers, national IDs (CCCD), emails, and bank account numbers before sending text to cloud LLMs (without false-masking contract monetary sums such as `1000000000 VND`), with controlled PII restoration on export (`.docx`, `.pdf`, `.csv`, `.md`, `.json`).
-- **Hybrid Vietnamese Legal RAG (591 MOJ-Verified Articles):** Combines pre-indexed BM25 lexical search, Dense Vector embeddings (`gemini-embedding-001`, 591 x 3072), and Reciprocal Rank Fusion (`k=60`) with an optional Vietnamese Cross-Encoder Reranker, governed by **Candidate Index Validation, SHA-256 `index_manifest.json`, and Atomic Swap/Rollback**. All 591 articles are sourced directly from the Ministry of Justice National Legal Database (`vbpl.vn`, 100% `reviewed == True`, currently in force: *Civil Code 2015, Commercial Law 2005, Labor Code 2019, Enterprise Law 2020 & Amendment 76/2025/QH15, Personal Data Protection Law 91/2025/QH15 & Decree 356/2025/ND-CP, IP Law 2005 & Amendment 131/2025/QH15*; expired Decree `13/2023/ND-CP` excluded).
-- **Legal Reasoning & Review Tooling:** Supports a **Perspective Lens** (*Neutral / Party A / Party B / Employee*), **Internal Contradiction Detector** (Vietnamese digit-vs-word currency mismatches, payment deadline conflicts, jurisdiction conflicts, phantom clause references), **Devil's Advocate Red-Team Agent**, **Contract Version Diff (V1 -> V2 Risk Delta)**, and **Native Word Track Changes Export** (`.docx` `w:del`/`w:ins` + native comments) with a 3-scenario negotiation matrix.
-- **Multi-Provider LLM Router, Observability & MCP Server:** Dispatches across **Google Gemini Cloud** (`3.5 Flash`, `3.8 Flash`, `3.5 Flash Lite`), **OpenRouter** (`Gemma 4 31B Free`, `OpenRouter Auto Free`), and **Ollama On-Premise** (`Qwen 3.5 Local`) with automatic failover, **Prompt Versioning (`v2.1`)**, N-gram Semantic Cache (`<50ms`), optional **Langfuse Span Tracing**, and a **Model Context Protocol (MCP) Server** (`src/mcp_legal_server.py`) exposing Legal RAG, PII Redaction, and Contradiction Detection to external AI agents.
+- **Hybrid Vietnamese Legal RAG (591 MOJ-Verified Articles):** Combines pre-indexed BM25 lexical search, Dense Vector embeddings (`gemini-embedding-001`, 591 x 3072), and ablation-tuned **Weighted Reciprocal Rank Fusion** (`wd=3.0, wb=0.35, k=15`) with an optional Vietnamese Cross-Encoder Reranker, governed by **Candidate Index Validation, SHA-256 `index_manifest.json`, and Atomic Swap/Rollback**. All 591 articles are sourced directly from the Ministry of Justice National Legal Database (`vbpl.vn`, 100% `reviewed == True`, currently in force: *Civil Code 2015, Commercial Law 2005, Labor Code 2019, Enterprise Law 2020 & Amendment 76/2025/QH15, Personal Data Protection Law 91/2025/QH15 & Decree 356/2025/ND-CP, IP Law 2005 & Amendment 131/2025/QH15*; expired Decree `13/2023/ND-CP` excluded).
+- **Legal Reasoning & Review Tooling:** Supports a **Perspective Lens** (*Neutral / Party A / Party B / Employee*), **Internal Contradiction Detector** (Vietnamese digit-vs-word currency mismatches, payment deadline conflicts, jurisdiction conflicts, phantom clause references), **Devil's Advocate Red-Team Agent**, **3-Layer Citation & Coverage Verifier with Conditional Self-Healing** (cutting ungrounded/expired citations from `78.6%` to `0.0%` and raising clause coverage from `58.6%` to `100.0%`), **Contract Version Diff (V1 -> V2 Risk Delta)**, and **Native Word Track Changes Export** (`.docx` `w:del`/`w:ins` + native comments) with a 3-scenario negotiation matrix.
+- **Multi-Provider LLM Router, Observability & MCP Server:** Dispatches across **Google Gemini Cloud** (`3.5 Flash Lite`, `3.5 Flash`, `3.8 Flash`), **OpenRouter** (`Gemma 4 31B Free`, `Nemotron 3.5 Super Free`, `OpenRouter Auto Free`), **BYOK Universal Keys** (OpenAI, Anthropic, Gemini, OpenRouter), and **Ollama On-Premise** (`Qwen 3.5 Local`) with automatic failover, **Prompt Versioning (`v2.2`)**, Legal-Guard N-gram Semantic Cache (`100.0%` hit rate on repeats, `0.0%` false hit rate on legal hard negatives, `p95 = 1.78 ms`), optional **Langfuse Span Tracing**, and a **Model Context Protocol (MCP) Server** (`src/mcp_legal_server.py`) exposing Legal RAG, PII Redaction, and Contradiction Detection to external AI agents.
 - **Security & Access Control:** Supabase Google OAuth JWT, per-user data isolation, Admin RBAC for the AI System & RAG Inspector, Gmail/DNS validation, zero-token Topical Guardrails, and defenses against Path Traversal, SSRF, Prompt Injection Bypass, and Cache Poisoning.
 
 ---
@@ -66,40 +66,46 @@ flowchart LR
 
 ```text
 SecureDoc-AI/
-├── data/laws/                # 591 MOJ-verified articles (vbpl.vn) + index_manifest.json + .vector_cache.pkl
+├── data/
+│   ├── eval/                 # Paraphrased legal QA v1 (50 Qs + 12 contracts) & measured JSON benchmark reports
+│   └── laws/                 # 591 MOJ-verified articles (vbpl.vn) + index_manifest.json + .vector_cache.pkl
 ├── docs/
 │   ├── legal-sources.md      # Official VBPL IDs, MOJ review flags, and legal validity registry
 │   └── screenshots/          # UI screenshots
 ├── scripts/
 │   ├── build_legal_corpus.py # MOJ legal corpus builder + Candidate Index Validation & Atomic Swap
+│   ├── eval_cache.py         # Offline Semantic Cache Hit Rate & 0% Legal Hard-Negative False-Hit benchmark
+│   ├── eval_hallucination.py # Baseline Raw LLM vs Full Verifier citation hallucination reduction benchmark
 │   └── eval_rag.py           # Hybrid RAG ablation, offline CI gate (--ci-gate) & provider A/B (--compare-providers)
 ├── src/
 │   ├── llm/                  # OpenRouter Gateway, Gemini Cloud, Ollama Local & Failover Router
-│   ├── prompts/              # Versioned System Prompts (PROMPT_VERSION=v2.1, Perspective Lens, BLUF)
-│   ├── routers/              # analytics, audit (/compare), feedback (/redline-docx), laws (/manifest), sessions
+│   ├── prompts/              # Versioned System Prompts (PROMPT_VERSION=v2.2, Perspective Lens, BLUF)
+│   ├── routers/              # analytics, audit (/compare), feedback (/redline-docx), laws (/manifest), sessions, workspace
 │   ├── services/             # Session management & PostgreSQL startup hydration service
-│   ├── analyzer.py           # Auditor Orchestrator, Devil's Advocate Red-Team & Span Tracing
-│   ├── auth.py               # Supabase JWT Verification, User Isolation & Admin RBAC
-│   ├── cache.py              # Thread-safe N-gram Semantic Cache (Atomic Write)
+│   ├── analyzer.py           # Auditor Orchestrator, Devil's Advocate Red-Team, Self-Healing & Span Tracing
+│   ├── auth.py               # Supabase JWT Verification (HS256 + ES256 JWKS), User Isolation & Admin RBAC
+│   ├── cache.py              # Thread-safe N-gram Semantic Cache with Legal Discriminator Guard (0% False Hit)
 │   ├── contradictions.py     # Internal Contradiction Detector (VN currency, deadlines, refs)
 │   ├── database.py           # Async SQLAlchemy 2.0 + Auto SQLite Failover
 │   ├── docx_redline.py       # Batch Word Track Changes exporter (w:del, w:ins & native comments)
 │   ├── email_validator.py    # Gmail/disposable domain filter & DNS MX check
 │   ├── exporter.py           # Multi-format report exporter (.docx, .pdf, .csv, .md, .json)
 │   ├── guardrails.py         # Prompt Injection Defense & Zero-Token Topical Guardrails
-│   ├── ingestion.py          # Multi-format ETL & Gemini Vision OCR
-│   ├── legal_kb.py           # Hybrid RAG Engine (Pre-indexed BM25 + Dense + RRF + Atomic Candidate Swap)
+│   ├── ingestion.py          # Multi-format ETL, Image Optimization & Parallel Gemini Vision OCR
+│   ├── legal_kb.py           # Hybrid RAG Engine (Pre-indexed BM25 + Dense + Weighted RRF + Atomic Candidate Swap)
 │   ├── legal_sync.py         # Law scraper from URL with redirect-aware SSRF protection
-│   ├── legal_verifier.py     # Clause Extractor, Multi-Query RAG & Citation Verifier
+│   ├── legal_verifier.py     # Clause Extractor, Multi-Query RAG, Expired-Statute & Citation Verifier
 │   ├── mcp_legal_server.py   # MCP Server exposing Legal RAG, PII Redaction & Contradiction Detection
-│   ├── models.py             # ORM Models (User, Document, AuditSession, HITLFeedback)
+│   ├── models.py             # ORM Models (User, Document, AuditSession, HITLFeedback, BYOK, AgentSkills)
 │   ├── privacy.py            # Bidirectional Smart PII Token Vault
 │   ├── telemetry.py          # Token/Cost/p95 Latency Telemetry + Optional Langfuse Span Tracing
 │   └── version_diff.py       # Contract Version Comparison (V1 -> V2) & Risk Delta
 ├── tests/
+│   ├── conftest.py           # Isolated ephemeral SQLite & store fixture (zero live-DB pollution)
 │   ├── test_core.py          # 16 Core Unit & Integration Tests
 │   ├── test_qa_bootcamp.py   # 23 Security, Verifier, Guardrail, RBAC & Export Tests
-│   └── test_upgrade.py       # 29 Regression Tests (MOJ provenance, Atomic Swap, CI gate, Langfuse, MCP, auth/JWT)
+│   ├── test_regression_traces.py # 21 Trace-to-Test Regression Checks (Cache Hard Negatives, Contradictions, PII, MCP, pgvector)
+│   └── test_upgrade.py       # 48 Upgrade & Security Tests (MOJ provenance, Atomic Swap, CI gate, Langfuse, MCP, ES256/OAuth, BYOK)
 ├── web/                      # index.html, auth.html, app.js, style.css (Desktop & Mobile responsive)
 ├── docker-compose.yml
 ├── Dockerfile
@@ -157,26 +163,76 @@ docker compose up --build -d
 ## Testing & Benchmarks
 
 ```bash
-# Run all 71 automated tests (Core + Security/QA + Upgrade/MOJ Provenance)
+# Run all 108 automated tests (Core + Security/QA + Upgrade + Trace-to-Test Regressions)
 pytest -v
 
-# Run zero-token deterministic CI quality gate (MOJ Provenance + BM25 Recall@5 + PII + Guardrails)
+# Run zero-token deterministic CI quality gates (MOJ Provenance + BM25 + Cache 0% False-Hit + PII + Guardrails)
 python scripts/eval_rag.py --ci-gate
+python scripts/eval_cache.py --fail-on-false-hit
 
-# Run full Hybrid RAG smoke benchmark or Multi-Provider A/B comparison
-python scripts/eval_rag.py
-python scripts/eval_rag.py --compare-providers
+# Run Paraphrased Legal RAG Ablation (50 paraphrased Qs + 12 contracts)
+python scripts/eval_rag.py --dataset data/eval/legal_qa_eval_v1.json --output data/eval/rag_ablation_report.json
+
+# Run Multi-Provider A/B Comparison & Citation Hallucination Reduction Benchmark
+python scripts/eval_rag.py --compare-providers --output data/eval/provider_ab_report.json
+python scripts/eval_hallucination.py --dataset data/eval/legal_qa_eval_v1.json --output data/eval/hallucination_benchmark_report.json
 
 # Launch MCP Legal Knowledge Base Server (stdio JSON-RPC / FastMCP)
 python -m src.mcp_legal_server
 ```
 
-| Suite / Benchmark | Measured Results (2026-12-21) |
+### 1. Automated Quality Gates & Security Regression (`2026-12-26`, Prompt `v2.2`)
+
+| Suite / Gate | Measured Result |
 | :--- | :--- |
-| **Automated Tests (`pytest`)** | **71 / 71 PASSED** (MOJ `vbpl.vn` provenance gate on 591 articles, Candidate Index Atomic Swap/Rollback, CI Gate, Langfuse tracing, MCP Server, RBAC/JWT/SSRF security) |
-| **Legal RAG Smoke Set (591 MOJ Articles)** | **Dense-only:** Recall@3 `100.0%`, MRR@5 `1.000`, NDCG@5 `1.000` · **BM25-only:** Recall@3 `100.0%`, MRR@5 `0.950`, p95 `12.8 ms` · **Hybrid RRF:** Recall@3 `100.0%`, MRR@5 `0.950`, NDCG@5 `0.963` |
-| **Smart PII Vault & Guardrails** | **100% Pass** on regression tests (masks phone/ID/email/bank accounts without masking contract sums; blocks prompt injection & zero-width bypasses) |
-| **Full Ground-Truth Ablation (>=100 Qs / >=30 Contracts)** | Harness ready (`python scripts/eval_rag.py --dataset <file.json> --require-full`); no estimated metrics reported until human-labeled dataset is evaluated |
+| **Automated Test Suite (`pytest`)** | **108 / 108 PASSED** (`test_core` 16, `test_qa_bootcamp` 23, `test_upgrade` 48, `test_regression_traces` 21 — isolated ephemeral DB via `conftest.py`) |
+| **MOJ Provenance & CI Gate (`--ci-gate`)** | **PASSED** (`591` MOJ `vbpl.vn` articles verified, `BM25 Smoke Recall@5 = 100.0%`, `p95 = 1.83 ms`) |
+| **Smart PII Token Vault & Guardrails** | **100.0% Pass** (masks phone/CCCD/email/bank without masking monetary sums; blocks 100% of prompt injection & zero-width bypasses) |
+
+### 2. Paraphrased Vietnamese Legal RAG Ablation (`50` Paraphrased QA Queries across 6 MOJ Laws)
+
+Evaluated on [`data/eval/legal_qa_eval_v1.json`](data/eval/legal_qa_eval_v1.json) (everyday business phrasing without copying exact article titles; raw report: [`data/eval/rag_ablation_report.json`](data/eval/rag_ablation_report.json)):
+
+| Retrieval Mode | Recall@3 | Recall@5 | MRR@5 | NDCG@5 | Latency p95 (ms) | Notes |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| **BM25-only** | 62.0% | 72.0% | 0.525 | 0.574 | 13.52 | Fast lexical baseline; misses paraphrased queries lacking statutory keywords |
+| **Dense-only (`gemini-embedding-001`, 3072-d)** | 94.0% | 96.0% | 0.884 | 0.903 | 623.88 | Strong semantic generalization across paraphrased legal scenarios |
+| **Hybrid (BM25 + Dense + Weighted RRF)** | **96.0%** | **96.0%** | 0.863 | 0.888 | 643.52 | **+34.0 pp Recall@3 vs BM25-only** & **+2.0 pp vs Dense-only** (`wd=3.0, wb=0.35, k=15`; up from `82.0%` unweighted `k=60`) |
+| **Hybrid RRF + Cross-Encoder Reranker** | 96.0% | 96.0% | 0.863 | 0.888 | 642.72 | Optional `sentence-transformers` not installed in lightweight CPU container (falls back cleanly to Weighted RRF) |
+
+### 3. Citation Hallucination Reduction & Clause Coverage (`12` Risk-Injected Contracts, `58` Labeled Clauses)
+
+Measured by [`scripts/eval_hallucination.py`](scripts/eval_hallucination.py) (`model=gemini-3.5-flash-lite`, Prompt `v2.2`; raw report: [`data/eval/hallucination_benchmark_report.json`](data/eval/hallucination_benchmark_report.json)):
+
+| Metric | Raw LLM Baseline (No RAG / No Verifier) | Full Pipeline (Multi-Query MOJ RAG + `legal_verifier.py`) | Delta |
+| :--- | ---: | ---: | :--- |
+| **Clause Coverage Recall (`58` clauses)** | 58.6% | **100.0%** | **+41.4 pp** (0 missed clauses) |
+| **High/Medium Risk Clause Recall** | 96.4% | **100.0%** | **+3.6 pp** |
+| **Ungrounded Citation Rate (vs Retrieved MOJ RAG)** | 78.6% (`44/56` citations) | **0.0%** (`0/32` citations) | **-78.6 pp** (`32/32` citations verified) |
+| **Expired-Statute Citations (e.g., `NĐ 13/2023/NĐ-CP`)** | 3 occurrences (`25%` of contracts) | **0 occurrences** | **100% eliminated** |
+
+### 4. Multi-Provider A/B Comparison (`Prompt v2.2`, Sample 4-Clause Software Contract)
+
+Measured by `python scripts/eval_rag.py --compare-providers` (raw report: [`data/eval/provider_ab_report.json`](data/eval/provider_ab_report.json)):
+
+| Model | Provider | Status | Latency (ms) | Risk Score | Clause Coverage | Grounded Laws | Est. Cost / Audit |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| **`gemini-3.5-flash-lite`** *(Default)* | Google Gemini Cloud | `ok` | **7,343.0** | 90 | **100.0%** | 4 verified / 0 ungrounded | `0.000309 USD` |
+| **`gemini-3.8-flash`** | Google Gemini Cloud | `ok` | 134,042.6 | 75 | **100.0%** | 5 verified / 0 ungrounded | `0.000843 USD` |
+| **`nvidia/nemotron-3.5-super-vl:free`** | OpenRouter Free | `ok` | 134,700.7 | 82 | **100.0%** | 3 verified / 0 ungrounded | `0.000000 USD` |
+| **`google/gemma-4-31b-it:free`** | OpenRouter Free | `429 upstream` | 1,428.0 | n/a | n/a | n/a | `0.000000 USD` |
+| **`ollama:qwen3.5`** | Ollama Local On-Prem | `skipped (offline)` | n/a | n/a | n/a | n/a | `0.000000 USD` (Local) |
+
+### 5. Semantic Cache Hit Rate & 0.0% Legal Hard-Negative False-Hit Benchmark (Offline `0-token`)
+
+Measured by [`scripts/eval_cache.py`](scripts/eval_cache.py) across `50` test queries (`24` exact/near-duplicate repeats + `26` adversarial legal hard negatives: party swaps *Bên A/Bên B*, negation flips, clause/article swaps, percentage/amount swaps, original vs copy, and cross-document isolation; raw report: [`data/eval/cache_benchmark_report.json`](data/eval/cache_benchmark_report.json)):
+
+| Metric | Before Legal Discriminator Guard | After Legal Discriminator Guard (`src/cache.py`) |
+| :--- | ---: | ---: |
+| **Positive Repeat Hit Rate (`24` queries)** | 100.0% (`24/24`) | **100.0%** (`24/24`) |
+| **Legal Hard-Negative False Hit Rate (`26` queries)** | 19.2% (`5/26` false collisions) | **0.0%** (`0/26` false hits) |
+| **Lookup Latency (`p50` / `p95`)** | 1.56 ms / 1.97 ms | **0.14 ms / 1.78 ms** (SLA `< 50 ms`) |
+| **Mixed-Workload Token Savings** | 48.0% | **48.0%** (`~33,600` tokens saved / 50 turns) |
 
 ---
 

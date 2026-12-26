@@ -29,6 +29,49 @@ _CLAUSE_NUM_RE = re.compile(r"(?i)(?:điều|article|section)\s*(\d+)(?:\.(\d+))
 # Nhận diện số Điều luật trích dẫn trong giải thích / khuyến nghị
 _LAW_ARTICLE_RE = re.compile(r"(?i)(?:điều)\s+(\d+)")
 
+# Nhận diện trích dẫn Điều luật gắn rõ tên văn bản luật (kể cả số Điều < 50 như Điều 17 BLLĐ, Điều 9 Luật DLCN, Điều 13 NĐ 13/2023)
+_STATUTORY_ARTICLE_RE = re.compile(
+    r"(?i)điều\s+(\d+)(?:\s*(?:khoản\s+\d+|điểm\s+[a-zđ])?)?\s*(?:của\s+)?"
+    r"(?:bộ\s+luật|luật|nghị\s+định|thông\s+tư|blds|bllđ|ltm|ldn|lshtt|nđ\s*\d+)"
+)
+
+# Nhận diện văn bản hết hiệu lực (VD: Nghị định 13/2023/NĐ-CP đã bị thay thế bởi Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP)
+_EXPIRED_STATUTE_RE = re.compile(
+    r"(?i)(?:nghị\s+định|nđ)\s*(?:số\s*)?13/2023(?:/nđ-cp)?|(?:bộ\s+luật\s+lao\s+động|bllđ)\s*2012|(?:bộ\s+luật\s+dân\s+sự|blds)\s*2005|(?:luật\s+doanh\s+nghiệp|ldn)\s*2014"
+)
+
+
+def extract_statutory_citations(citation_corpus: str, extracted_nums: set[str], rag_article_nums: set[str]) -> tuple[list[str], list[str]]:
+    """
+    Trích xuất chính xác các Điều luật được LLM viện dẫn và phân loại:
+      - verified_law_articles: Khớp với kho Ground-Truth RAG được nạp cho hợp đồng hiện hành.
+      - ungrounded_law_articles: Điều luật trích ngoài kho RAG (hoặc trích văn bản hết hiệu lực như NĐ 13/2023/NĐ-CP, BLDS 2005, BLLĐ 2012).
+    """
+    explicit_statutory_nums = set(_STATUTORY_ARTICLE_RE.findall(citation_corpus or ""))
+    all_article_nums = set(_LAW_ARTICLE_RE.findall(citation_corpus or ""))
+
+    cited_law_nums = {
+        n
+        for n in all_article_nums
+        if n in rag_article_nums
+        or n in explicit_statutory_nums
+        or (int(n) >= 50 and n not in extracted_nums)
+    }
+    verified_nums = sorted(cited_law_nums & rag_article_nums, key=lambda x: int(x))
+    ungrounded_nums = sorted(cited_law_nums - rag_article_nums, key=lambda x: int(x))
+
+    verified_labels = [f"Điều {n}" for n in verified_nums]
+    ungrounded_labels = [f"Điều {n}" for n in ungrounded_nums]
+
+    # Bắt riêng mọi trích dẫn văn bản pháp luật đã hết hiệu lực (hallucination nghiêm trọng trong thực tế)
+    for m in _EXPIRED_STATUTE_RE.finditer(citation_corpus or ""):
+        matched_statute = re.sub(r"\s+", " ", m.group(0)).strip()
+        label = f"Văn bản hết hiệu lực ({matched_statute})"
+        if label not in ungrounded_labels:
+            ungrounded_labels.append(label)
+
+    return verified_labels, ungrounded_labels
+
 
 def _strip_html(text: str) -> str:
     return re.sub(r"<[^>]+>", "", str(text or "")).strip()
@@ -377,11 +420,9 @@ def verify_and_reconcile_audit(
         str(audit_data.get("recommendation") or ""),
         " ".join(str(c.get("note") or "") for c in clauses if isinstance(c, dict)),
     ])
-    cited_nums = set(_LAW_ARTICLE_RE.findall(citation_corpus))
-    # Loại trừ các số Điều của chính hợp đồng (tránh nhầm "Điều 5" của hợp đồng với "Điều 5" của luật)
-    cited_law_nums = {n for n in cited_nums if n in rag_article_nums or (int(n) >= 50 and n not in extracted_nums)}
-    verified_law_nums = sorted(cited_law_nums & rag_article_nums, key=lambda x: int(x))
-    ungrounded_law_nums = sorted(cited_law_nums - rag_article_nums, key=lambda x: int(x))
+    verified_law_articles, ungrounded_law_articles = extract_statutory_citations(
+        citation_corpus, extracted_nums, rag_article_nums
+    )
 
     # 5. Gắn báo cáo Verification Report vào output để Frontend & Exporter hiển thị minh bạch
     total_extracted = len(extracted_clauses)
@@ -394,8 +435,8 @@ def verify_and_reconcile_audit(
         warnings.append(f"Tham chiếu không khớp số Điều gốc: {', '.join(unverified_refs[:3])}.")
     if raw_quote and not quote_verified:
         warnings.append("Câu trích dẫn nguyên văn có độ khớp thấp, cần đối chiếu bản gốc.")
-    if ungrounded_law_nums:
-        warnings.append(f"Điều luật trích ngoài kho RAG hiện tại: Điều {', '.join(ungrounded_law_nums)}.")
+    if ungrounded_law_articles:
+        warnings.append(f"Điều luật trích ngoài kho RAG hiện tại: {', '.join(ungrounded_law_articles)}.")
 
     audit_data["verification"] = {
         "status": "verified" if not warnings else "needs_review",
@@ -408,8 +449,8 @@ def verify_and_reconcile_audit(
         "quote_match_score": quote_score,
         "quote_auto_corrected": quote_auto_corrected,
         "rag_laws_checked": len(retrieved_laws or []),
-        "verified_law_articles": [f"Điều {n}" for n in verified_law_nums],
-        "ungrounded_law_articles": [f"Điều {n}" for n in ungrounded_law_nums],
+        "verified_law_articles": verified_law_articles,
+        "ungrounded_law_articles": ungrounded_law_articles,
         "warnings": warnings,
     }
     return audit_data
