@@ -27,9 +27,11 @@ _OVERLOAD_TOKENS = ("503", "unavailable", "high demand", "overloaded", "429", "r
 def _is_ollama_model(model_name: str) -> bool:
     """Nhận diện model chạy trên Ollama On-Premise."""
     low = (model_name or "").strip().lower()
+    if low.startswith("ollama:"):
+        return True
     if "/" in low:
         return False
-    return low.startswith("ollama") or low in {"qwen3.5", "qwen3.5:latest", "qwen3.5:local", "qwen2.5:latest"}
+    return low == "ollama" or low in {"qwen3.5", "qwen3.5:latest", "qwen3.5:local", "qwen2.5:latest"}
 
 
 def _transient_retry_delay() -> float:

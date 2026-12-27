@@ -28,9 +28,20 @@ def check_ollama_status(force:bool = False) -> bool:
     return ok
 
 
+def _resolve_ollama_model(model: str = "") -> str:
+    """Cho phép override model local (VD: OLLAMA_MODEL=hf.co/ryannguyenx-26/securedoc-vn-legal-qwen3-8b-gguf:Q3_K_M)."""
+    clean_model = (model or "").strip()
+    if clean_model.lower().startswith("ollama:"):
+        clean_model = clean_model[7:].strip()
+    env_override = os.getenv("OLLAMA_MODEL", "").strip()
+    if env_override and clean_model in {"", "qwen3.5", "qwen3.5:latest", "qwen3.5:local"}:
+        return env_override
+    return clean_model or "qwen3.5:latest"
+
+
 def call_ollama(prompt: str, model: str = "qwen3.5:latest", json_mode: bool = False) -> str:
     """Gọi mô hình nội bộ Ollama on-premise"""
-    clean_model = model.replace("ollama:", "")
+    clean_model = _resolve_ollama_model(model)
     payload = {
         "model": clean_model,
         "prompt": prompt,
@@ -50,7 +61,7 @@ def call_ollama(prompt: str, model: str = "qwen3.5:latest", json_mode: bool = Fa
 
 def stream_ollama(prompt: str, model: str = "qwen3.5:latest") -> Generator[str, None, None]:
     """Stream token từ mô hình nội bộ Ollama on-premise"""
-    clean_model = model.replace("ollama:", "")
+    clean_model = _resolve_ollama_model(model)
     payload = {
         "model": clean_model,
         "prompt": prompt,
