@@ -29,7 +29,7 @@ def check_ollama_status(force:bool = False) -> bool:
 
 
 def _resolve_ollama_model(model: str = "") -> str:
-    """Cho phép override model local (VD: OLLAMA_MODEL=hf.co/ryannguyenx-26/securedoc-vn-legal-qwen3-8b-gguf:Q3_K_M)."""
+    """Cho phép override model local (VD: OLLAMA_MODEL=hf.co/ryannguyenx-26/securedoc-vn-legal-qwen3.5-4b-gguf:Q5_K_M)."""
     clean_model = (model or "").strip()
     if clean_model.lower().startswith("ollama:"):
         clean_model = clean_model[7:].strip()

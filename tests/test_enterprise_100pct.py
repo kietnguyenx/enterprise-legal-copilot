@@ -121,7 +121,7 @@ def test_colab_a100_dataset_generator_zero_eval_leakage(tmp_path):
 
 def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
     nb_names = (
-        "01_train_qwen3_8b_sft_grpo_a100.ipynb",
+        "01_train_qwen3_5_4b_sft_grpo_a100.ipynb",
         "02_train_vn_legal_reranker_a100.ipynb",
         "03_train_phobert_pii_onnx_a100.ipynb",
     )
@@ -133,9 +133,9 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
         assert len(nb["cells"]) >= 4
         full_src = "\n".join("".join(c["source"]) for c in nb["cells"])
         if name.startswith("01_"):
-            assert "Qwen/Qwen3-8B" in full_src
-            assert "q3_k_m" in full_src
+            assert "Qwen/Qwen3.5-4B" in full_src
             assert "q4_k_m" in full_src
+            assert "q5_k_m" in full_src
         for cell in nb["cells"]:
             if cell["cell_type"] == "code":
                 src = "".join(cell["source"])
@@ -145,7 +145,7 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
     from src.llm.ollama_provider import _resolve_ollama_model
     from src.llm.router import _is_ollama_model
 
-    assert _is_ollama_model("ollama:hf.co/ryannguyenx-26/securedoc-vn-legal-qwen3-8b-gguf:Q3_K_M")
+    assert _is_ollama_model("ollama:hf.co/ryannguyenx-26/securedoc-vn-legal-qwen3.5-4b-gguf:Q5_K_M")
     assert _resolve_ollama_model("ollama:qwen3.5") in {"qwen3.5", "qwen3.5:latest"} or "hf.co/" in _resolve_ollama_model("ollama:qwen3.5")
 
     ci_yml = (ROOT_DIR / ".github" / "workflows" / "ci-cd.yml").read_text(encoding="utf-8")
