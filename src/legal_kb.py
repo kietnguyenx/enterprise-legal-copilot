@@ -1363,10 +1363,37 @@ class LegalRAGEngine:
             self._reranker = chain[0]
             return self._reranker
 
-        # 3. Optional Local CrossEncoder (when sentence-transformers is installed)
+        # 3. Optional Local CrossEncoder (PyTorch or ONNX INT8 CPU — 0 MB VRAM!)
         try:
             from sentence_transformers import CrossEncoder
-            self._reranker = CrossEncoder(model_name, max_length=256, device=os.getenv("LEGAL_RERANKER_DEVICE") or None)
+            try:
+                max_len = max(256, min(2048, int(os.getenv("LEGAL_RERANKER_MAX_LENGTH", "768"))))
+            except ValueError:
+                max_len = 768
+            backend = os.getenv("LEGAL_RERANKER_BACKEND", "").strip().lower()
+            local_dir = Path(model_name)
+            quantized_file = None
+            if local_dir.is_dir():
+                for candidate in ("model_quantized.onnx", "onnx/model_quantized.onnx", "model.onnx", "onnx/model.onnx"):
+                    if (local_dir / candidate).exists():
+                        quantized_file = candidate
+                        break
+            use_onnx = backend == "onnx" or bool(quantized_file) or ("onnx" in model_name.lower() and backend != "torch")
+            if use_onnx:
+                onnx_file = os.getenv("LEGAL_RERANKER_ONNX_FILE", "").strip() or quantized_file or "model_quantized.onnx"
+                try:
+                    self._reranker = CrossEncoder(
+                        model_name,
+                        max_length=max_len,
+                        backend="onnx",
+                        model_kwargs={"file_name": onnx_file, "provider": "CPUExecutionProvider"},
+                    )
+                    self._reranker_is_onnx = True
+                    return self._reranker
+                except Exception as onnx_err:
+                    logging.warning("Không tải được ONNX Reranker (%s); thử fallback PyTorch CrossEncoder.", onnx_err)
+            self._reranker = CrossEncoder(model_name, max_length=max_len, device=os.getenv("LEGAL_RERANKER_DEVICE") or None)
+            self._reranker_is_onnx = False
         except Exception as e:
             logging.warning("Cross-encoder không tải được; dùng thứ hạng RRF (%s)", e)
             self._reranker_unavailable = True
@@ -1391,7 +1418,8 @@ class LegalRAGEngine:
                 "fast_model": os.getenv("COHERE_RERANKER_FAST_MODEL", "rerank-v5.0-fast").strip() or "rerank-v5.0-fast",
             }
         if getattr(self, "_reranker", None) is not None:
-            return {"enabled": True, "provider": "local-cross-encoder", "model": model_name}
+            prov = "local-onnx-int8" if getattr(self, "_reranker_is_onnx", False) else "local-cross-encoder"
+            return {"enabled": True, "provider": prov, "model": model_name}
         return {"enabled": False, "provider": "weighted-rrf", "model": None}
 
     @staticmethod

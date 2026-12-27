@@ -47,7 +47,12 @@ def _load_eval_exclusions() -> set[str]:
         return set()
     try:
         raw = json.loads(EVAL_PATH.read_text(encoding="utf-8"))
-        return {_norm(q.get("query", "")) for q in (raw.get("questions") or []) if q.get("query")}
+        out: set[str] = set()
+        for q in (raw.get("questions") or []):
+            text = q.get("question") or q.get("query") or ""
+            if text:
+                out.add(_norm(text))
+        return out
     except Exception:
         return set()
 
@@ -326,40 +331,146 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
     return sft_rows, grpo_rows
 
 
+_LAW_ACRONYM_MAP = {
+    "bộ luật dân sự": ("BLDS 2015", "dân sự và hợp đồng"),
+    "luật thương mại": ("LTM 2005", "thương mại và mua bán hàng hóa"),
+    "bộ luật lao động": ("BLLĐ 2019", "lao động và nhân sự"),
+    "luật doanh nghiệp": ("LDN 2020", "quản trị doanh nghiệp"),
+    "luật sở hữu trí tuệ": ("LSHTT", "sở hữu trí tuệ và bản quyền"),
+    "bảo vệ dữ liệu cá nhân": ("Luật BVDLCN 91/2025", "bảo vệ dữ liệu cá nhân"),
+}
+
+
+def _extract_substantive_clause(content: str) -> str:
+    """Extract a realistic substantive legal clause excerpt without leaking article numbers."""
+    lines = [ln.strip() for ln in (content or "").splitlines() if len(ln.strip()) >= 35]
+    for ln in lines:
+        cleaned = re.sub(r"^(?:\d+[\.\)]\s*|[a-zđ][\.\)]\s*|Khoản\s+\d+\s*[:\.]?\s*)", "", ln, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"(?i)\bĐiều\s+\d+[a-z]?\b", "quy định này", cleaned)
+        if 35 <= len(cleaned) <= 220:
+            return cleaned
+        if len(cleaned) > 220:
+            cut = cleaned[:200].rsplit(" ", 1)[0].rstrip(",;:")
+            if len(cut) >= 35:
+                return cut
+    return ""
+
+
 def _build_reranker_hard_negatives(engine: LegalRAGEngine, eval_queries: set[str], rng: random.Random) -> list[dict]:
-    """Mine real Hard-Negative triplets across the 591 MOJ statutes via BM25 confusion retrieval."""
+    """Mine rich Multi-Source Hard-Negative ranking lists (BM25 + offline Dense 1536-dim cosine) across 591 MOJ statutes."""
+    import numpy as np
+
+    docs = engine.documents
+    n_docs = len(docs)
+    doc_ids = [str(d.get("law_id") or f"{d.get('law_name')}|{d.get('article')}") for d in docs]
+    id_to_idx = {did: idx for idx, did in enumerate(doc_ids)}
+
+    # Precompute exact 591x591 dense semantic similarity matrix 100% offline from .vector_cache.npz (0 API calls!)
+    dense_neighbors: dict[int, list[int]] = {}
+    embs = getattr(engine, "embeddings", None)
+    if embs is not None and getattr(embs, "shape", (0,))[0] == n_docs:
+        sim = np.asarray(embs, dtype=np.float32) @ np.asarray(embs, dtype=np.float32).T
+        np.fill_diagonal(sim, -2.0)
+        for i in range(n_docs):
+            top_idx = np.argsort(sim[i])[::-1][:16].tolist()
+            dense_neighbors[i] = top_idx
+
     triplets: list[dict] = []
-    for doc in engine.documents:
+    for idx, doc in enumerate(docs):
         law_name = str(doc.get("law_name") or "").strip()
         article = str(doc.get("article") or "").strip()
         title = str(doc.get("title") or "").strip()
-        pos_text = str(doc.get("full_text") or doc.get("content") or "")[:1200]
-        pos_id = str(doc.get("law_id") or f"{law_name}|{article}")
+        content = str(doc.get("content") or "").strip()
+        pos_text = str(doc.get("full_text") or content)[:1800]
+        pos_id = doc_ids[idx]
         if not title or len(pos_text) < 40:
             continue
 
-        queries = [
-            f"Quy định về {title.lower()} trong {law_name}",
-            _fold_vi_accents(f"{title} {law_name}"),
+        title_low = title.lower()
+        law_low = law_name.lower()
+        acronym, domain_vn = "", "pháp luật hợp đồng doanh nghiệp"
+        for k, (acr, dom) in _LAW_ACRONYM_MAP.items():
+            if k in law_low:
+                acronym, domain_vn = acr, dom
+                break
+
+        clause_excerpt = _extract_substantive_clause(content)
+        candidate_queries: list[tuple[str, str]] = [
+            # Style 1: No law_name, title-focused natural legal inquiry (prevents law_name header shortcut)
+            (f"Pháp luật Việt Nam quy định cụ thể như thế nào về {title_low} khi giao kết và thực hiện hợp đồng?", "title_no_law"),
+            # Style 2: Domain-framed inquiry without verbatim statute title
+            (f"Trong lĩnh vực {domain_vn}, nguyên tắc và điều kiện áp dụng đối với {title_low} là gì?", "domain_framed"),
+            # Style 3: Unaccented colloquial / acronym mobile typing
+            (
+                _fold_vi_accents(f"quy dinh ve {title_low} {acronym}".strip())
+                if (acronym and rng.random() < 0.5)
+                else _fold_vi_accents(f"phap luat quy dinh gi ve {title_low}"),
+                "unaccented_colloquial",
+            ),
         ]
-        for q in queries:
+        # Style 4: Pure body-clause semantic query (ZERO law_name & ZERO title -> forces deep semantic matching!)
+        if clause_excerpt:
+            candidate_queries.append(
+                (f"Tình huống thực tế trong hợp đồng: \"{clause_excerpt}\" — căn cứ điều luật nào điều chỉnh nội dung này?", "body_clause_semantic")
+            )
+
+        # Pick multi-source hard negatives (Dense cross-law twin + Dense same-law + BM25 lexical confusers)
+        d_neigh = dense_neighbors.get(idx, [])
+        cross_law_dense = [j for j in d_neigh if str(docs[j].get("law_name") or "").strip() != law_name]
+        same_law_dense = [j for j in d_neigh if str(docs[j].get("law_name") or "").strip() == law_name]
+
+        for q, q_style in candidate_queries:
             if _norm(q) in eval_queries:
                 continue
-            bm25_hits = engine._bm25_search(q, top_k=8)
-            hard_negs = [
-                h for h in bm25_hits
-                if str(h.get("law_id") or f"{h.get('law_name')}|{h.get('article')}") != pos_id
-            ]
-            if not hard_negs:
+            selected_neg_indices: list[int] = []
+            seen = {idx}
+
+            # 1) At least 1-2 cross-law semantic hard negatives (e.g., LTM 2005 vs BLDS 2015 penalty clauses)
+            for j in cross_law_dense[:2]:
+                if j not in seen:
+                    selected_neg_indices.append(j)
+                    seen.add(j)
+
+            # 2) 2 same-law semantic hard negatives (adjacent confusing articles inside the same statute)
+            for j in same_law_dense[:2]:
+                if j not in seen:
+                    selected_neg_indices.append(j)
+                    seen.add(j)
+
+            # 3) Fill remaining up to 6 hard negatives with BM25 lexical confusers for this exact query
+            bm25_hits = engine._bm25_search(q, top_k=12)
+            for h in bm25_hits:
+                hid = str(h.get("law_id") or f"{h.get('law_name')}|{h.get('article')}")
+                j = id_to_idx.get(hid)
+                if j is not None and j not in seen:
+                    selected_neg_indices.append(j)
+                    seen.add(j)
+                if len(selected_neg_indices) >= 6:
+                    break
+
+            # Fallback fill from dense neighbors if BM25 returned fewer than 6 unique negatives
+            for j in d_neigh:
+                if len(selected_neg_indices) >= 6:
+                    break
+                if j not in seen:
+                    selected_neg_indices.append(j)
+                    seen.add(j)
+
+            if not selected_neg_indices:
                 continue
-            neg = hard_negs[0]
+
+            neg_texts = [str(docs[j].get("full_text") or docs[j].get("content") or "")[:1800] for j in selected_neg_indices]
+            neg_ids = [doc_ids[j] for j in selected_neg_indices]
             triplets.append(
                 {
                     "query": q,
+                    "query_style": q_style,
                     "positive": pos_text,
-                    "hard_negative": str(neg.get("full_text") or neg.get("content") or "")[:1200],
+                    "hard_negative": neg_texts[0],
+                    "hard_negatives": neg_texts,
                     "positive_id": pos_id,
-                    "negative_id": str(neg.get("law_id") or ""),
+                    "negative_id": neg_ids[0],
+                    "negative_ids": neg_ids,
                 }
             )
     rng.shuffle(triplets)

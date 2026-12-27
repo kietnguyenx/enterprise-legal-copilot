@@ -107,16 +107,28 @@ def test_colab_a100_dataset_generator_zero_eval_leakage(tmp_path):
     stats = generate_datasets.generate_all(output_dir=tmp_path, seed=42)
     assert stats["legal_sft_train.jsonl"] >= 600
     assert stats["legal_grpo_prompts.jsonl"] >= 200
-    assert stats["reranker_hard_negatives.jsonl"] >= 800
+    assert stats["reranker_hard_negatives.jsonl"] >= 1800
     assert stats["pii_ner_vn_legal.jsonl"] >= 1000
 
-    # Verify 0% overlap with held-out eval questions
+    # Verify eval exclusion loader actually captures all 50 held-out questions (key="question")
     eval_qs = generate_datasets._load_eval_exclusions()
+    assert len(eval_qs) >= 45
+
     with open(tmp_path / "legal_sft_train.jsonl", encoding="utf-8") as fh:
         for line in fh:
             row = json.loads(line)
             user_msg = generate_datasets._norm(row["messages"][1]["content"])
             assert user_msg not in eval_qs
+
+    # Verify multi-source hard negatives (listwise ranking lists >= 4 negatives & diverse styles)
+    styles = set()
+    with open(tmp_path / "reranker_hard_negatives.jsonl", encoding="utf-8") as fh:
+        for line in fh:
+            row = json.loads(line)
+            assert generate_datasets._norm(row["query"]) not in eval_qs
+            assert len(row.get("hard_negatives") or []) >= 4
+            styles.add(row.get("query_style"))
+    assert len(styles) >= 3
 
 
 def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
@@ -136,6 +148,11 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
             assert "Qwen/Qwen3.5-4B" in full_src
             assert "q4_k_m" in full_src
             assert "q5_k_m" in full_src
+        if name.startswith("02_"):
+            assert "LambdaLoss" in full_src
+            assert "CrossEncoderRerankingEvaluator" in full_src
+            assert "per_channel=True" in full_src
+            assert "model_quantized.onnx" in full_src
         for cell in nb["cells"]:
             if cell["cell_type"] == "code":
                 src = "".join(cell["source"])
