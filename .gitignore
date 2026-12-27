@@ -24,6 +24,8 @@ data/laws/.vector_cache.candidate.npz
 data/laws/.vector_cache.prev.npz
 data/laws/.vector_partial.npz
 data/.telemetry_stats.json
+training/data/
+outputs/
 *.tmp
 
 # IDE & OS

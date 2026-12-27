@@ -6,7 +6,8 @@ Modular API Gateway orchestrating Clean Architecture Routers, Static Web Assets,
 from contextlib import asynccontextmanager
 import logging
 import os
-from fastapi import FastAPI, HTTPException, Response
+import uuid
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
@@ -75,6 +76,21 @@ app = FastAPI(
 # Cấu hình Rate Limiting chống DoS Throttling
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.middleware("http")
+async def enterprise_security_headers_middleware(request: Request, call_next):
+    """Bổ sung chuẩn HTTP Security Headers (OWASP) & X-Request-ID tracing cho mọi response."""
+    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    response = await call_next(request)
+    response.headers.setdefault("X-Request-ID", req_id)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+    if IS_PRODUCTION or request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 # Gắn thư mục tĩnh phục vụ giao diện Web Single Page Application (Olympus Cosmic)
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

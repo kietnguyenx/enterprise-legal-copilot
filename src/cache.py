@@ -7,6 +7,8 @@ Bộ nhớ đệm ngữ nghĩa (Semantic Cache) cho SecureDoc AI:
 - Giúp tiết kiệm 60-80% chi phí API cho các câu hỏi lặp lại hoặc biến thể tương đương.
 """
 
+import hashlib
+import os
 import time
 import json
 import math
@@ -138,11 +140,34 @@ class SemanticCache:
         self.max_entries = max_entries
         self.entries: List[Dict[str, Any]] = []
         self.hits = 0
+        self.l2_hits = 0
         self.misses = 0
         self.saved_tokens = 0
         self.saved_cost_usd = 0.0
         self._lock = threading.Lock()
         self._load()
+
+    @staticmethod
+    def _sig_hash(sig: Dict[str, Any]) -> str:
+        return hashlib.sha256(json.dumps(sig, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+
+    @staticmethod
+    def _l2_pgvector_enabled() -> bool:
+        if os.getenv("PGVECTOR_SEMANTIC_CACHE", "true").strip().lower() in {"0", "false", "off", "no"}:
+            return False
+        try:
+            from src.pgvector_store import is_pgvector_enabled
+            return is_pgvector_enabled()
+        except Exception:
+            return False
+
+    @staticmethod
+    def _embed_for_l2(question: str):
+        try:
+            from src.legal_kb import get_rag_engine
+            return get_rag_engine()._embed_single_query(question)
+        except Exception:
+            return None
 
     def _load(self):
         if CACHE_FILE.exists():
@@ -215,11 +240,40 @@ class SemanticCache:
                 self._save()
                 return best_match["answer"], round(best_sim, 3)
 
+        # L2 Persistent Vector Semantic Cache (Supabase pgvector HNSW — sống sót qua Render redeploy & bắt đồng nghĩa thật)
+        if self._l2_pgvector_enabled():
+            q_emb = self._embed_for_l2(question)
+            if q_emb is not None:
+                from src.pgvector_store import pgvector_cache_get
+                l2_hit = pgvector_cache_get(doc_context_hash, self._sig_hash(q_sig), q_emb, threshold=max(0.92, self.threshold))
+                if l2_hit is not None:
+                    ans, sim = l2_hit
+                    with self._lock:
+                        self.hits += 1
+                        self.l2_hits += 1
+                        est_tokens = len(q_tokens) + len(_tokenize(ans))
+                        self.saved_tokens += est_tokens
+                        self.saved_cost_usd += (est_tokens / 1_000_000) * 0.15
+                        # Promote L2 hit into L1 RAM for sub-millisecond subsequent lookups
+                        self.entries.append({
+                            "question": question.strip(),
+                            "vector": q_vec,
+                            "legal_sig": q_sig,
+                            "answer": ans,
+                            "doc_hash": doc_context_hash,
+                            "timestamp": time.time(),
+                        })
+                        if len(self.entries) > self.max_entries:
+                            self.entries = self.entries[-self.max_entries:]
+                        self._save()
+                    return ans, sim
+
+        with self._lock:
             self.misses += 1
             return None
 
     def set(self, question: str, answer: str, doc_context_hash: str = ""):
-        """Lưu một cặp (câu hỏi, câu trả lời) mới vào Semantic Cache (thread-safe)"""
+        """Lưu một cặp (câu hỏi, câu trả lời) mới vào L1 RAM + L2 Supabase pgvector (bất đồng bộ, thread-safe)."""
         tokens = _tokenize(question)
         if len(tokens) < 2 or not answer or not answer.strip():
             return
@@ -241,29 +295,49 @@ class SemanticCache:
 
             self._save()
 
+        if self._l2_pgvector_enabled():
+            sig_hash = self._sig_hash(legal_sig)
+            q_clean = question.strip()
+            a_clean = answer.strip()
+
+            def _bg_persist():
+                q_emb = self._embed_for_l2(q_clean)
+                if q_emb is not None:
+                    from src.pgvector_store import pgvector_cache_set_background
+                    pgvector_cache_set_background(doc_context_hash, sig_hash, q_clean, a_clean, q_emb)
+
+            threading.Thread(target=_bg_persist, daemon=True).start()
+
     def get_stats(self) -> Dict[str, Any]:
-        """Thống kê hiệu quả hoạt động của Cache"""
+        """Thống kê hiệu quả hoạt động của 2-Tier Semantic Cache"""
+        l2_on = self._l2_pgvector_enabled()
         with self._lock:
             total = self.hits + self.misses
             hit_rate = round((self.hits / total) * 100, 1) if total > 0 else 0.0
             return {
                 "total_entries": len(self.entries),
                 "hits": self.hits,
+                "l2_hits": self.l2_hits,
                 "misses": self.misses,
                 "hit_rate_pct": hit_rate,
                 "saved_tokens": self.saved_tokens,
                 "saved_cost_usd": round(self.saved_cost_usd, 4),
+                "storage_mode": "l1-ram+supabase-pgvector" if l2_on else "l1-ram-local",
             }
 
     def clear(self):
-        """Xóa toàn bộ cache (thread-safe)"""
+        """Xóa toàn bộ cache L1 & L2 (thread-safe)"""
         with self._lock:
             self.entries.clear()
             self.hits = 0
+            self.l2_hits = 0
             self.misses = 0
             self.saved_tokens = 0
             self.saved_cost_usd = 0.0
             self._save()
+        if self._l2_pgvector_enabled():
+            from src.pgvector_store import pgvector_cache_clear_background
+            pgvector_cache_clear_background()
 
 
 # Singleton instance

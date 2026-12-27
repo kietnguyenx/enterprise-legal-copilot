@@ -13,33 +13,40 @@ concurrency:
 
 jobs:
   # ========================================================
-  # 1. Code Quality & Linting
+  # 1. Code Quality, Security Linting (Ruff) & JS Syntax Check
   # ========================================================
   lint:
-    name: Code Quality & Syntax Check
+    name: Ruff Quality, Security & Frontend JS Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-          cache: "pip"
+          python-version: "3.12"
 
-      - name: Install Linting Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install flake8
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
-      - name: Syntax & Fatal Error Linting (Stop on E9, F63, F7, F82)
-        run: |
-          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics --exclude=.venv,__pycache__
+      - name: Install Ruff Linter
+        run: python -m pip install --upgrade pip && pip install ruff
 
-      - name: General Style & Complexity Statistics (Non-blocking)
+      - name: Fatal Syntax & Undefined Name Check (Ruff E9, F63, F7, F82)
+        run: ruff check src scripts tests server.py training/generate_datasets.py --select E9,F63,F7,F82
+
+      - name: Security & Bugbear Audit (Non-blocking telemetry)
+        run: ruff check src scripts server.py --select B,S --exit-zero
+
+      - name: Verify Zero-Pickle Safety in Vector RAG
         run: |
-          flake8 . --count --exit-zero --max-complexity=15 --max-line-length=127 --statistics --exclude=.venv,__pycache__
+          python -c "txt=open('src/legal_kb.py', encoding='utf-8').read(); assert 'import pickle' not in txt and 'pickle.load' not in txt"
+
+      - name: Frontend JavaScript Syntax Gate
+        run: node --check web/app.js
 
   # ========================================================
   # 2. Automated Test Suite (Pytest Multi-version Matrix)
@@ -85,7 +92,7 @@ jobs:
           python scripts/eval_cache.py --fail-on-false-hit
 
   # ========================================================
-  # 3. Containerization Build Verification (Docker)
+  # 3. Containerization Build Verification (Hardened Multi-Stage Docker)
   # ========================================================
   docker-build:
     name: Docker Build Verification

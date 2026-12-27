@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 logger = logging.getLogger("securedoc.pgvector")
 
 PGVECTOR_TABLE = "legal_articles_vec"
+SEMANTIC_CACHE_TABLE = "semantic_cache_vec"
 PGVECTOR_DIM = int(os.getenv("EMBEDDING_DIM", "1536") or "1536")
 
 PGVECTOR_DDL_SQL = f"""
@@ -40,6 +41,22 @@ CREATE TABLE IF NOT EXISTS {PGVECTOR_TABLE} (
 
 CREATE INDEX IF NOT EXISTS idx_{PGVECTOR_TABLE}_hnsw
 ON {PGVECTOR_TABLE} USING hnsw (embedding vector_cosine_ops);
+
+CREATE TABLE IF NOT EXISTS {SEMANTIC_CACHE_TABLE} (
+    id TEXT PRIMARY KEY,
+    doc_hash TEXT NOT NULL,
+    legal_sig_hash TEXT NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    embedding vector({PGVECTOR_DIM}) NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_{SEMANTIC_CACHE_TABLE}_lookup
+ON {SEMANTIC_CACHE_TABLE} (doc_hash, legal_sig_hash);
+
+CREATE INDEX IF NOT EXISTS idx_{SEMANTIC_CACHE_TABLE}_hnsw
+ON {SEMANTIC_CACHE_TABLE} USING hnsw (embedding vector_cosine_ops);
 """.strip()
 
 
@@ -271,6 +288,194 @@ def sync_articles_to_pgvector_background(documents: list[dict[str, Any]], embedd
             _run_async(async_sync_articles_to_pgvector(documents, embeddings, isolated=True))
         except Exception as exc:
             logger.warning("Đồng bộ ngầm Supabase pgvector thất bại (%s)", exc)
+
+    threading.Thread(target=_job, daemon=True).start()
+
+
+# ============================================================
+# Persistent L2 Vector Semantic Cache (Supabase pgvector HNSW)
+# ============================================================
+
+_SEMANTIC_CACHE_SCHEMA_READY = False
+_SEMANTIC_CACHE_SCHEMA_LOCK = threading.Lock()
+
+
+async def async_ensure_semantic_cache_schema(*, target_engine=None) -> bool:
+    """Đảm bảo bảng semantic_cache_vec + chỉ mục HNSW tồn tại trên Supabase PostgreSQL."""
+    global _SEMANTIC_CACHE_SCHEMA_READY
+    if not _is_postgres_url(os.getenv("DATABASE_URL", "")):
+        return False
+    local_engine = _make_isolated_pg_engine() if target_engine is None else None
+    eng = local_engine or target_engine
+    try:
+        async with eng.begin() as conn:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            await conn.execute(
+                text(
+                    f"""
+                    CREATE TABLE IF NOT EXISTS {SEMANTIC_CACHE_TABLE} (
+                        id TEXT PRIMARY KEY,
+                        doc_hash TEXT NOT NULL,
+                        legal_sig_hash TEXT NOT NULL,
+                        question TEXT NOT NULL,
+                        answer TEXT NOT NULL,
+                        embedding vector({PGVECTOR_DIM}) NOT NULL,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    f"""
+                    CREATE INDEX IF NOT EXISTS idx_{SEMANTIC_CACHE_TABLE}_lookup
+                    ON {SEMANTIC_CACHE_TABLE} (doc_hash, legal_sig_hash)
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    f"""
+                    CREATE INDEX IF NOT EXISTS idx_{SEMANTIC_CACHE_TABLE}_hnsw
+                    ON {SEMANTIC_CACHE_TABLE} USING hnsw (embedding vector_cosine_ops)
+                    """
+                )
+            )
+        with _SEMANTIC_CACHE_SCHEMA_LOCK:
+            _SEMANTIC_CACHE_SCHEMA_READY = True
+        return True
+    finally:
+        if local_engine is not None:
+            await local_engine.dispose()
+
+
+async def async_pgvector_cache_get(
+    doc_hash: str,
+    legal_sig_hash: str,
+    query_vec: np.ndarray,
+    *,
+    threshold: float = 0.92,
+) -> tuple[str, float] | None:
+    """Truy vấn L2 Persistent Semantic Cache trên Supabase pgvector (lọc cứng legal_sig_hash = 0% False Hit)."""
+    if not is_pgvector_enabled():
+        return None
+    local_engine = _make_isolated_pg_engine()
+    try:
+        if not _SEMANTIC_CACHE_SCHEMA_READY:
+            await async_ensure_semantic_cache_schema(target_engine=local_engine)
+        q_lit = _vec_to_pg_literal(query_vec)
+        sql = text(
+            f"""
+            SELECT answer, (1 - (embedding <=> CAST(:qvec AS vector))) AS sim
+            FROM {SEMANTIC_CACHE_TABLE}
+            WHERE doc_hash = :dh AND legal_sig_hash = :lsh
+            ORDER BY embedding <=> CAST(:qvec AS vector)
+            LIMIT 1
+            """
+        )
+        async with local_engine.connect() as conn:
+            res = await conn.execute(sql, {"qvec": q_lit, "dh": doc_hash, "lsh": legal_sig_hash})
+            row = res.mappings().first()
+        if row and float(row["sim"] or 0.0) >= threshold:
+            return str(row["answer"]), round(float(row["sim"]), 3)
+        return None
+    except Exception as exc:
+        logger.debug("L2 pgvector semantic cache get bỏ qua (%s)", exc)
+        return None
+    finally:
+        await local_engine.dispose()
+
+
+async def async_pgvector_cache_set(
+    doc_hash: str,
+    legal_sig_hash: str,
+    question: str,
+    answer: str,
+    query_vec: np.ndarray,
+) -> bool:
+    if not is_pgvector_enabled():
+        return False
+    local_engine = _make_isolated_pg_engine()
+    try:
+        if not _SEMANTIC_CACHE_SCHEMA_READY:
+            await async_ensure_semantic_cache_schema(target_engine=local_engine)
+        pk = hashlib.sha256(f"{doc_hash}::{legal_sig_hash}::{question.strip().lower()}".encode("utf-8")).hexdigest()[:32]
+        sql = text(
+            f"""
+            INSERT INTO {SEMANTIC_CACHE_TABLE} (id, doc_hash, legal_sig_hash, question, answer, embedding, updated_at)
+            VALUES (:id, :dh, :lsh, :q, :a, CAST(:emb AS vector), NOW())
+            ON CONFLICT (id) DO UPDATE SET
+                answer = EXCLUDED.answer,
+                embedding = EXCLUDED.embedding,
+                updated_at = NOW()
+            """
+        )
+        async with local_engine.begin() as conn:
+            await conn.execute(
+                sql,
+                {
+                    "id": pk,
+                    "dh": doc_hash,
+                    "lsh": legal_sig_hash,
+                    "q": question[:2000],
+                    "a": answer,
+                    "emb": _vec_to_pg_literal(query_vec),
+                },
+            )
+        return True
+    except Exception as exc:
+        logger.debug("L2 pgvector semantic cache set bỏ qua (%s)", exc)
+        return False
+    finally:
+        await local_engine.dispose()
+
+
+async def async_pgvector_cache_clear() -> bool:
+    if not is_pgvector_enabled():
+        return False
+    local_engine = _make_isolated_pg_engine()
+    try:
+        async with local_engine.begin() as conn:
+            await conn.execute(text(f"DELETE FROM {SEMANTIC_CACHE_TABLE}"))
+        return True
+    except Exception as exc:
+        logger.debug("L2 pgvector semantic cache clear bỏ qua (%s)", exc)
+        return False
+    finally:
+        await local_engine.dispose()
+
+
+def pgvector_cache_get(doc_hash: str, legal_sig_hash: str, query_vec: np.ndarray, *, threshold: float = 0.92) -> tuple[str, float] | None:
+    if not is_pgvector_enabled():
+        return None
+    try:
+        return _run_async(async_pgvector_cache_get(doc_hash, legal_sig_hash, query_vec, threshold=threshold))
+    except Exception:
+        return None
+
+
+def pgvector_cache_set_background(doc_hash: str, legal_sig_hash: str, question: str, answer: str, query_vec: np.ndarray) -> None:
+    if not is_pgvector_enabled():
+        return
+
+    def _job():
+        try:
+            _run_async(async_pgvector_cache_set(doc_hash, legal_sig_hash, question, answer, query_vec))
+        except Exception:
+            pass
+
+    threading.Thread(target=_job, daemon=True).start()
+
+
+def pgvector_cache_clear_background() -> None:
+    if not is_pgvector_enabled():
+        return
+
+    def _job():
+        try:
+            _run_async(async_pgvector_cache_clear())
+        except Exception:
+            pass
 
     threading.Thread(target=_job, daemon=True).start()
 

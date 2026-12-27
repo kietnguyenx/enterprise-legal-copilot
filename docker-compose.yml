@@ -1,9 +1,10 @@
-version: '3.8'
-
+# ========================================================
+# SecureDoc AI — 1-Command Enterprise On-Premise Stack
+# Deploys FastAPI App + PostgreSQL 16 (pgvector HNSW) + Ollama Local LLM
+# Usage: docker compose up -d
+# ========================================================
 services:
-  # ==========================================
-  # 1. SecureDoc AI Web Application (FastAPI)
-  # ==========================================
+  # 1. SecureDoc AI Web Application (Hardened Python 3.12 Non-Root)
   web:
     build:
       context: .
@@ -15,7 +16,10 @@ services:
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - COHERE_API_KEY=${COHERE_API_KEY:-}
+      - COHERE_RERANKER_MODEL=${COHERE_RERANKER_MODEL:-rerank-v5.0-pro}
       - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/securedoc_ai
+      - PGVECTOR_ENABLED=true
       - OLLAMA_BASE_URL=http://ollama:11434
       - ENVIRONMENT=production
     volumes:
@@ -24,16 +28,14 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
-      interval: 15s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 20s
       timeout: 5s
       retries: 3
 
-  # ==========================================
-  # 2. Enterprise Database (PostgreSQL 16)
-  # ==========================================
+  # 2. Enterprise Vector Database (PostgreSQL 16 + pgvector HNSW)
   db:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: securedoc_ai_db
     restart: unless-stopped
     environment:
@@ -50,9 +52,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # ==========================================
-  # 3. Local On-Premise LLM Engine (Ollama)
-  # ==========================================
+  # 3. Air-Gapped On-Premise LLM Engine (Ollama — runs fine-tuned Qwen3-4B / Qwen3.5)
   ollama:
     image: ollama/ollama:latest
     container_name: securedoc_ai_ollama
