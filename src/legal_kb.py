@@ -501,76 +501,6 @@ class CohereReranker(_BaseCloudReranker):
         raise last_err or RuntimeError("Không có model Cohere Rerank khả dụng.")
 
 
-class RemoteHFReranker:
-    """Optional Hugging Face Spaces remote Vietnamese cross-encoder reranker (POST /rerank)."""
-
-    def __init__(
-        self,
-        service_url: str,
-        token: str | None = None,
-        timeout: float = 3.5,
-        transport=None,
-    ):
-        clean_url = str(service_url or "").strip().rstrip("/")
-        if not clean_url:
-            raise ValueError("HF_AI_SERVICE_URL không được để trống.")
-        self.service_url = clean_url
-        self.endpoint = f"{clean_url}/rerank"
-        self.token = str(token).strip() if token else None
-        parsed_timeout = float(timeout)
-        self.timeout = parsed_timeout if (math.isfinite(parsed_timeout) and parsed_timeout > 0) else 3.5
-        self._transport = transport
-
-    def _call_batch(self, query: str, documents: list[str]) -> list[float]:
-        import httpx
-
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-        payload = {"query": str(query), "documents": [str(doc) for doc in documents]}
-        client_kwargs: dict = {"timeout": self.timeout, "follow_redirects": False}
-        if self._transport is not None:
-            client_kwargs["transport"] = self._transport
-        with httpx.Client(**client_kwargs) as client:
-            resp = client.post(self.endpoint, json=payload, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
-        if not isinstance(data, dict) or not isinstance(data.get("scores"), list):
-            raise ValueError("Phản hồi /rerank không hợp lệ: thiếu danh sách 'scores'.")
-        raw_scores = data["scores"]
-        if len(raw_scores) != len(documents):
-            raise ValueError(
-                f"Phản hồi /rerank lệch số lượng scores ({len(raw_scores)} != {len(documents)})."
-            )
-        scores: list[float] = []
-        for raw_val in raw_scores:
-            if isinstance(raw_val, bool):
-                raise ValueError("Phản hồi /rerank chứa giá trị boolean thay vì điểm số.")
-            val = float(raw_val)
-            if not math.isfinite(val):
-                raise ValueError("Phản hồi /rerank chứa giá trị NaN hoặc Inf.")
-            scores.append(val)
-        return scores
-
-    def predict(self, pairs: list[tuple[str, str]], show_progress_bar: bool = False) -> list[float]:
-        """Drop-in compatible with CrossEncoder.predict(pairs, show_progress_bar=False)."""
-        if not pairs:
-            return []
-        first_query = str(pairs[0][0])
-        if all(str(q) == first_query for q, _ in pairs):
-            return self._call_batch(first_query, [str(doc) for _, doc in pairs])
-
-        grouped: dict[str, list[tuple[int, str]]] = {}
-        for idx, (q, doc) in enumerate(pairs):
-            grouped.setdefault(str(q), []).append((idx, str(doc)))
-        out = [0.0] * len(pairs)
-        for q, items in grouped.items():
-            batch_scores = self._call_batch(q, [doc for _, doc in items])
-            for (orig_idx, _), sc in zip(items, batch_scores):
-                out[orig_idx] = sc
-        return out
-
-
 DEFAULT_SMOKE_QUERIES: list[tuple[str, str]] = [
     ("Mức phạt vi phạm hợp đồng thương mại tối đa 8%", "301"),
     ("Bồi thường thiệt hại thực tế trực tiếp do vi phạm hợp đồng", "302"),
@@ -1309,7 +1239,7 @@ class LegalRAGEngine:
             return default
 
     def _get_reranker(self):
-        """Load optional Vietnamese cross-encoder lazily with failover chain: Jina -> Cohere -> HF -> Local -> Weighted RRF."""
+        """Load optional Vietnamese cross-encoder lazily with failover chain: Jina -> Cohere -> Local -> Weighted RRF."""
         if getattr(self, "_reranker", None) is not None or getattr(self, "_reranker_unavailable", False):
             return getattr(self, "_reranker", None)
         model_name = os.getenv("LEGAL_RERANKER_MODEL", "itdainb/vietnamese-cross-encoder").strip()
@@ -1344,25 +1274,13 @@ class LegalRAGEngine:
                 )
             )
 
-        # 3. Optional Self-Hosted / On-Premise HF Microservice
-        hf_url = os.getenv("HF_AI_SERVICE_URL", "").strip()
-        hf_enabled = os.getenv("HF_RERANKER_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
-        if hf_url and hf_enabled:
-            chain.append(
-                RemoteHFReranker(
-                    service_url=hf_url,
-                    token=os.getenv("HF_AI_SERVICE_TOKEN", "").strip() or None,
-                    timeout=self._parse_reranker_timeout("HF_RERANKER_TIMEOUT", 3.5),
-                )
-            )
-
         if chain:
             for i in range(len(chain) - 1):
                 chain[i].fallback_reranker = chain[i + 1]
             self._reranker = chain[0]
             return self._reranker
 
-        # 4. Optional Local CrossEncoder (when sentence-transformers is installed)
+        # 3. Optional Local CrossEncoder (when sentence-transformers is installed)
         try:
             from sentence_transformers import CrossEncoder
             self._reranker = CrossEncoder(model_name, max_length=256, device=os.getenv("LEGAL_RERANKER_DEVICE") or None)
@@ -1389,10 +1307,6 @@ class LegalRAGEngine:
                 "model": os.getenv("COHERE_RERANKER_MODEL", "rerank-v5.0-pro").strip() or "rerank-v5.0-pro",
                 "fast_model": os.getenv("COHERE_RERANKER_FAST_MODEL", "rerank-v5.0-fast").strip() or "rerank-v5.0-fast",
             }
-        hf_url = os.getenv("HF_AI_SERVICE_URL", "").strip()
-        hf_enabled = os.getenv("HF_RERANKER_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
-        if hf_url and hf_enabled:
-            return {"enabled": True, "provider": "hf-remote", "model": hf_url}
         if getattr(self, "_reranker", None) is not None:
             return {"enabled": True, "provider": "local-cross-encoder", "model": model_name}
         return {"enabled": False, "provider": "weighted-rrf", "model": None}

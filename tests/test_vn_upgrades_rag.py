@@ -1,4 +1,4 @@
-"""Unit and benchmark tests for Vietnamese Legal RAG upgrades and RemoteHFReranker."""
+"""Unit and benchmark tests for Vietnamese Legal RAG upgrades, Adaptive Cloud Rerankers & Cohere backend."""
 from __future__ import annotations
 
 import json
@@ -15,7 +15,6 @@ from src.legal_kb import (
     CohereReranker,
     JinaReranker,
     LegalRAGEngine,
-    RemoteHFReranker,
     _expand_legal_acronyms,
     _fold_vi_accents,
     get_rag_engine,
@@ -249,129 +248,6 @@ def test_bm25_eval_dataset_recall_improvement_and_latency():
     assert smoke_metrics["recall_at_5"] >= 0.90, smoke_metrics
 
 
-def test_remote_hf_reranker_activation_gates(monkeypatch):
-    def _fresh_engine():
-        eng = LegalRAGEngine.__new__(LegalRAGEngine)
-        eng._reranker = None
-        eng._reranker_unavailable = False
-        return eng
-
-    # 1. Activated when HF_AI_SERVICE_URL set + HF_RERANKER_ENABLED truthy + LEGAL_RERANKER_MODEL active
-    monkeypatch.delenv("JINA_API_KEY", raising=False)
-    monkeypatch.delenv("COHERE_API_KEY", raising=False)
-    monkeypatch.setenv("HF_AI_SERVICE_URL", "https://demo-space.hf.space/")
-    monkeypatch.setenv("HF_RERANKER_ENABLED", "true")
-    monkeypatch.setenv("HF_AI_SERVICE_TOKEN", "hf_secret_123")
-    monkeypatch.delenv("LEGAL_RERANKER_MODEL", raising=False)
-    monkeypatch.delenv("HF_RERANKER_TIMEOUT", raising=False)
-    r = _fresh_engine()._get_reranker()
-    assert isinstance(r, RemoteHFReranker)
-    assert r.endpoint == "https://demo-space.hf.space/rerank"
-    assert r.token == "hf_secret_123"
-    assert r.timeout == 3.5
-
-    # 2. Disabled when LEGAL_RERANKER_MODEL is off / none / disabled
-    for disabled_val in ("off", "none", "disabled", "OFF"):
-        monkeypatch.setenv("LEGAL_RERANKER_MODEL", disabled_val)
-        assert _fresh_engine()._get_reranker() is None
-
-    # 3. Not activated when HF_RERANKER_ENABLED is false
-    monkeypatch.setenv("LEGAL_RERANKER_MODEL", "itdainb/vietnamese-cross-encoder")
-    monkeypatch.setenv("HF_RERANKER_ENABLED", "false")
-    eng = _fresh_engine()
-    # Local sentence_transformers isn't required; ensure RemoteHFReranker is NOT instantiated
-    reranker = eng._get_reranker()
-    assert not isinstance(reranker, RemoteHFReranker)
-
-    # 4. Not activated when HF_AI_SERVICE_URL is empty
-    monkeypatch.setenv("HF_RERANKER_ENABLED", "true")
-    monkeypatch.setenv("HF_AI_SERVICE_URL", "")
-    reranker2 = _fresh_engine()._get_reranker()
-    assert not isinstance(reranker2, RemoteHFReranker)
-
-
-def test_remote_hf_reranker_happy_path_and_contract():
-    captured: list[dict] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured.append(
-            {
-                "method": request.method,
-                "url": str(request.url),
-                "auth": request.headers.get("authorization"),
-                "body": json.loads(request.content.decode("utf-8")),
-            }
-        )
-        return httpx.Response(
-            200,
-            json={
-                "model": "AITeamVN/Vietnamese_Reranker",
-                "scores": [0.18, 0.94, 0.55],
-                "ranked_indices": [1, 2, 0],
-            },
-        )
-
-    reranker = RemoteHFReranker(
-        service_url="https://securedoc-nlp.hf.space/",
-        token="tok_abc_999",
-        timeout=3.5,
-        transport=httpx.MockTransport(handler),
-    )
-    candidates = [
-        {"law_id": "doc_a", "content": "Nội dung A", "rrf_score": 0.15},
-        {"law_id": "doc_b", "content": "Nội dung B chuẩn nhất", "rrf_score": 0.12},
-        {"law_id": "doc_c", "content": "Nội dung C", "rrf_score": 0.10},
-    ]
-    reranked = LegalRAGEngine._rerank_candidates("mức phạt vi phạm 8%", candidates, reranker)
-
-    assert len(captured) == 1
-    assert captured[0]["method"] == "POST"
-    assert captured[0]["url"] == "https://securedoc-nlp.hf.space/rerank"
-    assert captured[0]["auth"] == "Bearer tok_abc_999"
-    assert captured[0]["body"] == {
-        "query": "mức phạt vi phạm 8%",
-        "documents": ["Nội dung A", "Nội dung B chuẩn nhất", "Nội dung C"],
-    }
-    assert [c["law_id"] for c in reranked] == ["doc_b", "doc_c", "doc_a"]
-    assert reranked[0]["reranker_score"] == pytest.approx(0.94)
-
-
-def test_remote_hf_reranker_timeout_http_500_and_malformed_json_fallback():
-    candidates = [
-        {"law_id": "first_rrf", "content": "Điều 301", "rrf_score": 0.20},
-        {"law_id": "second_rrf", "content": "Điều 418", "rrf_score": 0.15},
-    ]
-
-    # 1. Timeout fallback -> original RRF order preserved
-    def timeout_handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("HF Space cold start timed out")
-
-    r_timeout = RemoteHFReranker("https://slow.hf.space", timeout=3.5, transport=httpx.MockTransport(timeout_handler))
-    assert LegalRAGEngine._rerank_candidates("phạt vi phạm", candidates, r_timeout) == candidates
-
-    # 2. HTTP 500 fallback -> original RRF order preserved
-    def server_err_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, json={"detail": "Internal error"})
-
-    r_500 = RemoteHFReranker("https://err.hf.space", timeout=3.5, transport=httpx.MockTransport(server_err_handler))
-    assert LegalRAGEngine._rerank_candidates("phạt vi phạm", candidates, r_500) == candidates
-
-    # 3. Malformed JSON / wrong scores length / NaN fallback
-    for bad_resp in (
-        httpx.Response(200, content=b"not-json{{{"),
-        httpx.Response(200, json={"scores": [0.9]}),  # length mismatch
-        httpx.Response(200, json={"ranked_indices": [0, 1]}),  # missing scores
-        httpx.Response(200, json={"scores": [True, False]}),  # bool values rejected
-        httpx.Response(200, content=b'{"scores": [0.5, NaN]}', headers={"content-type": "application/json"}),  # non-finite
-    ):
-        r_bad = RemoteHFReranker(
-            "https://bad.hf.space",
-            timeout=3.5,
-            transport=httpx.MockTransport(lambda req, _resp=bad_resp: _resp),
-        )
-        assert LegalRAGEngine._rerank_candidates("phạt vi phạm", candidates, r_bad) == candidates
-
-
 def test_validate_candidate_index_and_new_probe_compatibility(tmp_path):
     # 1. Bare __new__ probe without any _bm25_* attributes must NOT raise AttributeError
     bare_probe = LegalRAGEngine.__new__(LegalRAGEngine)
@@ -443,12 +319,10 @@ def test_jina_and_cohere_production_cloud_rerankers(monkeypatch):
         eng._reranker_unavailable = False
         return eng
 
-    # 1. Priority: Jina > Cohere > HF > Weighted RRF
+    # 1. Priority: Jina > Cohere > Weighted RRF
     monkeypatch.delenv("LEGAL_RERANKER_MODEL", raising=False)
     monkeypatch.setenv("JINA_API_KEY", "jina_live_test_key")
     monkeypatch.setenv("COHERE_API_KEY", "cohere_live_test_key")
-    monkeypatch.setenv("HF_AI_SERVICE_URL", "https://demo.hf.space")
-    monkeypatch.setenv("HF_RERANKER_ENABLED", "true")
 
     eng1 = _fresh_engine()
     assert isinstance(eng1._get_reranker(), JinaReranker)

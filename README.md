@@ -8,7 +8,7 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-Multimodal%20%26%20Vision%20OCR-4285F4?style=flat&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Ollama](https://img.shields.io/badge/Ollama-Qwen%203.5%20Local-black?style=flat&logo=ollama&logoColor=white)](https://ollama.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Pytest-154%2F154%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
+[![Tests](https://img.shields.io/badge/Pytest-141%2F141%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
 
 **Live Demo:** https://securedocai.onrender.com
 
@@ -19,8 +19,8 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 **SecureDoc AI** assists businesses and legal teams with Vietnamese contract review. *(Technical decision-support tool; outputs should be reviewed by licensed legal counsel before execution.)*
 
 - **Multi-Format ETL, Pillow OCR Enhancement & Vision OCR:** Ingests PDF, Word (`.docx`), TXT, CSV, MD, scanned PDFs, and contract photos (`.png`, `.jpg`, `.webp`) with EXIF correction, contrast-aware Pillow enhancement (`autocontrast` + `UnsharpMask` for faint Vietnamese scans while keeping crisp small screenshots on a lossless fast-path, configurable via `OCR_IMAGE_ENHANCE`), and parallel Gemini Multimodal Vision OCR.
-- **Bidirectional Smart PII Token Vault v2:** Masks phone numbers (`[PHONE_01]`), national IDs/CCCD (`[ID_01]`), emails (`[EMAIL_01]`), bank accounts (`[BANK_01]`), anchored enterprise tax codes (`[TAX_01]`), Vietnamese company names (`[ORG_01]`), role-anchored personal names (`[PERSON_01]`), and labeled physical addresses (`[ADDR_01]`) before sending text to cloud LLMs—with strict anti-false-positive guards (never masking monetary sums like `1000000000 VND`, courts, statutory bodies, or Vietnamese toponyms), an optional remote Hugging Face Spaces Vietnamese PII NER hook (`HF_PII_NER_ENABLED`), and lossless PII restoration on export (`.docx`, `.pdf`, `.csv`, `.md`, `.json`).
-- **Hybrid Vietnamese Legal RAG (591 MOJ-Verified Articles):** Combines an upgraded **Vietnamese Legal BM25** pipeline (word-boundary legal acronym expansion `BLDS`/`LTM`/`BLLĐ`/`LDN`/`LSHTT`/`DLCN`/`HĐLĐ`/`NSDLĐ`/`BTTH`, multi-syllable legal compound phrases, and dual-channel accent-insensitive matching achieving `86.0%` Recall@5 on 50 paraphrased Qs at `p95 = 4.69 ms` and `10/10` Top-1 on diacritic-free queries), Dense Vector embeddings (`gemini-embedding-001`, 591 x 3072), and ablation-tuned **Weighted Reciprocal Rank Fusion** (`wd=3.0, wb=0.35, k=15`) with optional zero-RAM **Cloud Cross-Encoder Rerankers** (**Jina AI** `jina-reranker-v2-base-multilingual`, **Cohere** `rerank-v3.5`, or self-hosted `RemoteHFReranker` via `hf_ai_service/`), governed by **Candidate Index Validation, SHA-256 `index_manifest.json`, and Atomic Swap/Rollback**. All 591 articles are sourced directly from the Ministry of Justice National Legal Database (`vbpl.vn`, 100% `reviewed == True`, currently in force: *Civil Code 2015, Commercial Law 2005, Labor Code 2019, Enterprise Law 2020 & Amendment 76/2025/QH15, Personal Data Protection Law 91/2025/QH15 & Decree 356/2025/ND-CP, IP Law 2005 & Amendment 131/2025/QH15*; expired Decree `13/2023/ND-CP` excluded).
+- **Bidirectional Smart PII Token Vault v2:** Masks phone numbers (`[PHONE_01]`), national IDs/CCCD (`[ID_01]`), emails (`[EMAIL_01]`), bank accounts (`[BANK_01]`), anchored enterprise tax codes (`[TAX_01]`), Vietnamese company names (`[ORG_01]`), role-anchored personal names (`[PERSON_01]`), and labeled physical addresses (`[ADDR_01]`) before sending text to cloud LLMs—with strict anti-false-positive guards (never masking monetary sums like `1000000000 VND`, courts, statutory bodies, or Vietnamese toponyms) and lossless PII restoration on export (`.docx`, `.pdf`, `.csv`, `.md`, `.json`).
+- **Hybrid Vietnamese Legal RAG (591 MOJ-Verified Articles):** Combines an upgraded **Vietnamese Legal BM25** pipeline (word-boundary legal acronym expansion `BLDS`/`LTM`/`BLLĐ`/`LDN`/`LSHTT`/`DLCN`/`HĐLĐ`/`NSDLĐ`/`BTTH`, multi-syllable legal compound phrases, and dual-channel accent-insensitive matching achieving `86.0%` Recall@5 on 50 paraphrased Qs at `p95 = 4.69 ms` and `10/10` Top-1 on diacritic-free queries), Dense Vector embeddings (`gemini-embedding-001`, 591 x 3072), and ablation-tuned **Weighted Reciprocal Rank Fusion** (`wd=3.0, wb=0.35, k=15`) with zero-RAM **Cloud Cross-Encoder Rerankers** (**Cohere Adaptive Rerank 5/4/3.5** with Keep-Alive Pool & 128-entry LRU Cache, or **Jina AI** `jina-reranker-v2-base-multilingual`), governed by **Candidate Index Validation, SHA-256 `index_manifest.json`, and Atomic Swap/Rollback**. All 591 articles are sourced directly from the Ministry of Justice National Legal Database (`vbpl.vn`, 100% `reviewed == True`, currently in force: *Civil Code 2015, Commercial Law 2005, Labor Code 2019, Enterprise Law 2020 & Amendment 76/2025/QH15, Personal Data Protection Law 91/2025/QH15 & Decree 356/2025/ND-CP, IP Law 2005 & Amendment 131/2025/QH15*; expired Decree `13/2023/ND-CP` excluded).
 - **Legal Reasoning & Review Tooling:** Supports a **Perspective Lens** (*Neutral / Party A / Party B / Employee*), **Internal Contradiction Detector** (Vietnamese digit-vs-word currency mismatches, payment deadline conflicts, jurisdiction conflicts, phantom clause references), **Devil's Advocate Red-Team Agent**, **3-Layer Citation & Coverage Verifier with Conditional Self-Healing** (cutting ungrounded/expired citations from `78.6%` to `0.0%` and raising clause coverage from `58.6%` to `100.0%`), **Contract Version Diff (V1 -> V2 Risk Delta)**, and **Native Word Track Changes Export** (`.docx` `w:del`/`w:ins` + native comments) with a 3-scenario negotiation matrix.
 - **Multi-Provider LLM Router, Observability & MCP Server:** Dispatches across **Google Gemini Cloud** (`3.5 Flash Lite`, `3.5 Flash`, `3.8 Flash`), **OpenRouter** (`Gemma 4 31B Free`, `Nemotron 3.5 Super Free`, `OpenRouter Auto Free`), **BYOK Universal Keys** (OpenAI, Anthropic, Gemini, OpenRouter), and **Ollama On-Premise** (`Qwen 3.5 Local`) with automatic failover (plus backend-only **Cohere Adaptive Rerank 5/4/3.5** & silent **Command A** failover via `COHERE_API_KEY`), **Prompt Versioning (`v2.2`)**, Legal-Guard N-gram Semantic Cache (`100.0%` hit rate on repeats, `0.0%` false hit rate on legal hard negatives, `p95 = 1.78 ms`), optional **Langfuse Span Tracing**, and a **Model Context Protocol (MCP) Server** (`src/mcp_legal_server.py`) exposing Legal RAG, PII Redaction, and Contradiction Detection to external AI agents.
 - **Security & Access Control:** Supabase Google OAuth JWT, per-user data isolation, Admin RBAC for the AI System & RAG Inspector, Gmail/DNS validation, zero-token Topical Guardrails, and defenses against Path Traversal, SSRF, Prompt Injection Bypass, and Cache Poisoning.
@@ -55,7 +55,7 @@ flowchart LR
 | Layer | Technologies |
 | :--- | :--- |
 | **Backend & Auth** | Python 3.11+, FastAPI, Uvicorn, `slowapi`, Supabase JWT (HS256), Admin RBAC |
-| **AI & Retrieval** | Google Gemini (`google-genai`, Vision OCR), OpenRouter, Ollama (`qwen3.5`), NumPy Dual-Channel VN Legal Hybrid RAG + optional zero-RAM Cloud Cross-Encoder Rerankers (Jina AI / Cohere) & self-hosted Docker NLP microservice (`hf_ai_service/`) |
+| **AI & Retrieval** | Google Gemini (`google-genai`, Vision OCR), OpenRouter, Ollama (`qwen3.5`), NumPy Dual-Channel VN Legal Hybrid RAG + zero-RAM Cloud Cross-Encoder Rerankers (Cohere Adaptive Rerank 5/4/3.5 & Jina AI) |
 | **Documents & Export** | `pypdf`, `python-docx`, `Pillow` (OCR contrast/sharpening), `beautifulsoup4`, `httpx` |
 | **Database** | PostgreSQL (Supabase), SQLAlchemy 2.0 Async (`asyncpg`, `aiosqlite`, `greenlet`) |
 | **Frontend & DevOps** | Vanilla HTML5/CSS3/ES6+, SSE Streaming, `pytest`, Docker, Render |
@@ -72,11 +72,6 @@ SecureDoc-AI/
 ├── docs/
 │   ├── legal-sources.md      # Official VBPL IDs, MOJ review flags, and legal validity registry
 │   └── screenshots/          # UI screenshots
-├── hf_ai_service/            # Ready-to-deploy HF Spaces 16GB CPU Docker microservice (/health, /rerank, /ner)
-│   ├── app.py                # FastAPI Vietnamese Cross-Encoder Reranker + PII NER service (lazy-loaded, Bearer auth)
-│   ├── Dockerfile            # Non-root python:3.11-slim CPU container (port 7860)
-│   ├── requirements.txt      # Minimal CPU-only Transformers & Sentence-Transformers dependencies
-│   └── README.md             # HF Spaces YAML frontmatter & Vietnamese deployment guide
 ├── scripts/
 │   ├── build_legal_corpus.py # MOJ legal corpus builder + Candidate Index Validation & Atomic Swap
 │   ├── eval_cache.py         # Offline Semantic Cache Hit Rate & 0% Legal Hard-Negative False-Hit benchmark
@@ -97,12 +92,12 @@ SecureDoc-AI/
 │   ├── exporter.py           # Multi-format report exporter (.docx, .pdf, .csv, .md, .json)
 │   ├── guardrails.py         # Prompt Injection Defense & Zero-Token Topical Guardrails
 │   ├── ingestion.py          # Multi-format ETL, Pillow OCR Contrast Enhancement & Parallel Gemini Vision OCR
-│   ├── legal_kb.py           # Hybrid RAG Engine (VN Legal BM25 + Dense + Weighted RRF + Jina/Cohere/HF Rerankers + Atomic Swap)
+│   ├── legal_kb.py           # Hybrid RAG Engine (VN Legal BM25 + Dense + Weighted RRF + Cohere/Jina Rerankers + Atomic Swap)
 │   ├── legal_sync.py         # Law scraper from URL with redirect-aware SSRF protection
 │   ├── legal_verifier.py     # Clause Extractor, Multi-Query RAG, Expired-Statute & Citation Verifier
 │   ├── mcp_legal_server.py   # MCP Server exposing Legal RAG, PII Redaction & Contradiction Detection
 │   ├── models.py             # ORM Models (User, Document, AuditSession, HITLFeedback, BYOK, AgentSkills)
-│   ├── privacy.py            # Bidirectional Smart PII Token Vault v2 (TAX/ORG/PERSON/ADDR + Optional HF NER)
+│   ├── privacy.py            # Bidirectional Smart PII Token Vault v2 (TAX/ORG/PERSON/ADDR + PHONE/EMAIL/ID/BANK)
 │   ├── telemetry.py          # Token/Cost/p95 Latency Telemetry + Optional Langfuse Span Tracing
 │   └── version_diff.py       # Contract Version Comparison (V1 -> V2) & Risk Delta
 ├── tests/
@@ -111,9 +106,9 @@ SecureDoc-AI/
 │   ├── test_qa_bootcamp.py   # 23 Security, Verifier, Guardrail, RBAC & Export Tests
 │   ├── test_regression_traces.py # 21 Trace-to-Test Regression Checks (Cache Hard Negatives, Contradictions, PII, MCP, pgvector)
 │   ├── test_upgrade.py       # 48 Upgrade & Security Tests (MOJ provenance, Atomic Swap, CI gate, Langfuse, MCP, ES256/OAuth, BYOK)
-│   ├── test_vn_upgrades_ocr_hf.py # 19 Pillow OCR Enhancement & HF Spaces AI Microservice Contract Tests
-│   ├── test_vn_upgrades_pii.py    # 15 PII Token Vault v2 (TAX/ORG/PERSON/ADDR, Anti-FP, DB Hydration, HF NER) Tests
-│   └── test_vn_upgrades_rag.py    # 12 VN Legal RAG, Adaptive Reranker (LRU Cache/Failover) & Cohere Command A Tests
+│   ├── test_vn_upgrades_ocr.py    # 12 Pillow OCR Contrast/Sharpening & EXIF Enhancement Tests
+│   ├── test_vn_upgrades_pii.py    # 12 PII Token Vault v2 (TAX/ORG/PERSON/ADDR, Anti-FP, DB Hydration) Tests
+│   └── test_vn_upgrades_rag.py    # 9 VN Legal RAG, Adaptive Reranker (LRU Cache/Failover) & Cohere Backend Tests
 ├── web/                      # index.html, auth.html, app.js, style.css (Desktop & Mobile responsive)
 ├── docker-compose.yml
 ├── Dockerfile
@@ -152,12 +147,8 @@ OLLAMA_BASE_URL=http://localhost:11434                          # Optional (On-P
 LANGFUSE_PUBLIC_KEY=pk-lf-your-public-key                       # Optional (enables Langfuse span tracing)
 LANGFUSE_SECRET_KEY=sk-lf-your-secret-key                       # Optional (enables Langfuse span tracing)
 OCR_IMAGE_ENHANCE=true                                          # Optional (Pillow contrast/sharpening for faint OCR scans)
-JINA_API_KEY=jina_your_api_key_here                             # Optional (0 MB RAM Vietnamese Cross-Encoder, free 10M tokens)
-COHERE_API_KEY=your_cohere_api_key_here                         # Optional (secondary 0 MB RAM Multilingual Rerank API)
-HF_AI_SERVICE_URL=https://your-space.hf.space                   # Optional (self-hosted Docker NLP service in hf_ai_service/)
-HF_AI_SERVICE_TOKEN=your_hf_space_bearer_token                  # Optional (Bearer token for /rerank and /ner)
-HF_RERANKER_ENABLED=false                                       # Optional (true enables RemoteHFReranker)
-HF_PII_NER_ENABLED=false                                        # Optional (true enables remote Vietnamese PII NER)
+COHERE_API_KEY=your_cohere_api_key_here                         # Optional (0 MB RAM Adaptive Rerank 5/4/3.5 + silent failover)
+JINA_API_KEY=jina_your_api_key_here                             # Optional (secondary 0 MB RAM Vietnamese Cross-Encoder)
 ```
 
 ### 3. Run
@@ -178,7 +169,7 @@ docker compose up --build -d
 ## Testing & Benchmarks
 
 ```bash
-# Run all 154 automated tests (Core + Security/QA + Upgrade + Trace-to-Test + VN Privacy/RAG/OCR/Cohere Upgrades)
+# Run all 141 automated tests (Core + Security/QA + Upgrade + Trace-to-Test + VN Privacy/RAG/OCR/Cohere Upgrades)
 pytest -v
 
 # Run zero-token deterministic CI quality gates (MOJ Provenance + BM25 + Cache 0% False-Hit + PII + Guardrails)
@@ -200,7 +191,7 @@ python -m src.mcp_legal_server
 
 | Suite / Gate | Measured Result |
 | :--- | :--- |
-| **Automated Test Suite (`pytest`)** | **154 / 154 PASSED** (`test_core` 16, `test_qa_bootcamp` 23, `test_upgrade` 48, `test_regression_traces` 21, `test_vn_upgrades_pii` 15, `test_vn_upgrades_rag` 12, `test_vn_upgrades_ocr_hf` 19 — isolated ephemeral DB via `conftest.py`) |
+| **Automated Test Suite (`pytest`)** | **141 / 141 PASSED** (`test_core` 16, `test_qa_bootcamp` 23, `test_upgrade` 48, `test_regression_traces` 21, `test_vn_upgrades_pii` 12, `test_vn_upgrades_rag` 9, `test_vn_upgrades_ocr` 12 — isolated ephemeral DB via `conftest.py`) |
 | **MOJ Provenance & CI Gate (`--ci-gate`)** | **PASSED** (`591` MOJ `vbpl.vn` articles verified, `BM25 Smoke Recall@3/5 = 100.0%`, `MRR@5 = 0.950`, `p95 = 1.25 ms`) |
 | **Smart PII Token Vault v2 & Guardrails** | **100.0% Pass** (masks phone/CCCD/email/bank/MST/ORG/PERSON/ADDR with lossless round-trip without masking monetary sums, courts, statutes, or toponyms; blocks 100% of prompt injection & zero-width bypasses) |
 
@@ -213,7 +204,7 @@ Evaluated on [`data/eval/legal_qa_eval_v1.json`](data/eval/legal_qa_eval_v1.json
 | **BM25-only (VN Legal Upgraded)** | **74.0%** | **86.0%** | **0.683** | **0.727** | **4.69** | Acronyms, legal compounds & dual-channel accent-insensitive BM25 (**+12.0 pp R@3 / +14.0 pp R@5** vs `62%/72%` baseline, `2.9x` faster p95; **10/10 Top-1 (100%)** on unaccented VN legal queries) |
 | **Dense-only (`gemini-embedding-001`, 3072-d)** | 94.0% | 96.0% | 0.884 | 0.903 | 473.90 | Strong semantic generalization across paraphrased legal scenarios |
 | **Hybrid (BM25 + Dense + Weighted RRF)** | **96.0%** | **96.0%** | **0.867** | **0.891** | 479.69 | **+22.0 pp Recall@3 vs upgraded BM25-only** & **+2.0 pp vs Dense-only** (`wd=3.0, wb=0.35, k=15`; up from `82.0%` unweighted `k=60`) |
-| **Hybrid RRF + Cross-Encoder Reranker** | 96.0% | 96.0% | 0.867 | 0.891 | 480.03 | Optional local `sentence-transformers` or remote `hf_ai_service/` `RemoteHFReranker` disabled by default (falls back cleanly to Weighted RRF) |
+| **Hybrid RRF + Cross-Encoder Reranker** | 96.0% | 96.0% | 0.867 | 0.891 | 480.03 | Cloud rerankers (`COHERE_API_KEY` / `JINA_API_KEY`) unset in offline benchmark (falls back cleanly to Weighted RRF; live production uses Cohere Adaptive Rerank 5/4/3.5) |
 
 ### 3. Citation Hallucination Reduction & Clause Coverage (`12` Risk-Injected Contracts, `58` Labeled Clauses)
 

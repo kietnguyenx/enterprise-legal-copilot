@@ -1,12 +1,8 @@
 # src/privacy.py — Smart PII Token Vault v2 for SecureDoc AI (Vietnamese Legal Privacy)
 from __future__ import annotations
 
-import logging
-import os
 import re
 from typing import Iterable
-
-logger = logging.getLogger(__name__)
 
 # ============================================================
 # Core Numeric / Structured Patterns (v1 — 100% backward-compatible)
@@ -771,164 +767,6 @@ def _extract_person_spans(text: str) -> list[tuple[int, int, str]]:
 
 
 # ============================================================
-# Optional Remote HF Spaces Vietnamese PII NER Hook
-# Zero-network by default; instant silent fallback on any error/timeout.
-# ============================================================
-
-def _is_remote_ner_enabled() -> bool:
-    flag = os.environ.get("HF_PII_NER_ENABLED", "").strip().lower()
-    if flag not in {"1", "true", "yes", "on"}:
-        return False
-    return bool(os.environ.get("HF_AI_SERVICE_URL", "").strip())
-
-
-def _fetch_remote_ner_entities(text: str) -> list[dict]:
-    """Call {HF_AI_SERVICE_URL}/ner with strict 2.5s timeout. Returns [] on any failure."""
-    if not _is_remote_ner_enabled() or not text or not text.strip():
-        return []
-
-    base_url = os.environ.get("HF_AI_SERVICE_URL", "").strip().rstrip("/")
-    token = os.environ.get("HF_AI_SERVICE_TOKEN", "").strip()
-    try:
-        min_score = float(os.environ.get("HF_PII_NER_MIN_SCORE", "0.75"))
-    except ValueError:
-        min_score = 0.75
-
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-
-    try:
-        import httpx
-
-        with httpx.Client(timeout=2.5) as client:
-            resp = client.post(
-                f"{base_url}/ner",
-                json={"text": text[:20000], "min_score": min_score},
-                headers=headers,
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-        entities = payload.get("entities") if isinstance(payload, dict) else None
-        return entities if isinstance(entities, list) else []
-    except Exception as exc:
-        logger.debug("Remote HF PII NER fallback to local regex engine: %s", exc)
-        return []
-
-
-def _apply_remote_ner_spans(
-    text: str,
-    counts: dict[str, int],
-    vault: dict[str, str],
-    counters: dict[str, int],
-    seen_by_cat: dict[str, dict[str, str]],
-) -> str:
-    entities = _fetch_remote_ner_entities(text)
-    if not entities:
-        return text
-
-    try:
-        min_score = float(os.environ.get("HF_PII_NER_MIN_SCORE", "0.75"))
-    except ValueError:
-        min_score = 0.75
-
-    label_map = {
-        "PERSON": ("person", "PERSON"),
-        "PER": ("person", "PERSON"),
-        "ORG": ("org", "ORG"),
-        "ORGANIZATION": ("org", "ORG"),
-        "LOC": ("addr", "ADDR"),
-        "LOCATION": ("addr", "ADDR"),
-        "ADDR": ("addr", "ADDR"),
-        "ADDRESS": ("addr", "ADDR"),
-    }
-
-    existing_tokens = _find_token_spans(text)
-    accepted: list[tuple[int, int, str, str, str]] = []
-    taken_spans: list[tuple[int, int]] = list(existing_tokens)
-
-    def _is_int_offset(val: object) -> bool:
-        return isinstance(val, int) and not isinstance(val, bool)
-
-    # Sort longest-span-first at equal start so overlapping NER hits prefer the fullest entity
-    sorted_entities = sorted(
-        (e for e in entities if isinstance(e, dict) and _is_int_offset(e.get("start")) and _is_int_offset(e.get("end"))),
-        key=lambda e: (e["start"], -(e["end"] - e["start"])),
-    )
-
-    for ent in sorted_entities:
-        raw_label = str(ent.get("entity") or ent.get("entity_group") or "").strip().upper()
-        mapped = label_map.get(raw_label)
-        if not mapped:
-            continue
-        cat_key, prefix = mapped
-
-        try:
-            score = float(ent.get("score", 1.0))
-        except (TypeError, ValueError):
-            continue
-        if score < min_score:
-            continue
-
-        start = ent["start"]
-        end = ent["end"]
-        if start < 0 or end <= start or end > len(text):
-            continue
-
-        raw_slice = text[start:end]
-        ent_text = str(ent.get("text") or "").strip()
-        if ent_text and raw_slice.strip() != ent_text:
-            continue
-
-        # Trim outer whitespace while preserving exact offsets
-        lead_ws = len(raw_slice) - len(raw_slice.lstrip())
-        trail_ws = len(raw_slice) - len(raw_slice.rstrip())
-        s = start + lead_ws
-        e = end - trail_ws
-        val = text[s:e]
-        if not val or _TOKEN_RE.search(val) or _overlaps_any(s, e, taken_spans):
-            continue
-
-        # Anti-false-positive guards per category
-        if _STATE_OR_LEGAL_BODY_RE.search(val):
-            continue
-        if cat_key == "person":
-            if not _is_valid_person_name(val):
-                continue
-        elif cat_key == "org":
-            if len(val) < 3 or val.lower() in _PERSON_FORBIDDEN_EXACT or val.lower() in _BARE_GEO_NAMES:
-                continue
-        elif cat_key == "addr":
-            if val.lower() in _BARE_GEO_NAMES or not _is_valid_address(val):
-                continue
-
-        accepted.append((s, e, cat_key, prefix, val))
-        taken_spans.append((s, e))
-
-    if not accepted:
-        return text
-
-    # Single atomic O(N) pass across all accepted non-overlapping spans (zero offset drift)
-    accepted.sort(key=lambda item: item[0])
-    parts: list[str] = []
-    cursor = 0
-    for s, e, cat_key, prefix, val in accepted:
-        seen_values = seen_by_cat[cat_key]
-        token = seen_values.get(val)
-        if token is None:
-            counters[prefix] = counters.get(prefix, 0) + 1
-            token = f"[{prefix}_{counters[prefix]:02d}]"
-            seen_values[val] = token
-            vault[token] = val
-        parts.append(text[cursor:s])
-        parts.append(token)
-        cursor = e
-        counts[cat_key] = counts.get(cat_key, 0) + 1
-    parts.append(text[cursor:])
-    return "".join(parts)
-
-
-# ============================================================
 # Public Smart PII Token Vault API
 # ============================================================
 
@@ -998,10 +836,6 @@ def redact_pii_vault(
             text, person_spans, "PERSON", vault, counters, seen_by_cat["person"]
         )
         counts["person"] = n_person
-
-        # Pass 4 (Optional): Remote HF Spaces Vietnamese NER for unanchored entities
-        if _is_remote_ner_enabled():
-            text = _apply_remote_ner_spans(text, counts, vault, counters, seen_by_cat)
 
     return text, counts, vault
 
