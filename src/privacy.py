@@ -1,7 +1,10 @@
 # src/privacy.py — Smart PII Token Vault v2 for SecureDoc AI (Vietnamese Legal Privacy)
 from __future__ import annotations
 
+import logging
+import os
 import re
+from pathlib import Path
 from typing import Iterable
 
 # ============================================================
@@ -815,6 +818,127 @@ def _extract_dob_spans(text: str) -> list[tuple[int, int, str]]:
     return spans
 
 
+# ============================================================
+# Optional Pass 4: Local PhoBERT Legal PII NER (ONNX INT8, 0 MB VRAM)
+# Zero-overhead when PII_NER_ONNX_DIR is unset (safe for 512MB Render Free Tier).
+# When configured locally, catches unanchored Vietnamese PERSON/ORG/ADDR entities
+# while preserving all anti-false-positive court/statute/token guards.
+# ============================================================
+_ONNX_NER_STATE: dict[str, object] = {"loaded_path": None, "tok": None, "ort": None, "id2label": None, "failed": False}
+_NER_ALLOWED_LABELS = {"PERSON", "ORG", "ADDR"}
+
+
+def _get_onnx_pii_ner():
+    model_dir = os.getenv("PII_NER_ONNX_DIR", "").strip()
+    if not model_dir:
+        return None
+    if _ONNX_NER_STATE["loaded_path"] == model_dir:
+        return None if _ONNX_NER_STATE["failed"] else (_ONNX_NER_STATE["tok"], _ONNX_NER_STATE["ort"], _ONNX_NER_STATE["id2label"])
+    _ONNX_NER_STATE["loaded_path"] = model_dir
+    _ONNX_NER_STATE["failed"] = False
+    try:
+        from transformers import AutoTokenizer
+        from optimum.onnxruntime import ORTModelForTokenClassification
+
+        local_p = Path(model_dir)
+        onnx_file = "model_quantized.onnx"
+        if local_p.is_dir():
+            for cand in ("model_quantized.onnx", "model.onnx"):
+                if (local_p / cand).exists():
+                    onnx_file = cand
+                    break
+        tok = AutoTokenizer.from_pretrained(model_dir, use_fast=False)
+        ort = ORTModelForTokenClassification.from_pretrained(
+            model_dir, file_name=onnx_file, provider="CPUExecutionProvider"
+        )
+        raw_id2label = getattr(ort.config, "id2label", {}) or {}
+        id2label = {int(k): str(v) for k, v in raw_id2label.items()}
+        _ONNX_NER_STATE.update({"tok": tok, "ort": ort, "id2label": id2label})
+        return tok, ort, id2label
+    except Exception as e:
+        logging.warning("Không tải được PhoBERT PII NER ONNX (%s); dùng PII Vault Regex v2.5.", e)
+        _ONNX_NER_STATE["failed"] = True
+        return None
+
+
+def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
+    """Extract extra unanchored PERSON/ORG/ADDR spans via local PhoBERT ONNX INT8 CPU."""
+    out: dict[str, list[tuple[int, int, str]]] = {"ADDR": [], "ORG": [], "PERSON": []}
+    bundle = _get_onnx_pii_ner()
+    if bundle is None or not text:
+        return out
+    tok, ort, id2label = bundle
+    try:
+        import numpy as np
+    except Exception:
+        return out
+
+    # Process line-by-line (PhoBERT max_len=256) so char offsets map cleanly back to original text
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        words = list(re.finditer(r"\S+", line))
+        if len(words) < 2:
+            offset += len(line)
+            continue
+        input_ids = [tok.cls_token_id]
+        word_first_pos: list[tuple[int, int, int, str]] = []
+        for wm in words:
+            wtxt = wm.group(0)
+            if _TOKEN_RE.search(wtxt):
+                sub = tok.encode("X", add_special_tokens=False) or [tok.unk_token_id]
+            else:
+                sub = tok.encode(wtxt, add_special_tokens=False)
+            if not sub:
+                continue
+            if len(input_ids) + len(sub) >= 255:
+                break
+            word_first_pos.append((len(input_ids), offset + wm.start(), offset + wm.end(), wtxt))
+            input_ids.extend(sub)
+        input_ids.append(tok.sep_token_id)
+        if not word_first_pos:
+            offset += len(line)
+            continue
+
+        arr_ids = np.array([input_ids], dtype=np.int64)
+        arr_mask = np.ones_like(arr_ids, dtype=np.int64)
+        try:
+            import torch
+            logits = ort(input_ids=torch.from_numpy(arr_ids), attention_mask=torch.from_numpy(arr_mask)).logits[0].detach().cpu().numpy()
+        except Exception:
+            logits = ort(input_ids=arr_ids, attention_mask=arr_mask).logits[0]
+        preds = np.argmax(logits, axis=-1)
+
+        cur_label: str | None = None
+        cur_start = cur_end = -1
+        def _flush():
+            nonlocal cur_label, cur_start, cur_end
+            if cur_label in _NER_ALLOWED_LABELS and cur_end > cur_start:
+                val = text[cur_start:cur_end].strip(".,;:()\"' ")
+                if len(val) >= 4 and not _TOKEN_RE.search(val) and not _STATE_OR_LEGAL_BODY_RE.search(val):
+                    if cur_label == "PERSON" and not _is_valid_person_name(val):
+                        pass
+                    else:
+                        out[cur_label].append((cur_start, cur_end, val))
+            cur_label = None
+            cur_start = cur_end = -1
+
+        for pos_idx, cs, ce, wtxt in word_first_pos:
+            tag = id2label.get(int(preds[pos_idx]), "O")
+            if tag == "O" or _TOKEN_RE.search(wtxt):
+                _flush()
+            elif tag.startswith("B-"):
+                _flush()
+                cur_label = tag[2:]
+                cur_start, cur_end = cs, ce
+            elif tag.startswith("I-") and cur_label == tag[2:]:
+                cur_end = ce
+            else:
+                _flush()
+        _flush()
+        offset += len(line)
+    return out
+
+
 def redact_pii_vault(
     text: str,
     *,
@@ -892,6 +1016,16 @@ def redact_pii_vault(
             text, person_spans, "PERSON", vault, counters, seen_by_cat["person"]
         )
         counts["person"] = n_person
+
+        # Pass 4 (Optional Local On-Premise): PhoBERT Legal PII NER ONNX INT8 (0 MB VRAM)
+        if os.getenv("PII_NER_ONNX_DIR", "").strip():
+            ner_spans = _extract_onnx_ner_spans(text)
+            for pfx, cat_key in (("ADDR", "addr"), ("ORG", "org"), ("PERSON", "person")):
+                if ner_spans.get(pfx):
+                    text, n_extra = _apply_span_replacements(
+                        text, ner_spans[pfx], pfx, vault, counters, seen_by_cat[cat_key]
+                    )
+                    counts[cat_key] = counts.get(cat_key, 0) + n_extra
 
     return text, counts, vault
 

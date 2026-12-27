@@ -497,52 +497,221 @@ def _bio_tag_sentence(text: str, entities: list[tuple[str, str]]) -> dict:
     return {"tokens": tokens, "ner_tags": tags}
 
 
-def _build_pii_ner_dataset(rng: random.Random) -> list[dict]:
-    persons = ["Nguyễn Văn Minh", "Trần Thị Hương", "Lê Hoàng Nam", "Phạm Quang Huy", "Võ Thị Lan Anh", "Đặng Quốc Bảo"]
-    orgs = [
-        "Công ty TNHH Giải pháp Số Phương Nam",
-        "Công ty Cổ phần Công nghệ Sao Bắc Đẩu",
-        "Công ty TNHH Thương mại An Thịnh",
-        "Tập đoàn Đầu tư Hải Đăng",
+def _build_pii_ner_dataset(rng: random.Random, law_docs: list[dict] | None = None) -> list[dict]:
+    """Generate 4,200+ diverse 10-category Vietnamese Legal PII BIO samples with strict Unseen-Entity Train/Val split."""
+    # Strictly disjoint Train vs Val entity pools so validation measures TRUE generalization (zero memorization!)
+    train_surnames = [
+        "Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Huỳnh", "Phan", "Vũ", "Võ", "Đặng",
+        "Bùi", "Đỗ", "Hồ", "Ngô", "Dương", "Lý", "Đào", "Vương", "Trịnh", "Đinh",
+        "Mai", "Tô", "Trương", "Tạ", "Cao", "Lưu", "Hà", "Đoàn",
     ]
-    addrs = [
-        "Số 125 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh",
-        "Tầng 8, Tòa nhà Hòa Bình, 106 Hoàng Quốc Việt, Cầu Giấy, Hà Nội",
-        "Số 42 Bạch Đằng, Quận Hải Châu, Đà Nẵng",
+    val_surnames = ["Lương", "Quách", "Nghiêm", "Triệu", "Thái", "Tăng", "Lâm", "Phùng", "Châu", "Tôn"]
+
+    train_middles = ["Văn", "Thị", "Hoàng", "Minh", "Quang", "Ngọc", "Đức", "Thanh", "Anh", "Thu", "Quốc", "Gia", "Hữu", "Bích"]
+    val_middles = ["Xuân", "Nhật", "Khánh", "Mỹ", "Thành", "Phương"]
+
+    train_given = [
+        "Minh", "Hương", "Nam", "Huy", "Lan", "Bảo", "Tuấn", "Linh", "Kiệt", "Thảo",
+        "Dũng", "Trang", "Hải", "Ngân", "Long", "Nhi", "Khoa", "Vy", "Tùng", "Châu",
+        "Sơn", "Yến", "Cường", "Hằng", "Phúc", "Quyên", "Đạt", "My",
     ]
-    taxes = ["0312345678", "0109876543-001", "0401122334"]
-    ids = ["079099001234", "001095008765", "048092004321"]
-    phones = ["0909123456", "0988776655", "0912345678"]
-    emails = ["minh.nguyen@phuongnam.vn", "huong.tran@saobacdau.com.vn", "legal@anthinh.vn"]
-    banks = ["19034567890123", "0071001234567", "0451000987654"]
+    val_given = ["Khang", "Trinh", "Vinh", "Oanh", "Thịnh", "Dung", "Hiếu", "Nhung", "Trọng", "Diễm"]
+
+    train_org_types = [
+        "Công ty TNHH", "Công ty TNHH MTV", "Công ty Cổ phần", "Tập đoàn",
+        "Ngân hàng TMCP", "Quỹ đầu tư", "Chi nhánh Công ty Cổ phần",
+    ]
+    val_org_types = ["Công ty TNHH Hai thành viên", "Công ty CP", "Doanh nghiệp tư nhân", "Quỹ đầu tư", "Ngân hàng TMCP"]
+
+    train_org_cores = [
+        "Giải pháp Số Phương Nam", "Công nghệ Sao Bắc Đẩu", "Thương mại An Thịnh", "Đầu tư Hải Đăng",
+        "Phần mềm Đông Dương", "Logistics Cửu Long", "Xây dựng Hòa Bình", "Viễn thông Bạch Đằng",
+        "Kỹ thuật Trường Sơn", "Tư vấn Minh Phát", "Sản xuất Đại Việt", "Bất động sản Hưng Thịnh",
+        "Thương mại Á Châu", "Dịch vụ Tài chính Việt Tín", "Công nghiệp Sông Hồng", "Năng lượng Xanh Mekong",
+        "Kỹ thương Toàn Cầu", "Vận tải Biển Đông", "Dược phẩm An Khang", "Truyền thông Sáng Tạo",
+    ]
+    val_org_cores = [
+        "Công nghệ Khởi Nguyên", "Đầu tư Lam Sơn", "Giải pháp Dữ liệu Phố Hiến",
+        "Thương mại Điện tử Ngọc Việt", "Tư vấn Kiến trúc Cát Tường", "Quản lý Tài sản Bình Minh",
+        "Công nghiệp Chính xác Tân Tiến", "Vận tải Đường sắt Bắc Nam",
+    ]
+
+    train_streets = [
+        "Nguyễn Huệ", "Hoàng Quốc Việt", "Bạch Đằng", "Lê Lợi", "Trần Hưng Đạo", "Cách Mạng Tháng Tám",
+        "Phạm Văn Đồng", "Nguyễn Trãi", "Điện Biên Phủ", "Lý Thường Kiệt", "Võ Văn Tần", "Xô Viết Nghệ Tĩnh",
+        "Kim Mã", "Láng Hạ", "Nguyễn Văn Linh", "Tôn Đức Thắng", "Hùng Vương", "Pasteur",
+    ]
+    val_streets = ["Phan Đình Phùng", "Trương Định", "Nguyễn Công Trứ", "Lạc Long Quân", "Khuất Duy Tiến", "Huỳnh Thúc Kháng"]
+
+    train_areas = [
+        "Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
+        "Phường Nghĩa Đô, Quận Cầu Giấy, Hà Nội",
+        "Phường Hải Châu 1, Quận Hải Châu, Đà Nẵng",
+        "Phường Thảo Điền, TP. Thủ Đức, TP. Hồ Chí Minh",
+        "Phường Láng Thượng, Quận Đống Đa, Hà Nội",
+        "Phường Tân Phong, Quận 7, TP. Hồ Chí Minh",
+        "KCN VSIP 1, TP. Thuận An, Bình Dương",
+        "Phường Hồng Bàng, Quận Hồng Bàng, Hải Phòng",
+        "Phường Ninh Kiều, Quận Ninh Kiều, Cần Thơ",
+    ]
+    val_areas = [
+        "Phường Dịch Vọng Hậu, Quận Cầu Giấy, Hà Nội",
+        "Phường Đa Kao, Quận 1, TP. Hồ Chí Minh",
+        "Phường An Hải Bắc, Quận Sơn Trà, Đà Nẵng",
+        "KCN Amata, TP. Biên Hòa, Đồng Nai",
+    ]
+
+    train_domains = ["phuongnam.vn", "saobacdau.com.vn", "anthinh.vn", "haidangcorp.vn", "dongduongtech.vn", "mekonglegal.vn"]
+    val_domains = ["khoinguyen.vn", "lamsoninvest.com.vn", "cattuonggroup.vn", "binhminhcap.vn"]
+
+    def _make_entity_bundle(is_val: bool) -> dict[str, str]:
+        sn = rng.choice(val_surnames if is_val else train_surnames)
+        md = rng.choice(val_middles if is_val else train_middles)
+        gv = rng.choice(val_given if is_val else train_given)
+        person = f"{sn} {md} {gv}"
+        if rng.random() < 0.15:
+            person = person.upper()
+
+        org_t = rng.choice(val_org_types if is_val else train_org_types)
+        org_c = rng.choice(val_org_cores if is_val else train_org_cores)
+        org = f"{org_t} {org_c}"
+
+        st = rng.choice(val_streets if is_val else train_streets)
+        ar = rng.choice(val_areas if is_val else train_areas)
+        num = rng.randint(1, 480)
+        addr_prefix = rng.choice([f"Số {num} {st}", f"Tầng {rng.randint(2, 25)}, Số {num} {st}", f"Lô B{rng.randint(1, 9)}, {num} Đường {st}"])
+        addr = f"{addr_prefix}, {ar}"
+
+        tax = f"0{rng.randint(1, 4)}{rng.randint(10000000, 99999999)}"
+        if rng.random() < 0.3:
+            tax = f"{tax}-{rng.randint(1, 9):03d}"
+
+        cid = f"0{rng.randint(1, 96):02d}0{rng.randint(75, 99)}{rng.randint(100000, 999999)}"
+        pfx = rng.choice(["090", "091", "093", "097", "098", "035", "038", "070", "086"])
+        d7 = f"{rng.randint(1000000, 9999999)}"
+        phone = rng.choice([f"{pfx}{d7}", f"{pfx}.{d7[:3]}.{d7[3:]}", f"{pfx}-{d7[:3]}-{d7[3:]}"])
+
+        handle = _fold_vi_accents(f"{gv}.{sn}").replace(" ", "")
+        email = f"{handle}{rng.randint(1, 99) if rng.random() < 0.4 else ''}@{rng.choice(val_domains if is_val else train_domains)}"
+
+        bank = f"{rng.randint(1000000000, 99999999999999)}"
+        passport = f"{rng.choice(['C', 'P', 'E', 'K', 'B'])}{rng.randint(1000000, 99999999)}"
+        dob = rng.choice([
+            f"{rng.randint(1, 28):02d}/{rng.randint(1, 12):02d}/{rng.randint(1968, 2002)}",
+            f"{rng.randint(1, 28):02d}.{rng.randint(1, 12):02d}.{rng.randint(1968, 2002)}",
+            f"{rng.randint(1, 28):02d}-{rng.randint(1, 12):02d}-{rng.randint(1968, 2002)}",
+        ])
+        return {
+            "person": person, "org": org, "addr": addr, "tax": tax, "id": cid,
+            "phone": phone, "email": email, "bank": bank, "passport": passport, "dob": dob,
+        }
+
+    def _build_positive_sample(is_val: bool, tpl_idx: int) -> dict:
+        b = _make_entity_bundle(is_val)
+        b2 = _make_entity_bundle(is_val)
+        role = rng.choice(["Giám đốc", "Tổng Giám đốc", "Kế toán trưởng", "Luật sư đại diện", "Kỹ sư phụ trách", "Giám đốc dự án", "Người phụ trách"])
+        hon = rng.choice(["Ông", "Bà"])
+        bank_name = rng.choice(["Vietcombank", "Techcombank", "BIDV", "MBBank", "ACB", "VPBank"])
+
+        templates = [
+            (
+                f"BÊN A: {b['org']} có địa chỉ trụ sở tại {b['addr']} mã số thuế {b['tax']} do {hon} {b['person']} chức vụ {role} làm đại diện.",
+                [(b["org"], "ORG"), (b["addr"], "ADDR"), (b["tax"], "TAX"), (b["person"], "PERSON")],
+            ),
+            (
+                f"Người lao động: {b['person']} sinh ngày {b['dob']} số CCCD {b['id']} số hộ chiếu {b['passport']} cư trú tại {b['addr']} .",
+                [(b["person"], "PERSON"), (b["dob"], "DOB"), (b["id"], "ID"), (b["passport"], "PASSPORT"), (b["addr"], "ADDR")],
+            ),
+            (
+                f"Thông tin thanh toán: Chủ tài khoản {b['person']} số tài khoản {b['bank']} mở tại {bank_name} điện thoại {b['phone']} email {b['email']} .",
+                [(b["person"], "PERSON"), (b["bank"], "BANK"), (b["phone"], "PHONE"), (b["email"], "EMAIL")],
+            ),
+            (
+                f"Hợp đồng hợp tác giữa {b['org']} ( MST: {b['tax']} ) và {b2['org']} ( MST: {b2['tax']} ) có hiệu lực 12 tháng.",
+                [(b["org"], "ORG"), (b["tax"], "TAX"), (b2["org"], "ORG"), (b2["tax"], "TAX")],
+            ),
+            (
+                f"Trong quá trình thực hiện dự án, {b['person']} và {b2['person']} chịu trách nhiệm ký biên bản nghiệm thu và gửi thông báo qua {b['email']} .",
+                [(b["person"], "PERSON"), (b2["person"], "PERSON"), (b["email"], "EMAIL")],
+            ),
+            (
+                f"Đại diện nhận bàn giao: {role} {b['person']} liên hệ SĐT {b['phone']} hoặc trực tiếp tại văn phòng {b['addr']} .",
+                [(b["person"], "PERSON"), (b["phone"], "PHONE"), (b["addr"], "ADDR")],
+            ),
+            (
+                f"Giấy ủy quyền: {hon} {b['person']} ( sinh ngày {b['dob']} , CCCD {b['id']} ) ủy quyền cho {b2['person']} ( Hộ chiếu {b2['passport']} ) thay mặt giao dịch với {b['org']} .",
+                [(b["person"], "PERSON"), (b["dob"], "DOB"), (b["id"], "ID"), (b2["person"], "PERSON"), (b2["passport"], "PASSPORT"), (b["org"], "ORG")],
+            ),
+            (
+                f"Bên B là {b['org']} chuyển khoản 250.000.000 VNĐ vào tài khoản số {b['bank']} của {b2['org']} và báo xác nhận tới {b2['email']} hoặc số {b2['phone']} .",
+                [(b["org"], "ORG"), (b["bank"], "BANK"), (b2["org"], "ORG"), (b2["email"], "EMAIL"), (b2["phone"], "PHONE")],
+            ),
+            (
+                f"Hồ sơ nhân sự của {b['person']} gồm ngày sinh {b['dob']} , mã số định danh {b['id']} , hộ chiếu số {b['passport']} và địa chỉ liên hệ {b['addr']} .",
+                [(b["person"], "PERSON"), (b["dob"], "DOB"), (b["id"], "ID"), (b["passport"], "PASSPORT"), (b["addr"], "ADDR")],
+            ),
+            (
+                f"Mọi tranh chấp giữa {b['org']} và {b2['org']} sẽ giải quyết tại Tòa án nhân dân có thẩm quyền sau khi liên hệ {b['person']} qua số {b['phone']} .",
+                [(b["org"], "ORG"), (b2["org"], "ORG"), (b["person"], "PERSON"), (b["phone"], "PHONE")],
+            ),
+        ]
+        sent, ents = templates[tpl_idx % len(templates)]
+        row = _bio_tag_sentence(sent, ents)
+        row["split"] = "val" if is_val else "train"
+        row["is_trap"] = False
+        return row
+
+    # Comprehensive Hard O-Only Legal Trap sentences (MUST yield 0% False Positives!)
+    hard_traps = [
+        "Tranh chấp được giải quyết tại Tòa án nhân dân TP. Hồ Chí Minh theo Bộ luật Dân sự 2015.",
+        "Hai bên thống nhất chọn Trung tâm Trọng tài Quốc tế Việt Nam VIAC làm cơ quan phân xử.",
+        "Tổng giá trị hợp đồng là 1.500.000.000 VNĐ (Một tỷ năm trăm triệu đồng) chưa bao gồm thuế GTGT.",
+        "Mức thanh toán đợt 1 là 500000000 đồng và đợt 2 là 250000 USD chuyển khoản trong 15 ngày làm việc.",
+        "Dự án triển khai tại tỉnh Bà Rịa - Vũng Tàu và quận Hai Bà Trưng theo phê duyệt của UBND thành phố.",
+        "Văn phòng tọa lạc gần đường Bà Triệu, phố Ông Ích Khiêm và công viên Thống Nhất thuộc địa bàn trung tâm.",
+        "Theo Điều 301 Luật Thương mại 2005 mức phạt vi phạm tối đa không vượt quá 8% phần nghĩa vụ bị vi phạm.",
+        "Nghị định 356/2025/NĐ-CP và Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 có hiệu lực từ ngày 01/01/2026.",
+        "Hợp đồng được lập thành 04 bản có giá trị pháp lý như nhau vào ngày 15/06/2026 theo quy định của Quốc hội.",
+        "Doanh nghiệp thực hiện thủ tục đăng ký thay đổi tại Sở Kế hoạch và Đầu tư Hà Nội và Cục Thuế địa phương.",
+        "Ngân hàng Nhà nước Việt Nam và Bộ Tài chính ban hành Thông tư hướng dẫn về quản lý ngoại hối.",
+        "Bộ Tư pháp và Viện kiểm sát nhân dân tối cao phối hợp giám sát việc thi hành pháp luật dân sự.",
+        "Các bên bảo đảm tuân thủ Bộ luật Lao động 2019 (Luật số 45/2019/QH14) và Luật Doanh nghiệp 2020 (59/2020/QH14).",
+        "Thời hạn bảo hành sản phẩm kéo dài đến ngày 31/12/2027 với mức đặt cọc bảo đảm 1000000000 VND.",
+        "Chính phủ Việt Nam ban hành quy chuẩn kỹ thuật quốc gia về an toàn thông tin mạng và bảo mật dữ liệu.",
+        "Bên A và Bên B không được đơn phương chấm dứt hợp đồng trước thời hạn nếu không báo trước 30 ngày.",
+    ]
 
     samples: list[dict] = []
-    for _ in range(500):
-        p = rng.choice(persons)
-        o = rng.choice(orgs)
-        a = rng.choice(addrs)
-        t = rng.choice(taxes)
-        cid = rng.choice(ids)
-        ph = rng.choice(phones)
-        em = rng.choice(emails)
-        bk = rng.choice(banks)
+    # 3,000 train positives + 450 unseen-entity val positives across all 10 templates
+    for i in range(3000):
+        samples.append(_build_positive_sample(False, i))
+    for i in range(450):
+        samples.append(_build_positive_sample(True, i))
 
-        sent1 = f"BÊN A: {o} có địa chỉ tại {a} và mã số thuế {t} do Ông {p} làm đại diện."
-        samples.append(_bio_tag_sentence(sent1, [(o, "ORG"), (a, "ADDR"), (t, "TAX"), (p, "PERSON")]))
+    # Hard negative traps (train + dedicated val trap suite for strict 0% False Positive benchmarking)
+    for i, s in enumerate(hard_traps):
+        for _ in range(25):
+            r_tr = _bio_tag_sentence(s, [])
+            r_tr["split"] = "train"
+            r_tr["is_trap"] = True
+            samples.append(r_tr)
+        for _ in range(4):
+            r_va = _bio_tag_sentence(s, [])
+            r_va["split"] = "val"
+            r_va["is_trap"] = True
+            samples.append(r_va)
 
-        sent2 = f"Thông tin liên hệ của {p} là số CCCD {cid} điện thoại {ph} email {em} và số tài khoản {bk}."
-        samples.append(_bio_tag_sentence(sent2, [(p, "PERSON"), (cid, "ID"), (ph, "PHONE"), (em, "EMAIL"), (bk, "BANK")]))
-
-    # Hard negative O-only legal sentences (must NOT tag courts, toponyms, or monetary values!)
-    hard_neg_sentences = [
-        "Tranh chấp được giải quyết tại Tòa án nhân dân có thẩm quyền theo Bộ luật Dân sự 2015.",
-        "Tổng giá trị hợp đồng là 1000000000 VNĐ thanh toán qua chuyển khoản ngân hàng.",
-        "Dự án được triển khai tại tỉnh Bà Rịa - Vũng Tàu và quận Hai Bà Trưng theo quy định Chính phủ.",
-        "Theo Điều 301 Luật Thương mại 2005 mức phạt vi phạm tối đa không vượt quá 8% phần nghĩa vụ bị vi phạm.",
-        "Nghị định 356/2025/NĐ-CP và Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 có hiệu lực từ ngày 01/01/2026.",
-    ]
-    for s in hard_neg_sentences * 40:
-        samples.append(_bio_tag_sentence(s, []))
+    # Real statutory prose from MOJ corpus (pure O legal Vietnamese grammar, prevents false positives on legal terms!)
+    if law_docs:
+        sampled_docs = rng.sample(law_docs, min(260, len(law_docs)))
+        for idx, doc in enumerate(sampled_docs):
+            clause = _extract_substantive_clause(str(doc.get("content") or ""))
+            if not clause or len(clause.split()) < 8:
+                continue
+            r_law = _bio_tag_sentence(clause, [])
+            r_law["split"] = "val" if idx < 30 else "train"
+            r_law["is_trap"] = True
+            samples.append(r_law)
 
     rng.shuffle(samples)
     return samples
@@ -556,7 +725,7 @@ def generate_all(output_dir: Path = OUT_DIR, seed: int = 42) -> dict[str, int]:
     engine = LegalRAGEngine()
     sft_rows, grpo_rows = _build_sft_and_grpo(engine.documents, eval_queries, rng)
     reranker_rows = _build_reranker_hard_negatives(engine, eval_queries, rng)
-    pii_rows = _build_pii_ner_dataset(rng)
+    pii_rows = _build_pii_ner_dataset(rng, law_docs=engine.documents)
 
     files = {
         "legal_sft_train.jsonl": sft_rows,

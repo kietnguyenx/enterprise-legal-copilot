@@ -108,7 +108,7 @@ def test_colab_a100_dataset_generator_zero_eval_leakage(tmp_path):
     assert stats["legal_sft_train.jsonl"] >= 600
     assert stats["legal_grpo_prompts.jsonl"] >= 200
     assert stats["reranker_hard_negatives.jsonl"] >= 1800
-    assert stats["pii_ner_vn_legal.jsonl"] >= 1000
+    assert stats["pii_ner_vn_legal.jsonl"] >= 3500
 
     # Verify eval exclusion loader actually captures all 50 held-out questions (key="question")
     eval_qs = generate_datasets._load_eval_exclusions()
@@ -129,6 +129,20 @@ def test_colab_a100_dataset_generator_zero_eval_leakage(tmp_path):
             assert len(row.get("hard_negatives") or []) >= 4
             styles.add(row.get("query_style"))
     assert len(styles) >= 3
+
+    # Verify 10-class PII NER dataset has strict train/val unseen split, PASSPORT/DOB, and O-only traps
+    pii_splits, pii_tags, trap_count = set(), set(), 0
+    with open(tmp_path / "pii_ner_vn_legal.jsonl", encoding="utf-8") as fh:
+        for line in fh:
+            row = json.loads(line)
+            pii_splits.add(row.get("split"))
+            pii_tags.update(row.get("ner_tags") or [])
+            if row.get("is_trap"):
+                trap_count += 1
+                assert all(t == "O" for t in row["ner_tags"])
+    assert pii_splits == {"train", "val"}
+    assert "B-PASSPORT" in pii_tags and "B-DOB" in pii_tags and "B-PERSON" in pii_tags
+    assert trap_count >= 400
 
 
 def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
@@ -153,6 +167,12 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
             assert "CrossEncoderRerankingEvaluator" in full_src
             assert "per_channel=True" in full_src
             assert "model_quantized.onnx" in full_src
+        if name.startswith("03_"):
+            assert "B-PASSPORT" in full_src
+            assert "B-DOB" in full_src
+            assert "classification_report" in full_src
+            assert "per_channel=True" in full_src
+            assert "SecureDoc-AI-Models/phobert_legal_pii_onnx_int8" in full_src
         for cell in nb["cells"]:
             if cell["cell_type"] == "code":
                 src = "".join(cell["source"])
