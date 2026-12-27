@@ -3234,6 +3234,12 @@
         const integ = h.integrations || {};
         const pgv = integ.pgvector || {};
         const rrk = integ.reranker || {};
+        const sec = integ.security || {};
+        const secGuardLabel = sec.layer2_provider === 'cloudflare-llama-guard-3-8b'
+          ? 'AI Guard: Llama Guard 3 8B (5 Layers)'
+          : sec.layer2_ai_guard_enabled
+            ? 'AI Guard: OWASP 5-Layer Shield'
+            : 'Security: OWASP 4-Layer + PII v2.5';
         const rrkLabel = rrk.provider === 'cohere-cloud'
           ? `Reranker: Cohere (${rrk.model || 'rerank-v5.0-pro'})`
           : rrk.provider === 'jina-cloud'
@@ -3265,6 +3271,8 @@
             <div style="grid-column:span 3;display:flex;flex-wrap:wrap;gap:8px;padding-top:2px;">
               ${pillBadge(pgvActive, pgvActive ? `Supabase pgvector (${pgv.rows || 0})` : 'Vector: In-Memory')}
               ${pillBadge(Boolean(rrk.enabled), rrkLabel)}
+              ${pillBadge(true, secGuardLabel)}
+              ${pillBadge(true, 'PII Vault v2.5 (10 types)')}
               ${pillBadge(Boolean(integ.langfuse_enabled), integ.langfuse_enabled ? 'Langfuse Tracing: Active' : 'Langfuse: Off')}
               ${pillBadge(Boolean(integ.sentry_enabled), integ.sentry_enabled ? 'Sentry Monitoring: Active' : 'Sentry: Off')}
               ${pillBadge(true, integ.mistral_ocr_enabled ? 'OCR: Mistral + Gemini Vision' : 'OCR: Gemini Vision')}

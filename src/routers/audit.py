@@ -20,7 +20,7 @@ from src.config import MAX_UPLOAD_BYTES, resolve_model, format_human_size
 from src.limiter import limiter, get_real_client_ip
 from src.ingestion import extract_text
 from src.privacy import redact_pii_vault, redact_pii_report
-from src.guardrails import check_input_guardrails
+from src.guardrails import GuardrailBlockedError, check_input_guardrails
 from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry, AuditTraceContext
 from src.prompts import PROMPT_VERSION
@@ -1112,7 +1112,9 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                     yield payload
                 elif kind == "err":
                     stream_failed = True
-                    if isinstance(payload, AllProvidersUnavailableError):
+                    if isinstance(payload, GuardrailBlockedError):
+                        yield payload.user_message
+                    elif isinstance(payload, AllProvidersUnavailableError):
                         yield str(payload)
                     else:
                         yield f"\n⚠️ Đã xảy ra lỗi khi kết nối mô hình AI: {payload}"

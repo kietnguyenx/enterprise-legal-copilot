@@ -146,7 +146,8 @@ def test_person_masks_anchored_names_preserves_titles_and_deduplicates():
     assert "Đại diện theo pháp luật: Ông [PERSON_01]   Chức vụ: Tổng Giám đốc" in redacted
     assert "Người đại diện: Bà [PERSON_02] - Giám đốc" in redacted
     assert "Đại diện bởi: Ông [PERSON_03]" in redacted
-    assert "Người lao động: [PERSON_04] Sinh ngày: 15/08/1995" in redacted
+    assert "Người lao động: [PERSON_04] Sinh ngày: [DOB_01]" in redacted
+    assert vault["[DOB_01]"] == "15/08/1995"
     assert "Chủ tài khoản: [PERSON_05]" in redacted
     assert "Bên nhận ủy quyền: [PERSON_06]" in redacted
     assert "Họ và tên: [PERSON_07]" in redacted

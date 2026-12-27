@@ -9,6 +9,7 @@ from src.auth import AuthUser, get_current_user, require_admin
 from src.database import check_db_health, db_upsert_user, db_get_user_by_email
 from src.email_validator import validate_email_address
 from src.legal_kb import get_rag_engine
+from src.guardrails import get_security_posture
 from src.llm import check_ollama_status
 from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry, is_langfuse_enabled
@@ -116,6 +117,7 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
             "sentry_enabled": sentry_active,
             "mistral_ocr_enabled": is_mistral_ocr_enabled(),
             "reranker": rag_engine.get_reranker_status(),
+            "security": get_security_posture(),
             "pgvector": pgvec_status,
         },
     }

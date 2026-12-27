@@ -19,8 +19,26 @@ _LEGACY_PATTERNS = [
     ("bank", "BANK", _BANK_RE),
 ]
 
-# Placeholder protection: never re-match or nest existing vault tokens
-_TOKEN_RE = re.compile(r"\[(?:TAX|PHONE|EMAIL|ID|BANK|ORG|PERSON|ADDR)_\d+\]")
+# Placeholder protection: never re-match or nest existing vault tokens (v2.5: 10 entity categories)
+_TOKEN_RE = re.compile(r"\[(?:TAX|PASSPORT|DOB|PHONE|EMAIL|ID|BANK|ORG|PERSON|ADDR)_\d+\]")
+
+# ============================================================
+# v2.5 Patterns: Passport ([PASSPORT_NN]) & Date of Birth ([DOB_NN])
+# Anchored strictly so contract dates & statutory codes are NEVER mistagged.
+# ============================================================
+_PASSPORT_RE = re.compile(
+    rf"(?i)(?<![A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ0-9_])"
+    r"(?:Số\s+hộ\s+chiếu|Hộ\s+chiếu|Passport(?:\s+No\.?|\s+Number)?|HC\s+số)"
+    r"(?:\s+số)?\s*(?:[:\-–—]\s*|\s+)"
+    r"(?P<val>(?<![A-Z0-9])[A-Z]{1,2}\d{7,8}(?![A-Z0-9]))"
+)
+
+_DOB_RE = re.compile(
+    rf"(?i)(?<![A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ0-9_])"
+    r"(?:Sinh\s+ngày|Ngày\s+sinh|Ngày\s+tháng\s+năm\s+sinh|Date\s+of\s+birth|D\.?O\.?B\.?)"
+    r"\s*(?:[:\-–—]\s*|\s+)"
+    r"(?P<val>(?:\d{1,2}[\/\.\-]\d{1,2}[\/\.\-](?:19|20)\d{2}|ngày\s+\d{1,2}\s+tháng\s+\d{1,2}\s+năm\s+(?:19|20)\d{2}))"
+)
 
 # ============================================================
 # Vietnamese Character Classes
@@ -131,6 +149,8 @@ _ORG_PREFIX_RE = re.compile(
     r"|"
     r"Tập\s+đoàn"
     r"|"
+    r"Quỹ\s+đầu\s+tư"
+    r"|"
     r"Ngân\s+hàng\s+(?:TMCP|Thương\s+mại\s+Cổ\s+phần|TNHH(?:\s+MTV|\s+Một\s+thành\s+viên)?)"
     r")"
     rf"(?![{_VN_ALPHA}])"
@@ -234,6 +254,11 @@ _PERSON_ROLE_ANCHOR_ALT = (
     r"Người\s+lao\s+động|"
     r"Chủ\s+tài\s+khoản|"
     r"Bên\s+nhận\s+ủy\s+quyền|"
+    r"Kỹ\s+sư(?:\s+phụ\s+trách)?|"
+    r"Luật\s+sư(?:\s+đại\s+diện)?|"
+    r"Kế\s+toán\s+trưởng|"
+    r"Giám\s+đốc\s+dự\s+án|"
+    r"Người\s+phụ\s+trách|"
     r"Ký\s+tên|"
     r"Họ\s+và\s+tên|"
     r"Họ\s+tên"
@@ -770,21 +795,41 @@ def _extract_person_spans(text: str) -> list[tuple[int, int, str]]:
 # Public Smart PII Token Vault API
 # ============================================================
 
+def _extract_passport_spans(text: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    for m in _PASSPORT_RE.finditer(text):
+        val = m.group("val").strip()
+        s, e = m.start("val"), m.end("val")
+        if val and not _TOKEN_RE.search(val):
+            spans.append((s, e, val))
+    return spans
+
+
+def _extract_dob_spans(text: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    for m in _DOB_RE.finditer(text):
+        val = m.group("val").strip()
+        s, e = m.start("val"), m.end("val")
+        if val and not _TOKEN_RE.search(val):
+            spans.append((s, e, val))
+    return spans
+
+
 def redact_pii_vault(
     text: str,
     *,
     enable_entity_pii: bool = True,
 ) -> tuple[str, dict[str, int], dict[str, str]]:
     """
-    Smart PII Token Vault v2 (Vietnamese Legal Privacy — 100% Local RAM):
-    Gán token định danh duy nhất (VD: [TAX_01], [PHONE_01], [EMAIL_01], [ID_01],
-    [BANK_01], [ADDR_01], [ORG_01], [PERSON_01]) cho từng thực thể nhạy cảm trước khi gọi Cloud LLM.
+    Smart PII Token Vault v2.5 (Vietnamese Legal Privacy — 100% Local RAM, 10 Categories):
+    Gán token định danh duy nhất (VD: [TAX_01], [PASSPORT_01], [DOB_01], [PHONE_01], [EMAIL_01],
+    [ID_01], [BANK_01], [ADDR_01], [ORG_01], [PERSON_01]) trước khi gọi Cloud LLM.
     Trả về: (văn_bản_đã_che, thống_kê_số_lượng, kho_token_giải_mã)
     """
     if not text:
         base_counts = {"phone": 0, "email": 0, "id": 0, "bank": 0}
         if enable_entity_pii:
-            base_counts.update({"tax": 0, "org": 0, "person": 0, "addr": 0})
+            base_counts.update({"tax": 0, "passport": 0, "dob": 0, "org": 0, "person": 0, "addr": 0})
         return text or "", base_counts, {}
 
     counts: dict[str, int] = {}
@@ -797,17 +842,28 @@ def redact_pii_vault(
         if pfx and num_str.isdigit():
             counters[pfx] = max(counters.get(pfx, 0), int(num_str))
     seen_by_cat: dict[str, dict[str, str]] = {
-        cat: {} for cat in ("tax", "phone", "email", "id", "bank", "addr", "org", "person")
+        cat: {} for cat in ("tax", "passport", "dob", "phone", "email", "id", "bank", "addr", "org", "person")
     }
 
-    # Pass 1: Anchored Enterprise Tax Code (MST/MSDN) BEFORE phone/id/bank
-    # so 10-digit MSTs (e.g. 0312345678 / 0312345678-001) are never mistagged as PHONE or BANK.
+    # Pass 1: Anchored Enterprise Tax Code (MST/MSDN), Passport & DOB BEFORE phone/id/bank
     if enable_entity_pii:
         tax_spans = _extract_tax_spans(text)
         text, n_tax = _apply_span_replacements(
             text, tax_spans, "TAX", vault, counters, seen_by_cat["tax"]
         )
         counts["tax"] = n_tax
+
+        passport_spans = _extract_passport_spans(text)
+        text, n_passport = _apply_span_replacements(
+            text, passport_spans, "PASSPORT", vault, counters, seen_by_cat["passport"]
+        )
+        counts["passport"] = n_passport
+
+        dob_spans = _extract_dob_spans(text)
+        text, n_dob = _apply_span_replacements(
+            text, dob_spans, "DOB", vault, counters, seen_by_cat["dob"]
+        )
+        counts["dob"] = n_dob
 
     # Pass 2: Existing numeric & contact patterns (phone, email, id, bank)
     for cat_key, prefix, pattern in _LEGACY_PATTERNS:

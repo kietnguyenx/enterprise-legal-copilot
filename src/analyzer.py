@@ -25,9 +25,12 @@ from src.legal_verifier import (
 )
 from src.prompts import PROMPT_VERSION, build_chat_prompt, build_audit_prompt
 from src.guardrails import (
+    GuardrailBlockedError,
     ThinkTagStreamFilter,
+    check_layer2_ai_guardrail,
     clean_llm_output,
     expired_statute_callout,
+    sanitize_untrusted_document,
 )
 from src.llm import check_ollama_status, call_with_fallback, stream_with_fallback
 from src.schemas import (
@@ -63,29 +66,57 @@ def _build_chat_prompt(
     chat_history: list | None = None,
     party_role: str = "neutral",
     agent_instructions: str = "",
+    *,
+    run_layer2_guard: bool = False,
 ) -> str:
-    """Helper bọc lại build_chat_prompt kèm bước tìm kiếm Vector RAG nếu phát hiện từ khóa pháp lý."""
+    """
+    Xây dựng prompt chat tối ưu token & bảo mật 5 tầng:
+    - Sanitize Indirect Prompt Injection trong nội dung tài liệu đính kèm.
+    - Chạy SONG SONG Layer-2 AI Safety Guardrail (Cloudflare Llama Guard 3 8B / Gemini Judge) với Hybrid RAG + Cohere Rerank.
+    """
+    safe_context, _ = sanitize_untrusted_document(context) if (context and context.strip()) else ("", [])
     is_contract_doc = True
-    if context and context.strip():
-        is_contract_doc = classify_contract_document(context)["is_contract"]
+    if safe_context and safe_context.strip():
+        is_contract_doc = classify_contract_document(safe_context)["is_contract"]
 
     legal_keywords = [
         "luật", "quy định", "phạt", "bồi thường", "chấm dứt", "hủy bỏ",
         "đặt cọc", "lãi suất", "nda", "bảo mật", "khoản", "điều",
         "lao động", "dữ liệu cá nhân", "hợp đồng", "tranh chấp",
     ]
-    rag_section = ""
-    if is_contract_doc and any(k in question.lower() for k in legal_keywords):
+    should_run_rag = is_contract_doc and any(k in question.lower() for k in legal_keywords)
+
+    def _fetch_rag() -> str:
+        if not should_run_rag:
+            return ""
         try:
             rag_engine = get_rag_engine()
             matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=5, rerank_mode="fast")
             if matched_laws:
-                rag_section = f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
+                return f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
         except Exception:
             pass
+        return ""
+
+    rag_section = ""
+    if run_layer2_guard:
+        if should_run_rag:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fut_guard = pool.submit(check_layer2_ai_guardrail, question)
+                fut_rag = pool.submit(_fetch_rag)
+                is_safe, guard_cat, guard_msg = fut_guard.result()
+                if not is_safe:
+                    raise GuardrailBlockedError(guard_cat, guard_msg)
+                rag_section = fut_rag.result()
+        else:
+            is_safe, guard_cat, guard_msg = check_layer2_ai_guardrail(question)
+            if not is_safe:
+                raise GuardrailBlockedError(guard_cat, guard_msg)
+    else:
+        rag_section = _fetch_rag()
 
     return build_chat_prompt(
-        context,
+        safe_context,
         question,
         chat_history,
         rag_section=rag_section,
@@ -330,6 +361,15 @@ def audit_document(
 
     rag_engine = get_rag_engine()
 
+    # Giai đoạn 0 (Layer-1b Security): Quét & vô hiệu hóa Indirect Prompt Injection nhúng ẩn trong file hợp đồng
+    t_san = time.perf_counter()
+    cleaned_text, doc_injection_alerts = sanitize_untrusted_document(cleaned_text)
+    trace.add_span(
+        "Doc Indirect-Injection Sanitizer",
+        duration_ms=(time.perf_counter() - t_san) * 1000.0,
+        metadata={"alerts_count": len(doc_injection_alerts)},
+    )
+
     # Giai đoạn 1: Bóc tách cấu trúc Điều khoản gốc
     t0 = time.perf_counter()
     extracted_clauses = extract_document_clauses(cleaned_text)
@@ -413,6 +453,7 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
         metadata={"prompt_version": PROMPT_VERSION, "party_role": party_role},
     )
     data["internal_contradictions"] = internal_contradictions
+    data["document_injection_alerts"] = doc_injection_alerts
     trace.add_span(
         "Contradiction Detector",
         duration_ms=contra_ms,
@@ -556,6 +597,7 @@ def chat_followup_stream(
         chat_history,
         party_role=party_role,
         agent_instructions=agent_instructions,
+        run_layer2_guard=True,
     )
     extra_kw = {"byok": byok} if byok else {}
     stream_filter = ThinkTagStreamFilter()

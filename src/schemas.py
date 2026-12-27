@@ -263,6 +263,7 @@ def validate_audit_payload(raw_data: dict[str, Any]) -> dict[str, Any]:
         "verification",
         "retrieved_laws",
         "internal_contradictions",
+        "document_injection_alerts",
         "devils_advocate",
         "trace_id",
         "cache_hit",
