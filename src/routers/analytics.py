@@ -115,6 +115,7 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
             "langfuse_enabled": is_langfuse_enabled(),
             "sentry_enabled": sentry_active,
             "mistral_ocr_enabled": is_mistral_ocr_enabled(),
+            "reranker": rag_engine.get_reranker_status(),
             "pgvector": pgvec_status,
         },
     }

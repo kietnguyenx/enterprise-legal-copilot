@@ -251,15 +251,23 @@ async def db_load_sessions(limit: int = 500) -> Dict[str, Dict[str, Any]]:
                 audit_obj = row.audit_data if (isinstance(row.audit_data, dict) and row.audit_data) else None
                 vault = row.pii_vault if isinstance(row.pii_vault, dict) else {}
                 pii_counts: Dict[str, int] = {}
+                _pii_prefixes = (
+                    ("[PHONE_", "phone"),
+                    ("[EMAIL_", "email"),
+                    ("[ID_", "id"),
+                    ("[BANK_", "bank"),
+                    ("[TAX_", "tax"),
+                    ("[PERSON_", "person"),
+                    ("[ORG_", "org"),
+                    ("[ADDR_", "addr"),
+                )
                 for tok in vault.keys():
-                    if tok.startswith("[PHONE_"):
-                        pii_counts["phone"] = pii_counts.get("phone", 0) + 1
-                    elif tok.startswith("[EMAIL_"):
-                        pii_counts["email"] = pii_counts.get("email", 0) + 1
-                    elif tok.startswith("[ID_"):
-                        pii_counts["id"] = pii_counts.get("id", 0) + 1
-                    elif tok.startswith("[BANK_"):
-                        pii_counts["bank"] = pii_counts.get("bank", 0) + 1
+                    if not isinstance(tok, str):
+                        continue
+                    for pfx, key in _pii_prefixes:
+                        if tok.startswith(pfx):
+                            pii_counts[key] = pii_counts.get(key, 0) + 1
+                            break
                 loaded[row.id] = {
                     "id": row.id,
                     "owner_id": row.owner_id or "guest",

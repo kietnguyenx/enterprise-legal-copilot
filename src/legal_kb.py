@@ -1,13 +1,16 @@
 # src/legal_kb.py — Legal Vector RAG Engine for SecureDoc AI
 import os
+import re
 import sys
 import json
+import math
 import pickle
 import shutil
 import hashlib
 import logging
 import threading
-from collections import OrderedDict
+import unicodedata
+from collections import Counter, OrderedDict, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 import numpy as np
@@ -26,6 +29,448 @@ MANIFEST_PATH = LAWS_DIR / "index_manifest.json"
 EMBEDDING_MODEL = "gemini-embedding-001"
 INDEX_SCHEMA_VERSION = "2.1.0"
 _INDEX_PUBLISH_LOCK = threading.Lock()
+
+# --- Vietnamese Legal Lexical Normalization, Acronym Expansion & Compound Phrases ---
+_COMBINING_MARKS_RE = re.compile(r"[\u0300-\u036f]")
+_TOKEN_RE = re.compile(r"[\w%]+")
+_VI_DIACRITIC_RE = re.compile(
+    r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]"
+)
+_VI_ORTHO_MAP: dict[str, str] = {
+    "thoả": "thỏa",
+    "hoà": "hòa",
+    "toà": "tòa",
+    "huỷ": "hủy",
+    "khoá": "khóa",
+    "quí": "quý",
+    "tuỳ": "tùy",
+    "thuỷ": "thủy",
+    "xoá": "xóa",
+    "hoá": "hóa",
+    "uỷ": "ủy",
+    "luỵ": "lụy",
+}
+_VI_ORTHO_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(re.escape(k) for k in _VI_ORTHO_MAP) + r")(?!\w)"
+)
+
+# Word-boundary Vietnamese legal acronyms (case-insensitive on NFC-lowercased text).
+# Note: 'tt' is intentionally restricted to circular codes (e.g. TT-BTC, 01/2024/TT-NHNN)
+# so bare/generic tokens are never over-expanded.
+_VI_LEGAL_ACRONYMS: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"(?<!\w)blds(?!\w)"), "bộ luật dân sự"),
+    (re.compile(r"(?<!\w)ltm(?!\w)"), "luật thương mại"),
+    (re.compile(r"(?<!\w)bll[đd](?!\w)"), "bộ luật lao động"),
+    (re.compile(r"(?<!\w)ldn(?!\w)"), "luật doanh nghiệp"),
+    (re.compile(r"(?<!\w)l?shtt(?!\w)"), "luật sở hữu trí tuệ"),
+    (re.compile(r"(?<!\w)(?:bv)?dlcn(?!\w)"), "bảo vệ dữ liệu cá nhân"),
+    (re.compile(r"(?<!\w)h[đd]l[đd](?!\w)"), "hợp đồng lao động"),
+    (re.compile(r"(?<!\w)h[đd]mb(?!\w)"), "hợp đồng mua bán"),
+    (re.compile(r"(?<!\w)h[đd]dv(?!\w)"), "hợp đồng dịch vụ"),
+    (re.compile(r"(?<!\w)btth(?!\w)"), "bồi thường thiệt hại"),
+    (re.compile(r"(?<!\w)nsdl[đd](?!\w)"), "người sử dụng lao động"),
+    (re.compile(r"(?<!\w)nl[đd](?!\w)"), "người lao động"),
+    (re.compile(r"(?<!\w)bkk(?!\w)"), "bất khả kháng"),
+    (re.compile(r"(?<!\w)h[đd]qt(?!\w)"), "hội đồng quản trị"),
+    (re.compile(r"(?<!\w)[đd]h[đd]c[đd](?!\w)"), "đại hội đồng cổ đông"),
+    (re.compile(r"(?<!\w)n[đd](?!\w)"), "nghị định"),
+    (re.compile(r"(?<!\w)tnhh(?!\w)"), "trách nhiệm hữu hạn"),
+    (re.compile(r"(?<!\w)ctcp(?!\w)"), "công ty cổ phần"),
+    (re.compile(r"(?<!\w)bhxh(?!\w)"), "bảo hiểm xã hội"),
+    (re.compile(r"(?<!\w)cccd(?!\w)"), "căn cước công dân"),
+    (re.compile(r"(?<!\w)(?:tt-[a-zđ]{2,10}|\d+/\d{4}/tt(?:-[a-zđ]{2,10})?)(?!\w)"), "thông tư"),
+)
+
+# Universal colloquial-to-statutory Vietnamese legal synonym bridges (matched on folded query
+# so both accented and diacritic-free queries map cleanly to statutory MOJ wording).
+_VI_LEGAL_SYNONYMS_FOLDED: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"(?<!\w)(?:bang|ban)\s+goc(?!\w)"), "bản chính văn bằng"),
+    (re.compile(r"(?<!\w)nhan\s+vien(?!\w)"), "người lao động"),
+    (re.compile(r"(?<!\w)nghi\s+viec(?!\w)"), "đơn phương chấm dứt hợp đồng lao động"),
+    (re.compile(r"(?<!\w)thoi\s+han\s+thu\s+viec(?!\w)"), "thời gian thử việc"),
+    (re.compile(r"(?<!\w)(?:tang\s+ca|ngoai\s+gio)(?!\w)"), "làm thêm giờ"),
+    (re.compile(r"(?<!\w)(?:tru\s+luong|cat\s+luong)(?!\w)"), "khấu trừ tiền lương"),
+    (re.compile(r"(?<!\w)ban\s+quyen(?!\w)"), "quyền tác giả"),
+    (re.compile(r"(?<!\w)(?:phan\s+mem|ma\s+nguon)(?!\w)"), "chương trình máy tính"),
+    (re.compile(r"(?<!\w)ra\s+nuoc\s+ngoai(?!\w)"), "xuyên biên giới"),
+    (re.compile(r"(?<!\w)(?:thien\s+tai|bao\s+lu)(?!\w)"), "bất khả kháng"),
+    (re.compile(r"(?<!\w)thong\s+tin\s+ca\s+nhan(?!\w)"), "dữ liệu cá nhân"),
+    (re.compile(r"(?<!\w)(?:tien\s+giu\s+cho|tien\s+coc)(?!\w)"), "đặt cọc"),
+    (re.compile(r"(?<!\w)(?:soan\s+san|in\s+san|dieu\s+khoan\s+tieu\s+chuan)(?!\w)"), "hợp đồng theo mẫu điều kiện giao dịch chung"),
+    (re.compile(r"(?<!\w)vuot\s+tham\s+quyen(?!\w)"), "vượt quá phạm vi đại diện"),
+    (re.compile(r"(?<!\w)(?:rut\s+lai\s+dong\s+y|huy\s+dong\s+y|dung\s+xu\s+ly)(?!\w)"), "rút lại sự đồng ý"),
+    (re.compile(r"(?<!\w)dong\s+thuan(?!\w)"), "sự đồng ý"),
+    (re.compile(r"(?<!\w)dai\s+dien\s+phap\s+luat(?!\w)"), "đại diện theo pháp luật"),
+)
+
+# High-value multi-syllable Vietnamese legal compound concepts emitted at both index-time & query-time.
+_VI_LEGAL_COMPOUND_PHRASES: tuple[str, ...] = (
+    "phạt vi phạm",
+    "bồi thường thiệt hại",
+    "đơn phương chấm dứt",
+    "bất khả kháng",
+    "dữ liệu cá nhân",
+    "nhạy cảm",
+    "xuyên biên giới",
+    "lãi suất",
+    "thử việc",
+    "bảo mật",
+    "sở hữu trí tuệ",
+    "thời hiệu khởi kiện",
+    "vô hiệu",
+    "đặt cọc",
+    "chậm thanh toán",
+    "đại diện pháp luật",
+    "đại diện theo pháp luật",
+    "người lao động",
+    "người sử dụng lao động",
+    "hợp đồng lao động",
+    "kỷ luật lao động",
+    "sa thải",
+    "khấu trừ",
+    "làm thêm giờ",
+    "chuyển nhượng",
+    "bản quyền",
+    "chương trình máy tính",
+    "người có liên quan",
+    "hoàn cảnh thay đổi",
+    "tạm ngừng",
+    "đình chỉ",
+    "hủy bỏ",
+    "bằng gốc",
+    "bản chính",
+    "bảo lãnh",
+    "thế chấp",
+    "cầm cố",
+    "bộ luật dân sự",
+    "luật thương mại",
+    "bộ luật lao động",
+    "luật doanh nghiệp",
+    "luật sở hữu trí tuệ",
+    "bảo vệ dữ liệu cá nhân",
+    "hợp đồng theo mẫu",
+    "điều kiện giao dịch chung",
+    "giao dịch dân sự",
+    "giao dịch giả tạo",
+    "giải thích hợp đồng",
+    "phạm vi đại diện",
+    "ủy quyền",
+    "chậm trả",
+    "miễn trách nhiệm",
+    "hạn chế tổn thất",
+    "nghĩa vụ chứng minh",
+    "tranh chấp thương mại",
+    "công chứng",
+    "không xác định thời hạn",
+    "thời gian thử việc",
+    "tiền lương thử việc",
+    "thai sản",
+    "văn bằng",
+    "chứng chỉ",
+    "khấu trừ tiền lương",
+    "chủ thể dữ liệu",
+    "sự đồng ý",
+    "rút lại sự đồng ý",
+    "dữ liệu cá nhân nhạy cảm",
+    "đánh giá tác động",
+    "sinh trắc học",
+    "trí tuệ nhân tạo",
+    "quyền tác giả",
+    "thời hạn bảo hộ",
+    "nhãn hiệu",
+    "sáng chế",
+    "cơ sở dữ liệu",
+    "hội đồng quản trị",
+    "đại hội đồng cổ đông",
+    "con dấu",
+    "chữ ký số",
+    "sáng lập viên",
+)
+
+
+def _normalize_vi_text(text: str) -> str:
+    """Normalize Vietnamese Unicode to NFC lowercase and harmonize old/new tone placement on open syllables."""
+    s = unicodedata.normalize("NFC", str(text or "")).lower()
+    return _VI_ORTHO_RE.sub(lambda m: _VI_ORTHO_MAP[m.group(0)], s)
+
+
+def _fold_vi_accents(text: str) -> str:
+    """Fold Vietnamese diacritics cleanly (đ/Đ -> d, NFD strip combining marks)."""
+    s = _normalize_vi_text(text).replace("đ", "d")
+    return _COMBINING_MARKS_RE.sub("", unicodedata.normalize("NFD", s))
+
+
+def _build_compound_lookup(
+    phrases: tuple[str, ...],
+) -> tuple[dict[int, frozenset[tuple[str, ...]]], dict[int, frozenset[tuple[str, ...]]]]:
+    exact_by_len: dict[int, set[tuple[str, ...]]] = defaultdict(set)
+    folded_by_len: dict[int, set[tuple[str, ...]]] = defaultdict(set)
+    for phrase in phrases:
+        toks = tuple(_TOKEN_RE.findall(_normalize_vi_text(phrase)))
+        if len(toks) >= 2:
+            exact_by_len[len(toks)].add(toks)
+        ftoks = tuple(_TOKEN_RE.findall(_fold_vi_accents(phrase)))
+        if len(ftoks) >= 2:
+            folded_by_len[len(ftoks)].add(ftoks)
+    return (
+        {k: frozenset(v) for k, v in exact_by_len.items()},
+        {k: frozenset(v) for k, v in folded_by_len.items()},
+    )
+
+
+_VI_COMPOUNDS_EXACT, _VI_COMPOUNDS_FOLDED = _build_compound_lookup(_VI_LEGAL_COMPOUND_PHRASES)
+
+
+def _extract_compound_tokens(
+    raw_unigrams: list[str],
+    table: dict[int, frozenset[tuple[str, ...]]],
+) -> list[str]:
+    """Fast O(L * K) sliding-window extractor emitting joined Vietnamese legal compound tokens."""
+    n = len(raw_unigrams)
+    if n < 2:
+        return []
+    compounds: list[str] = []
+    for length, phrase_set in table.items():
+        if n < length:
+            continue
+        for i in range(n - length + 1):
+            gram = tuple(raw_unigrams[i : i + length])
+            if gram in phrase_set:
+                compounds.append("_".join(gram))
+    return compounds
+
+
+def _expand_legal_acronyms(query: str) -> str:
+    """Expand Vietnamese legal abbreviations at word boundaries without corrupting unrelated words."""
+    norm = _normalize_vi_text(query)
+    if not norm:
+        return ""
+    additions: list[str] = []
+    for pat, expansion in _VI_LEGAL_ACRONYMS:
+        if pat.search(norm) and expansion not in additions:
+            additions.append(expansion)
+    if not additions:
+        return norm
+    return f"{norm} {' '.join(additions)}"
+
+
+def _expand_legal_query(query: str) -> tuple[str, list[str]]:
+    """Expand Vietnamese legal acronyms and universal colloquial-to-statutory bridges for BM25 queries."""
+    norm = _normalize_vi_text(query)
+    if not norm:
+        return "", []
+    folded = _fold_vi_accents(norm)
+    additions: list[str] = []
+    for pat, expansion in _VI_LEGAL_ACRONYMS:
+        if pat.search(norm) and expansion not in additions:
+            additions.append(expansion)
+    for pat, expansion in _VI_LEGAL_SYNONYMS_FOLDED:
+        if pat.search(folded) and expansion not in additions:
+            additions.append(expansion)
+    if not additions:
+        return norm, []
+    return f"{norm} {' '.join(additions)}", additions
+
+
+def _is_valid_api_key(val: str | None) -> bool:
+    s = (val or "").strip().strip('"').strip("'")
+    return bool(s) and not s.lower().startswith(("your_", "replace_", "changeme", "dummy"))
+
+
+class _BaseCloudReranker:
+    """Shared base for zero-RAM HTTP Cross-Encoder Rerankers (Jina AI / Cohere)."""
+
+    provider_name: str = "cloud"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        endpoint: str,
+        timeout: float = 3.5,
+        transport=None,
+    ):
+        clean_key = str(api_key or "").strip().strip('"').strip("'")
+        if not _is_valid_api_key(clean_key):
+            raise ValueError(f"{self.provider_name} API key không hợp lệ.")
+        self.api_key = clean_key
+        self.model = str(model or "").strip()
+        self.endpoint = str(endpoint).strip()
+        parsed_timeout = float(timeout)
+        self.timeout = parsed_timeout if (math.isfinite(parsed_timeout) and parsed_timeout > 0) else 3.5
+        self._transport = transport
+
+    def _build_payload(self, query: str, documents: list[str]) -> dict:
+        return {
+            "model": self.model,
+            "query": str(query),
+            "documents": [str(doc) for doc in documents],
+            "top_n": len(documents),
+        }
+
+    def _call_batch(self, query: str, documents: list[str]) -> list[float]:
+        import httpx
+
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.api_key}",
+        }
+        payload = self._build_payload(query, documents)
+        client_kwargs: dict = {"timeout": self.timeout, "follow_redirects": False}
+        if self._transport is not None:
+            client_kwargs["transport"] = self._transport
+        with httpx.Client(**client_kwargs) as client:
+            resp = client.post(self.endpoint, json=payload, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+
+        results = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(results, list) or not results:
+            raise ValueError(f"Phản hồi {self.provider_name} /rerank thiếu trường 'results'.")
+
+        scores: list[float | None] = [None] * len(documents)
+        for item in results:
+            if not isinstance(item, dict):
+                raise ValueError(f"Phần tử kết quả {self.provider_name} không hợp lệ.")
+            idx = item.get("index")
+            raw_sc = item.get("relevance_score")
+            if isinstance(idx, bool) or not isinstance(idx, int) or not (0 <= idx < len(documents)):
+                raise ValueError(f"Chỉ số index không hợp lệ từ {self.provider_name}: {idx!r}")
+            if isinstance(raw_sc, bool):
+                raise ValueError(f"Điểm số boolean không hợp lệ từ {self.provider_name}.")
+            val = float(raw_sc)
+            if not math.isfinite(val):
+                raise ValueError(f"Điểm số không hữu hạn từ {self.provider_name}.")
+            scores[idx] = val
+
+        # Fill any omitted indices conservatively below minimum returned score
+        min_score = min((s for s in scores if s is not None), default=0.0)
+        return [s if s is not None else (min_score - 1.0) for s in scores]
+
+    def predict(self, pairs: list[tuple[str, str]], show_progress_bar: bool = False) -> list[float]:
+        if not pairs:
+            return []
+        first_query = str(pairs[0][0])
+        if all(str(q) == first_query for q, _ in pairs):
+            return self._call_batch(first_query, [str(doc) for _, doc in pairs])
+
+        grouped: dict[str, list[tuple[int, str]]] = {}
+        for idx, (q, doc) in enumerate(pairs):
+            grouped.setdefault(str(q), []).append((idx, str(doc)))
+        out = [0.0] * len(pairs)
+        for q, items in grouped.items():
+            batch_scores = self._call_batch(q, [doc for _, doc in items])
+            for (orig_idx, _), sc in zip(items, batch_scores):
+                out[orig_idx] = sc
+        return out
+
+
+class JinaReranker(_BaseCloudReranker):
+    """Production zero-RAM Vietnamese Cross-Encoder via Jina AI Reranker API (free 10M tokens)."""
+
+    provider_name = "jina"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "jina-reranker-v2-base-multilingual",
+        endpoint: str = "https://api.jina.ai/v1/rerank",
+        timeout: float = 3.5,
+        transport=None,
+    ):
+        super().__init__(api_key=api_key, model=model, endpoint=endpoint, timeout=timeout, transport=transport)
+
+    def _build_payload(self, query: str, documents: list[str]) -> dict:
+        payload = super()._build_payload(query, documents)
+        payload["return_documents"] = False
+        return payload
+
+
+class CohereReranker(_BaseCloudReranker):
+    """Production zero-RAM Multilingual Cross-Encoder via Cohere Rerank v2 API."""
+
+    provider_name = "cohere"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "rerank-v3.5",
+        endpoint: str = "https://api.cohere.com/v2/rerank",
+        timeout: float = 3.5,
+        transport=None,
+    ):
+        super().__init__(api_key=api_key, model=model, endpoint=endpoint, timeout=timeout, transport=transport)
+
+
+class RemoteHFReranker:
+    """Optional Hugging Face Spaces remote Vietnamese cross-encoder reranker (POST /rerank)."""
+
+    def __init__(
+        self,
+        service_url: str,
+        token: str | None = None,
+        timeout: float = 3.5,
+        transport=None,
+    ):
+        clean_url = str(service_url or "").strip().rstrip("/")
+        if not clean_url:
+            raise ValueError("HF_AI_SERVICE_URL không được để trống.")
+        self.service_url = clean_url
+        self.endpoint = f"{clean_url}/rerank"
+        self.token = str(token).strip() if token else None
+        parsed_timeout = float(timeout)
+        self.timeout = parsed_timeout if (math.isfinite(parsed_timeout) and parsed_timeout > 0) else 3.5
+        self._transport = transport
+
+    def _call_batch(self, query: str, documents: list[str]) -> list[float]:
+        import httpx
+
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        payload = {"query": str(query), "documents": [str(doc) for doc in documents]}
+        client_kwargs: dict = {"timeout": self.timeout, "follow_redirects": False}
+        if self._transport is not None:
+            client_kwargs["transport"] = self._transport
+        with httpx.Client(**client_kwargs) as client:
+            resp = client.post(self.endpoint, json=payload, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+        if not isinstance(data, dict) or not isinstance(data.get("scores"), list):
+            raise ValueError("Phản hồi /rerank không hợp lệ: thiếu danh sách 'scores'.")
+        raw_scores = data["scores"]
+        if len(raw_scores) != len(documents):
+            raise ValueError(
+                f"Phản hồi /rerank lệch số lượng scores ({len(raw_scores)} != {len(documents)})."
+            )
+        scores: list[float] = []
+        for raw_val in raw_scores:
+            if isinstance(raw_val, bool):
+                raise ValueError("Phản hồi /rerank chứa giá trị boolean thay vì điểm số.")
+            val = float(raw_val)
+            if not math.isfinite(val):
+                raise ValueError("Phản hồi /rerank chứa giá trị NaN hoặc Inf.")
+            scores.append(val)
+        return scores
+
+    def predict(self, pairs: list[tuple[str, str]], show_progress_bar: bool = False) -> list[float]:
+        """Drop-in compatible with CrossEncoder.predict(pairs, show_progress_bar=False)."""
+        if not pairs:
+            return []
+        first_query = str(pairs[0][0])
+        if all(str(q) == first_query for q, _ in pairs):
+            return self._call_batch(first_query, [str(doc) for _, doc in pairs])
+
+        grouped: dict[str, list[tuple[int, str]]] = {}
+        for idx, (q, doc) in enumerate(pairs):
+            grouped.setdefault(str(q), []).append((idx, str(doc)))
+        out = [0.0] * len(pairs)
+        for q, items in grouped.items():
+            batch_scores = self._call_batch(q, [doc for _, doc in items])
+            for (orig_idx, _), sc in zip(items, batch_scores):
+                out[orig_idx] = sc
+        return out
+
 
 DEFAULT_SMOKE_QUERIES: list[tuple[str, str]] = [
     ("Mức phạt vi phạm hợp đồng thương mại tối đa 8%", "301"),
@@ -74,6 +519,13 @@ class LegalRAGEngine:
         self._bm25_tfs: list = []
         self._bm25_dfs: dict[str, int] = {}
         self._bm25_avgdl: float = 1.0
+        self._bm25_postings: dict[str, list[tuple[int, float]]] = {}
+        self._bm25_idfs: dict[str, float] = {}
+        self._bm25_folded_tfs: list = []
+        self._bm25_folded_dfs: dict[str, int] = {}
+        self._bm25_folded_avgdl: float = 1.0
+        self._bm25_folded_postings: dict[str, list[tuple[int, float]]] = {}
+        self._bm25_folded_idfs: dict[str, float] = {}
         self._query_emb_cache: "OrderedDict[str, np.ndarray]" = OrderedDict()
         self._query_emb_lock = threading.Lock()
         self._client: genai.Client | None = None
@@ -561,69 +1013,245 @@ class LegalRAGEngine:
         )
 
     @staticmethod
-    def _tokens(text: str) -> list[str]:
-        import re
-        return [w for w in re.findall(r"[\w%]+", str(text).lower()) if len(w) > 1]
+    def _tokens(text: str, *, expand_query: bool = False) -> list[str]:
+        norm = _expand_legal_query(text)[0] if expand_query else _normalize_vi_text(text)
+        raw_unigrams = _TOKEN_RE.findall(norm)
+        unigrams = [w for w in raw_unigrams if len(w) > 1]
+        compounds = _extract_compound_tokens(raw_unigrams, _VI_COMPOUNDS_EXACT)
+        return unigrams + compounds
+
+    @staticmethod
+    def _folded_tokens(text: str, *, expand_query: bool = False) -> list[str]:
+        norm = _expand_legal_query(text)[0] if expand_query else _normalize_vi_text(text)
+        folded = _fold_vi_accents(norm)
+        raw_unigrams = _TOKEN_RE.findall(folded)
+        unigrams = [w for w in raw_unigrams if len(w) > 1]
+        compounds = _extract_compound_tokens(raw_unigrams, _VI_COMPOUNDS_FOLDED)
+        return unigrams + compounds
 
     def _build_bm25_index(self) -> None:
-        """Tiền tính toán chỉ mục từ vựng BM25 1 lần trên RAM để tăng tốc Multi-Query RAG từ ~68ms xuống <2ms."""
-        from collections import Counter
+        """Tiền tính toán chỉ mục từ vựng BM25 2 kênh (có dấu + không dấu + cụm pháp lý) kèm inverted postings (<3ms p95)."""
         if not self.documents:
             self._bm25_tfs, self._bm25_dfs, self._bm25_avgdl = [], {}, 1.0
+            self._bm25_postings, self._bm25_idfs = {}, {}
+            self._bm25_folded_tfs, self._bm25_folded_dfs, self._bm25_folded_avgdl = [], {}, 1.0
+            self._bm25_folded_postings, self._bm25_folded_idfs = {}, {}
             return
-        corpus = [
-            self._tokens(" ".join(str(d.get(k, "")) for k in ("law_name", "article", "title", "content")))
-            for d in self.documents
-        ]
-        self._bm25_tfs = [(Counter(tokens), len(tokens)) for tokens in corpus]
-        self._bm25_dfs = dict(Counter(t for tokens in corpus for t in set(tokens)))
-        self._bm25_avgdl = sum(len(tokens) for tokens in corpus) / max(len(corpus), 1)
 
-    def _bm25_search(self, query: str, top_k: int = 10) -> list[dict]:
-        """BM25 lexical ranking (pre-indexed) preserving exact figures and legal terms."""
-        q_tokens = self._tokens(query)
-        if not q_tokens or not self.documents:
-            return []
-        if len(self._bm25_tfs) != len(self.documents):
-            self._build_bm25_index()
-        import math
-        n = len(self.documents)
-        avgdl = max(self._bm25_avgdl, 1.0)
-        dfs = self._bm25_dfs
-        q_terms = list(set(q_tokens))
         k1, b = 1.5, 0.75
         k1_plus_1 = k1 + 1.0
         one_minus_b = 1.0 - b
-        b_over_avgdl = b / avgdl
-        term_idfs = [(term, math.log(1.0 + (n - dfs.get(term, 0) + 0.5) / (dfs.get(term, 0) + 0.5))) for term in q_terms]
-        digit_terms = [term for term in q_terms if any(ch.isdigit() for ch in term)]
+        fold_cache: dict[str, str] = {}
 
-        scored = []
-        for idx, (tf, dl) in enumerate(self._bm25_tfs):
-            score = 0.0
-            dl_norm = k1 * (one_minus_b + b_over_avgdl * dl)
-            for term, idf in term_idfs:
-                freq = tf.get(term, 0)
-                if freq:
-                    score += idf * (freq * k1_plus_1) / (freq + dl_norm)
-            for term in digit_terms:
-                if term in tf:
-                    score += 1.5
+        def _fast_fold(tok: str) -> str:
+            cached = fold_cache.get(tok)
+            if cached is None:
+                cached = _fold_vi_accents(tok)
+                fold_cache[tok] = cached
+            return cached
+
+        exact_tfs: list[tuple[Counter, int]] = []
+        folded_tfs: list[tuple[Counter, int]] = []
+        exact_total_len = 0
+        folded_total_len = 0
+
+        for d in self.documents:
+            doc_text = " ".join(str(d.get(k, "")) for k in ("law_name", "article", "title", "content"))
+            exact_toks = self._tokens(doc_text)
+            # Fold exact tokens & exact compounds so folded index never emits accidental homonym compounds
+            folded_toks = [_fast_fold(tok) for tok in exact_toks]
+            exact_len = len(exact_toks)
+            folded_len = len(folded_toks)
+            exact_total_len += exact_len
+            folded_total_len += folded_len
+            exact_tfs.append((Counter(exact_toks), exact_len))
+            folded_tfs.append((Counter(folded_toks), folded_len))
+
+        n = len(self.documents)
+        doc_count = max(n, 1)
+        exact_avgdl = exact_total_len / doc_count
+        folded_avgdl = folded_total_len / doc_count
+
+        def _build_postings(
+            tfs_list: list[tuple[Counter, int]], avgdl: float
+        ) -> tuple[dict[str, list[tuple[int, float]]], dict[str, int], dict[str, float]]:
+            b_over_avgdl = b / max(avgdl, 1.0)
+            postings: dict[str, list[tuple[int, float]]] = defaultdict(list)
+            for idx, (tf, dl) in enumerate(tfs_list):
+                dl_norm = k1 * (one_minus_b + b_over_avgdl * dl)
+                for term, freq in tf.items():
+                    postings[term].append((idx, (freq * k1_plus_1) / (freq + dl_norm)))
+            postings_dict = dict(postings)
+            dfs = {term: len(plist) for term, plist in postings_dict.items()}
+            idfs = {term: math.log(1.0 + (n - df + 0.5) / (df + 0.5)) for term, df in dfs.items()}
+            return postings_dict, dfs, idfs
+
+        exact_postings, exact_dfs, exact_idfs = _build_postings(exact_tfs, exact_avgdl)
+        folded_postings, folded_dfs, folded_idfs = _build_postings(folded_tfs, folded_avgdl)
+
+        self._bm25_tfs = exact_tfs
+        self._bm25_dfs = exact_dfs
+        self._bm25_avgdl = exact_avgdl
+        self._bm25_postings = exact_postings
+        self._bm25_idfs = exact_idfs
+        self._bm25_folded_tfs = folded_tfs
+        self._bm25_folded_dfs = folded_dfs
+        self._bm25_folded_avgdl = folded_avgdl
+        self._bm25_folded_postings = folded_postings
+        self._bm25_folded_idfs = folded_idfs
+
+    def _bm25_search(self, query: str, top_k: int = 10) -> list[dict]:
+        """Dual-channel Vietnamese legal BM25 (exact accented + compound phrases + diacritic-free channel)."""
+        if not query or not str(query).strip() or not self.documents:
+            return []
+        if (
+            len(getattr(self, "_bm25_tfs", ())) != len(self.documents)
+            or getattr(self, "_bm25_postings", None) is None
+            or getattr(self, "_bm25_folded_postings", None) is None
+            or getattr(self, "_bm25_idfs", None) is None
+            or getattr(self, "_bm25_folded_idfs", None) is None
+        ):
+            self._build_bm25_index()
+
+        raw_norm = _normalize_vi_text(query)
+        has_diacritics = bool(_VI_DIACRITIC_RE.search(raw_norm))
+        expanded, additions = _expand_legal_query(raw_norm)
+
+        exact_raw = _TOKEN_RE.findall(expanded)
+        exact_q = list(
+            dict.fromkeys(
+                [w for w in exact_raw if len(w) > 1]
+                + _extract_compound_tokens(exact_raw, _VI_COMPOUNDS_EXACT)
+            )
+        )
+        folded_raw = _TOKEN_RE.findall(_fold_vi_accents(expanded))
+        folded_q = list(
+            dict.fromkeys(
+                [w for w in folded_raw if len(w) > 1]
+                + _extract_compound_tokens(folded_raw, _VI_COMPOUNDS_FOLDED)
+            )
+        )
+        if not exact_q and not folded_q:
+            return []
+
+        exact_postings = self._bm25_postings
+        exact_idfs = self._bm25_idfs
+        folded_postings = self._bm25_folded_postings
+        folded_idfs = self._bm25_folded_idfs
+        compound_boost = 1.30
+
+        if has_diacritics:
+            raw_tokens = [w for w in _TOKEN_RE.findall(raw_norm) if len(w) > 1]
+            exact_hits_ratio = (
+                sum(1 for t in raw_tokens if t in exact_postings) / len(raw_tokens)
+                if raw_tokens
+                else 1.0
+            )
+            w_exact = 1.0
+            # Keep exact accented ranking razor-sharp (0.30x folded) while lifting folded weight (0.55x)
+            # when a mixed-accent query has many unaccented terms missing from the exact index.
+            w_folded = 0.55 if exact_hits_ratio < 0.5 else 0.30
+            exact_terms = exact_q
+        else:
+            # Diacritic-free query: let the folded channel lead cleanly (avoiding accidental exact matches
+            # on raw unaccented syllables like 'ca', 'su') while preserving exact digits & expanded terms.
+            w_exact = 0.45
+            w_folded = 0.85
+            add_text = " ".join(additions)
+            add_tokens = self._tokens(add_text) if add_text else []
+            digit_terms = [t for t in exact_q if any(ch.isdigit() for ch in t)]
+            exact_terms = list(dict.fromkeys(add_tokens + digit_terms))
+
+        scores: dict[int, float] = defaultdict(float)
+
+        for term in exact_terms:
+            plist = exact_postings.get(term)
+            if not plist:
+                continue
+            idf = exact_idfs[term]
+            weight = (compound_boost if "_" in term else 1.0) * w_exact * idf
+            if any(ch.isdigit() for ch in term):
+                for idx, tf_w in plist:
+                    scores[idx] += weight * tf_w + 1.5
+            else:
+                for idx, tf_w in plist:
+                    scores[idx] += weight * tf_w
+
+        for term in folded_q:
+            plist = folded_postings.get(term)
+            if not plist:
+                continue
+            idf = folded_idfs[term]
+            weight = (compound_boost if "_" in term else 1.0) * w_folded * idf
+            for idx, tf_w in plist:
+                scores[idx] += weight * tf_w
+
+        if not scores:
+            return []
+
+        top_pairs = sorted(scores.items(), key=lambda pair: pair[1], reverse=True)[:top_k]
+        results: list[dict] = []
+        for idx, score in top_pairs:
             if score > 0:
                 item = dict(self.documents[idx])
                 item["bm25_score"] = float(score)
-                scored.append((score, item))
-        scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [item for _, item in scored[:top_k]]
+                results.append(item)
+        return results
+
+    @staticmethod
+    def _parse_reranker_timeout(env_var: str, default: float = 3.5) -> float:
+        raw_timeout = os.getenv(env_var, str(default)).strip()
+        try:
+            parsed = float(raw_timeout)
+            if not math.isfinite(parsed):
+                raise ValueError("non-finite timeout")
+            return max(0.5, min(parsed, 15.0))
+        except ValueError:
+            return default
 
     def _get_reranker(self):
-        """Load optional Vietnamese cross-encoder lazily; disable for this process on any load failure."""
-        if self._reranker is not None or self._reranker_unavailable:
-            return self._reranker
+        """Load optional Vietnamese cross-encoder lazily: Jina Cloud -> Cohere Cloud -> HF Service -> Local -> Weighted RRF."""
+        if getattr(self, "_reranker", None) is not None or getattr(self, "_reranker_unavailable", False):
+            return getattr(self, "_reranker", None)
         model_name = os.getenv("LEGAL_RERANKER_MODEL", "itdainb/vietnamese-cross-encoder").strip()
         if not model_name or model_name.lower() in {"off", "none", "disabled"}:
             self._reranker_unavailable = True
             return None
+
+        # 1. Production Cloud Reranker: Jina AI Multilingual (0 MB RAM, 10M free tokens, Vietnamese-native)
+        jina_key = os.getenv("JINA_API_KEY", "").strip().strip('"').strip("'")
+        if _is_valid_api_key(jina_key):
+            jina_model = os.getenv("JINA_RERANKER_MODEL", "jina-reranker-v2-base-multilingual").strip() or "jina-reranker-v2-base-multilingual"
+            self._reranker = JinaReranker(
+                api_key=jina_key,
+                model=jina_model,
+                timeout=self._parse_reranker_timeout("RERANKER_TIMEOUT", 3.5),
+            )
+            return self._reranker
+
+        # 2. Secondary Production Cloud Reranker: Cohere Multilingual Rerank v2 (0 MB RAM)
+        cohere_key = os.getenv("COHERE_API_KEY", "").strip().strip('"').strip("'")
+        if _is_valid_api_key(cohere_key):
+            cohere_model = os.getenv("COHERE_RERANKER_MODEL", "rerank-v3.5").strip() or "rerank-v3.5"
+            self._reranker = CohereReranker(
+                api_key=cohere_key,
+                model=cohere_model,
+                timeout=self._parse_reranker_timeout("RERANKER_TIMEOUT", 3.5),
+            )
+            return self._reranker
+
+        # 3. Optional Self-Hosted / On-Premise HF Microservice
+        hf_url = os.getenv("HF_AI_SERVICE_URL", "").strip()
+        hf_enabled = os.getenv("HF_RERANKER_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+        if hf_url and hf_enabled:
+            self._reranker = RemoteHFReranker(
+                service_url=hf_url,
+                token=os.getenv("HF_AI_SERVICE_TOKEN", "").strip() or None,
+                timeout=self._parse_reranker_timeout("HF_RERANKER_TIMEOUT", 3.5),
+            )
+            return self._reranker
+
+        # 4. Optional Local CrossEncoder (when sentence-transformers is installed)
         try:
             from sentence_transformers import CrossEncoder
             self._reranker = CrossEncoder(model_name, max_length=256, device=os.getenv("LEGAL_RERANKER_DEVICE") or None)
@@ -632,15 +1260,49 @@ class LegalRAGEngine:
             self._reranker_unavailable = True
         return self._reranker
 
+    def get_reranker_status(self) -> dict:
+        """Báo cáo trạng thái Cross-Encoder Reranker hiện hành cho /api/health (không kích hoạt tải model nặng)."""
+        model_name = os.getenv("LEGAL_RERANKER_MODEL", "itdainb/vietnamese-cross-encoder").strip()
+        if not model_name or model_name.lower() in {"off", "none", "disabled"}:
+            return {"enabled": False, "provider": "weighted-rrf", "model": None}
+        if _is_valid_api_key(os.getenv("JINA_API_KEY")):
+            return {
+                "enabled": True,
+                "provider": "jina-cloud",
+                "model": os.getenv("JINA_RERANKER_MODEL", "jina-reranker-v2-base-multilingual").strip() or "jina-reranker-v2-base-multilingual",
+            }
+        if _is_valid_api_key(os.getenv("COHERE_API_KEY")):
+            return {
+                "enabled": True,
+                "provider": "cohere-cloud",
+                "model": os.getenv("COHERE_RERANKER_MODEL", "rerank-v3.5").strip() or "rerank-v3.5",
+            }
+        hf_url = os.getenv("HF_AI_SERVICE_URL", "").strip()
+        hf_enabled = os.getenv("HF_RERANKER_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+        if hf_url and hf_enabled:
+            return {"enabled": True, "provider": "hf-remote", "model": hf_url}
+        if getattr(self, "_reranker", None) is not None:
+            return {"enabled": True, "provider": "local-cross-encoder", "model": model_name}
+        return {"enabled": False, "provider": "weighted-rrf", "model": None}
+
     @staticmethod
     def _rerank_candidates(query: str, candidates: list[dict], reranker) -> list[dict]:
+        if not candidates:
+            return []
         pairs = [(query[:1500], (item.get("full_text") or item.get("content") or "")[:3000]) for item in candidates]
         try:
             scores = reranker.predict(pairs, show_progress_bar=False)
+            if len(scores) != len(candidates):
+                raise ValueError(f"Reranker trả về {len(scores)} điểm cho {len(candidates)} ứng viên.")
             reranked = []
             for item, score in zip(candidates, scores):
+                if isinstance(score, bool):
+                    raise ValueError("Reranker trả về giá trị boolean không hợp lệ.")
+                val = float(score)
+                if not math.isfinite(val):
+                    raise ValueError("Reranker trả về giá trị điểm không hợp lệ (NaN/Inf).")
                 copy = dict(item)
-                copy["reranker_score"] = float(score)
+                copy["reranker_score"] = val
                 reranked.append(copy)
             return sorted(reranked, key=lambda item: item["reranker_score"], reverse=True)
         except Exception as e:

@@ -55,12 +55,130 @@ def is_mistral_ocr_enabled() -> bool:
     return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme"))
 
 
+def _is_ocr_image_enhance_enabled() -> bool:
+    """Cho phép bật/tắt tăng cường ảnh trước OCR qua OCR_IMAGE_ENHANCE (mặc định: true)."""
+    val = os.getenv("OCR_IMAGE_ENHANCE", "true").strip().lower()
+    return val not in {"0", "false", "no", "off"}
+
+
+def _to_white_bg_rgb(img):
+    """Chuyển đổi an toàn mọi hệ màu (RGBA/LA/PA/P/L/CMYK) sang nền trắng RGB trước khi tăng cường/nén JPEG."""
+    from PIL import Image
+
+    if img.mode in ("RGBA", "LA", "PA", "P"):
+        alpha_img = img.convert("RGBA")
+        bg = Image.new("RGB", alpha_img.size, (255, 255, 255))
+        bg.paste(alpha_img, mask=alpha_img.split()[-1])
+        return bg
+    if img.mode != "RGB":
+        return img.convert("RGB")
+    return img
+
+
+def _analyze_image_contrast(img) -> tuple[int, int, int, float, float, int, int, int]:
+    """Phân tích độ tương phản độ sáng (lo, hi, dynamic_range, stddev, mean, eff_lo, eff_hi, eff_range)."""
+    from PIL import ImageStat
+
+    gray = img.convert("L")
+    stat = ImageStat.Stat(gray)
+    lo, hi = int(stat.extrema[0][0]), int(stat.extrema[0][1])
+    dynamic_range = hi - lo
+    stddev = float(stat.stddev[0])
+    mean = float(stat.mean[0])
+
+    hist = gray.histogram()
+    total = sum(hist)
+    cut = int(total * 0.005)
+    acc = 0
+    eff_lo = lo
+    for idx, count in enumerate(hist):
+        acc += count
+        if acc > cut:
+            eff_lo = idx
+            break
+    acc = 0
+    eff_hi = hi
+    for idx in range(255, -1, -1):
+        acc += hist[idx]
+        if acc > cut:
+            eff_hi = idx
+            break
+    eff_range = max(0, eff_hi - eff_lo)
+    return lo, hi, dynamic_range, stddev, mean, eff_lo, eff_hi, eff_range
+
+
+def _needs_contrast_enhancement(
+    lo: int,
+    hi: int,
+    dynamic_range: int,
+    stddev: float,
+    mean: float,
+    eff_lo: int,
+    eff_range: int,
+    *,
+    strict_small: bool = False,
+) -> bool:
+    """Nhận diện ảnh chụp/scan bị mờ, thiếu sáng, chói lóa hoặc tương phản thấp mà không ảnh hưởng ảnh chụp màn hình sắc nét."""
+    if dynamic_range == 0:
+        return False
+    range_threshold = 190 if strict_small else 210
+    # Ảnh chụp màn hình kỹ thuật số nền trắng tinh + chữ đen sắc nét (kể cả khi chữ thưa < 0.5% pixel) -> giữ fast-path
+    if (
+        lo <= 20
+        and hi >= 245
+        and dynamic_range >= range_threshold
+        and mean >= 230.0
+        and (eff_range >= range_threshold or eff_lo >= 240)
+    ):
+        return False
+    if dynamic_range < range_threshold or eff_range < range_threshold:
+        return True
+    # Lệch vùng tối/chói lóa từ camera điện thoại (nền xám hoặc mực không đủ đen)
+    if lo > 35 or hi < 220 or mean < 110.0:
+        return True
+    if stddev < 40.0:
+        return True
+    return False
+
+
+def _enhance_document_image_for_ocr(img, *, resized: bool = False, _contrast_stats=None):
+    """
+    Tăng cường độ sắc nét dấu thanh tiếng Việt (ắ, ặ, ệ, ữ, ộ, ủ) cho ảnh hợp đồng chụp/scan mờ bằng Pillow:
+    - Phân tích dải động & độ lệch chuẩn độ sáng bằng PIL.ImageStat.
+    - Chỉ áp dụng autocontrast nhẹ (cutoff=0.5, tự fallback cutoff=0 khi chữ quá thưa) cho ảnh mờ/thiếu tương phản.
+    - Áp dụng UnsharpMask nhẹ (radius=1.1, percent=115, threshold=3) khi tăng tương phản hoặc sau khi thu nhỏ ảnh,
+      tránh tạo viền halo hay làm cháy ảnh chụp màn hình kỹ thuật số vốn đã sắc nét.
+    """
+    from PIL import ImageFilter, ImageOps
+
+    rgb_img = _to_white_bg_rgb(img)
+    stats = _contrast_stats if _contrast_stats is not None else _analyze_image_contrast(rgb_img)
+    lo, hi, dynamic_range, stddev, mean, eff_lo, eff_hi, eff_range = stats
+    if dynamic_range == 0:
+        return rgb_img
+
+    needs_contrast = _needs_contrast_enhancement(
+        lo, hi, dynamic_range, stddev, mean, eff_lo, eff_range, strict_small=False
+    )
+    out_img = rgb_img
+    if needs_contrast:
+        cutoff = 0.5 if eff_hi > eff_lo else 0
+        out_img = ImageOps.autocontrast(out_img, cutoff=cutoff)
+
+    if needs_contrast or resized:
+        out_img = out_img.filter(ImageFilter.UnsharpMask(radius=1.1, percent=115, threshold=3))
+
+    return out_img
+
+
 def _optimize_image_for_ocr(file_bytes: bytes, mime_type: str) -> tuple[bytes, str]:
     """
     Tối ưu ảnh chụp/scan độ phân giải cao trước khi gửi OCR:
     - Tự xoay đúng chiều theo EXIF (ảnh chụp điện thoại).
-    - Thu gọn cạnh dài nhất về <= 1600px (giữ sắc nét chữ tiếng Việt) và nén JPEG 86% nếu nhẹ hơn bản gốc.
-    Giảm dung lượng truyền tải 5-20 lần và cắt mạnh thời gian OCR Vision.
+    - Thu gọn cạnh dài nhất về <= 1600px (LANCZOS) và tăng cường độ tương phản/sắc nét dấu tiếng Việt cho bản scan mờ.
+    - Giữ fast-path nguyên bản cho ảnh nhỏ (<= 260KB, <= 1600px) đã sắc nét, đồng thời vẫn tăng cường ảnh nhỏ bị mờ/nhạt.
+    - Chuyển đổi an toàn RGBA/LA/P/L/CMYK sang nền trắng RGB trước khi nén JPEG 86%.
+    - Hỗ trợ tắt tăng cường ảnh qua biến môi trường OCR_IMAGE_ENHANCE=false.
     """
     if mime_type == "application/pdf":
         return file_bytes, mime_type
@@ -69,31 +187,52 @@ def _optimize_image_for_ocr(file_bytes: bytes, mime_type: str) -> tuple[bytes, s
     except ImportError:
         return file_bytes, mime_type
 
+    enhance_enabled = _is_ocr_image_enhance_enabled()
+
     try:
         with Image.open(io.BytesIO(file_bytes)) as img:
+            orientation = img.getexif().get(274, 1)
+            needs_exif_fix = orientation not in (None, 1)
             img = ImageOps.exif_transpose(img)
             w, h = img.size
             needs_resize = max(w, h) > _OCR_MAX_IMAGE_EDGE
-            if not needs_resize and len(file_bytes) <= 260_000:
-                return file_bytes, mime_type
+            is_large_bytes = len(file_bytes) > 260_000
+            is_faint_small = False
+            cached_stats = None
+
+            if not needs_resize and not is_large_bytes and not needs_exif_fix:
+                if not enhance_enabled:
+                    return file_bytes, mime_type
+                rgb_probe = _to_white_bg_rgb(img)
+                cached_stats = _analyze_image_contrast(rgb_probe)
+                lo, hi, dynamic_range, stddev, mean, eff_lo, _eff_hi, eff_range = cached_stats
+                is_faint_small = _needs_contrast_enhancement(
+                    lo, hi, dynamic_range, stddev, mean, eff_lo, eff_range, strict_small=True
+                )
+                if not is_faint_small:
+                    return file_bytes, mime_type
+                img = rgb_probe
 
             if needs_resize:
                 scale = _OCR_MAX_IMAGE_EDGE / float(max(w, h))
                 new_size = (max(1, int(round(w * scale))), max(1, int(round(h * scale))))
                 img = img.resize(new_size, Image.Resampling.LANCZOS)
+                cached_stats = None
 
-            if img.mode in ("RGBA", "LA", "P"):
-                bg = Image.new("RGB", img.size, (255, 255, 255))
-                alpha_img = img.convert("RGBA")
-                bg.paste(alpha_img, mask=alpha_img.split()[-1])
-                img = bg
-            elif img.mode != "RGB":
-                img = img.convert("RGB")
+            img = _to_white_bg_rgb(img)
+            was_enhanced = False
+            if enhance_enabled:
+                stats = cached_stats if cached_stats is not None else _analyze_image_contrast(img)
+                lo, hi, dynamic_range, stddev, mean, eff_lo, _eff_hi, eff_range = stats
+                was_enhanced = _needs_contrast_enhancement(
+                    lo, hi, dynamic_range, stddev, mean, eff_lo, eff_range, strict_small=False
+                )
+                img = _enhance_document_image_for_ocr(img, resized=needs_resize, _contrast_stats=stats)
 
             out = io.BytesIO()
             img.save(out, format="JPEG", quality=86, optimize=True)
             compressed = out.getvalue()
-            if needs_resize or len(compressed) < len(file_bytes):
+            if needs_resize or needs_exif_fix or is_faint_small or was_enhanced or len(compressed) < len(file_bytes):
                 return compressed, "image/jpeg"
     except Exception as exc:
         logger.debug("Bỏ qua nén ảnh trước OCR (%s), dùng ảnh gốc.", exc)
