@@ -330,6 +330,7 @@
     return raw
       .replace(/\s*\(Fast\)/i, '')
       .replace(/\s*\(Google Cloud\)/i, '')
+      .replace(/\s*\(NVIDIA NIM\)/i, '')
       .replace(/\s*\(Free\)/i, '')
       .replace(/\s*\(Local On-Prem\)/i, '')
       .trim();
@@ -3234,6 +3235,7 @@
         const integ = h.integrations || {};
         const pgv = integ.pgvector || {};
         const rrk = integ.reranker || {};
+        const nv = integ.nvidia_nim || {};
         const rrkLabel = rrk.provider === 'cohere-cloud'
           ? `Reranker: Cohere (${rrk.model || 'rerank-v5.0-pro'})`
           : rrk.provider === 'jina-cloud'
@@ -3265,6 +3267,9 @@
             <div style="grid-column:span 3;display:flex;flex-wrap:wrap;gap:8px;padding-top:2px;">
               ${pillBadge(pgvActive, pgvActive ? `Supabase pgvector (${pgv.rows || 0})` : 'Vector: In-Memory')}
               ${pillBadge(Boolean(rrk.enabled), rrkLabel)}
+              ${pillBadge(Boolean(nv.enabled), nv.enabled ? `NVIDIA NIM (${(nv.llm_models || []).length} Open-Weight)` : 'NVIDIA NIM: Off')}
+              ${pillBadge(Boolean(nv.safety_guard_enabled), nv.safety_guard_enabled ? 'Guardrail: Nemotron 8B + L1' : 'Guardrail: Regex L1')}
+              ${pillBadge(Boolean(nv.gliner_pii_enabled), nv.gliner_pii_enabled ? 'PII Vault v2 + GLiNER2' : 'PII Vault v2 (Local)')}
               ${pillBadge(Boolean(integ.langfuse_enabled), integ.langfuse_enabled ? 'Langfuse Tracing: Active' : 'Langfuse: Off')}
               ${pillBadge(Boolean(integ.sentry_enabled), integ.sentry_enabled ? 'Sentry Monitoring: Active' : 'Sentry: Off')}
               ${pillBadge(true, integ.mistral_ocr_enabled ? 'OCR: Mistral + Gemini Vision' : 'OCR: Gemini Vision')}

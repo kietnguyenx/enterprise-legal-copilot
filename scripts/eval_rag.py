@@ -177,12 +177,20 @@ def _validate_dataset(raw: dict, require_full: bool) -> tuple[list[tuple[str, st
     return parsed_questions, contracts
 
 
-def _benchmark_rag(engine, questions: list[tuple]) -> dict:
+def _benchmark_rag(
+    engine,
+    questions: list[tuple],
+    rerank_pace_sec: float = 0.0,
+    rerank_mode: str = "pro",
+) -> dict:
     methods = {"Dense-only": [], "BM25-only": [], "Hybrid (BM25 + Dense + RRF)": [], "Hybrid RRF + Reranker": []}
     latencies = {name: [] for name in methods}
-    reranker_active = engine._get_reranker() is not None
+    reranker = engine._get_reranker()
+    reranker_active = reranker is not None
+    reranker_status = engine.get_reranker_status() if hasattr(engine, "get_reranker_status") else {}
+    reranked_queries = 0
     expected: list[tuple[str, str | None]] = []
-    for entry in questions:
+    for idx, entry in enumerate(questions):
         query = entry[0]
         exp_art = entry[1]
         exp_law = entry[2] if len(entry) >= 3 else None
@@ -207,9 +215,21 @@ def _benchmark_rag(engine, questions: list[tuple]) -> dict:
         # Add real dense embedding latency so Hybrid p95 reflects true uncached end-to-end latency
         latencies["Hybrid (BM25 + Dense + RRF)"].append(hybrid_local_ms + (dense_ms or 0.0))
         methods["Hybrid (BM25 + Dense + RRF)"].append(hybrid)
+
+        if reranker_active and rerank_pace_sec > 0 and idx > 0:
+            time.sleep(rerank_pace_sec)
         start = time.perf_counter()
-        reranked = engine.retrieve_relevant_laws(query, top_k=5, apply_reranker=True)
+        reranked = engine.retrieve_relevant_laws(query, top_k=5, apply_reranker=True, rerank_mode=rerank_mode)
         rerank_local_ms = (time.perf_counter() - start) * 1000
+        # Retry once if an active cloud reranker silently fell back to RRF (e.g. HTTP 429 rate-limit burst)
+        if reranker_active and reranked and not any("reranker_score" in item for item in reranked):
+            cooldown = min(65.0, max(12.0, rerank_pace_sec * 2.5 if rerank_pace_sec > 0 else 15.0))
+            time.sleep(cooldown)
+            start = time.perf_counter()
+            reranked = engine.retrieve_relevant_laws(query, top_k=5, apply_reranker=True, rerank_mode=rerank_mode)
+            rerank_local_ms = (time.perf_counter() - start) * 1000
+        if any("reranker_score" in item for item in reranked):
+            reranked_queries += 1
         latencies["Hybrid RRF + Reranker"].append(rerank_local_ms + (dense_ms or 0.0))
         methods["Hybrid RRF + Reranker"].append(reranked)
     report = {}
@@ -221,6 +241,15 @@ def _benchmark_rag(engine, questions: list[tuple]) -> dict:
         metric["available"] = bool(values)
         if name == "Hybrid RRF + Reranker":
             metric["reranker_active"] = reranker_active
+            metric["reranker_provider"] = reranker_status.get("provider") if reranker_active else None
+            metric["reranker_model"] = (
+                reranker_status.get("fast_model")
+                if (reranker_active and rerank_mode == "fast" and reranker_status.get("fast_model"))
+                else (reranker_status.get("model") if reranker_active else None)
+            )
+            metric["rerank_mode"] = rerank_mode if reranker_active else None
+            metric["reranked_queries"] = reranked_queries
+            metric["total_queries"] = len(questions)
         report[name] = metric
     return report
 
@@ -500,7 +529,13 @@ def run_provider_comparison(
     return summary
 
 
-def run_benchmark(dataset_path: str | None = None, require_full: bool = False, output_path: str | None = None) -> dict:
+def run_benchmark(
+    dataset_path: str | None = None,
+    require_full: bool = False,
+    output_path: str | None = None,
+    rerank_pace_sec: float = 0.0,
+    rerank_mode: str = "pro",
+) -> dict:
     engine = get_rag_engine()
     questions = SMOKE_SET
     contracts = []
@@ -509,7 +544,7 @@ def run_benchmark(dataset_path: str | None = None, require_full: bool = False, o
         questions, contracts = _validate_dataset(raw, require_full)
     elif require_full:
         raise ValueError("--require-full cần --dataset")
-    rag = _benchmark_rag(engine, questions)
+    rag = _benchmark_rag(engine, questions, rerank_pace_sec=rerank_pace_sec, rerank_mode=rerank_mode)
     clause_report = _contract_metrics(contracts)
     pii_pass = 0
     for text, target, should_remain in PII_CASES:
@@ -563,6 +598,8 @@ if __name__ == "__main__":
     parser.add_argument("--min-recall5", type=float, default=0.90, help="Minimum BM25 Recall@5 threshold for --ci-gate")
     parser.add_argument("--compare-providers", action="store_true", help="Run A/B comparison across Gemini, OpenRouter Free, and Ollama Local")
     parser.add_argument("--models", help="Comma-separated model IDs for --compare-providers")
+    parser.add_argument("--rerank-pace-sec", type=float, default=0.0, help="Delay (seconds) between cloud reranker queries (e.g. 6.2 for Cohere Trial 10 RPM)")
+    parser.add_argument("--rerank-mode", choices=["pro", "fast"], default="pro", help="Adaptive reranker tier for Cohere (pro or fast)")
     parser.add_argument("--output", help="Optional path to save the metrics report as JSON")
     args = parser.parse_args()
     if args.ci_gate:
@@ -571,4 +608,10 @@ if __name__ == "__main__":
         model_list = [m.strip() for m in args.models.split(",") if m.strip()] if args.models else None
         run_provider_comparison(models=model_list, output_path=args.output)
     else:
-        run_benchmark(args.dataset, args.require_full, args.output)
+        run_benchmark(
+            args.dataset,
+            args.require_full,
+            args.output,
+            rerank_pace_sec=args.rerank_pace_sec,
+            rerank_mode=args.rerank_mode,
+        )

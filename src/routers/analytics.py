@@ -9,12 +9,12 @@ from src.auth import AuthUser, get_current_user, require_admin
 from src.database import check_db_health, db_upsert_user, db_get_user_by_email
 from src.email_validator import validate_email_address
 from src.legal_kb import get_rag_engine
-from src.llm import check_ollama_status
+from src.llm import check_ollama_status, get_nvidia_status
 from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry, is_langfuse_enabled
 from src.ingestion import is_mistral_ocr_enabled
 from src.pgvector_store import get_pgvector_status
-from src.config import MODELS, has_openrouter_key, is_production_env
+from src.config import MODELS, has_nvidia_key, has_openrouter_key, is_production_env
 from src.routers.audit import get_guest_remaining_uses, GUEST_FREE_LIMIT
 
 router = APIRouter(tags=["Analytics & Observability"])
@@ -116,6 +116,7 @@ async def health_check(user: AuthUser = Depends(get_current_user)):
             "sentry_enabled": sentry_active,
             "mistral_ocr_enabled": is_mistral_ocr_enabled(),
             "reranker": rag_engine.get_reranker_status(),
+            "nvidia_nim": get_nvidia_status(),
             "pgvector": pgvec_status,
         },
     }
@@ -151,8 +152,9 @@ def api_clear_cache(_admin: AuthUser = Depends(require_admin)):
 
 @router.get("/api/models")
 def list_models():
-    """Danh sách các model hiển thị trên UI (Gemini + OpenRouter + Qwen Local; Cohere chạy ngầm phía backend cho RAG Rerank & Failover)"""
+    """Danh sách các model hiển thị trên UI (Gemini + NVIDIA NIM Open-Weight + OpenRouter + Qwen Local; Cohere & Guardrail/GLiNER2 chạy ngầm backend)"""
     ollama_ready = check_ollama_status()
+    nvidia_ready = has_nvidia_key()
     openrouter_ready = has_openrouter_key()
     result = []
     for m in MODELS:
@@ -160,6 +162,8 @@ def list_models():
         prov = item.get("provider")
         if prov == "ollama":
             item["available"] = ollama_ready
+        elif prov == "nvidia":
+            item["available"] = nvidia_ready
         elif prov == "openrouter":
             item["available"] = openrouter_ready
         else:

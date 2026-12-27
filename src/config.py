@@ -37,6 +37,15 @@ def has_cohere_key() -> bool:
     return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme", "dummy"))
 
 
+def has_nvidia_key() -> bool:
+    """Kiểm tra NVIDIA_API_KEY hợp lệ (mở khóa NVIDIA NIM: Qwen 4 35B, Kimi K3.1 Pro, GLM 5.3 Flash + Nemotron Guard + GLiNER2-PII)."""
+    key = os.getenv("NVIDIA_API_KEY", "").strip().strip('"').strip("'")
+    if not key:
+        load_dotenv(override=False)
+        key = os.getenv("NVIDIA_API_KEY", "").strip().strip('"').strip("'")
+    return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme", "dummy"))
+
+
 def is_production_env() -> bool:
     """Kiểm tra môi trường Production thống nhất cho cả Render (RENDER) và Docker (ENV / ENVIRONMENT)."""
     return bool(
@@ -49,6 +58,12 @@ COHERE_MODELS = [
     {"id": "command-a-plus-05-2026", "label": "Cohere Command A+ (Backend Failover)", "provider": "cohere"},
     {"id": "command-a-03-2025", "label": "Cohere Command A (Backend Failover)", "provider": "cohere"},
 ]
+# Frontier Open-Weight LLMs via NVIDIA NIM (0 MB RAM on Render, ~40 RPM Free Tier, no credit card)
+NVIDIA_MODELS = [
+    {"id": "qwen/qwen4-35b-a3b", "label": "Qwen 4 35B MoE (NVIDIA NIM)", "provider": "nvidia"},
+    {"id": "moonshotai/kimi-k3.1-pro", "label": "Kimi K3.1 Pro (NVIDIA NIM)", "provider": "nvidia"},
+    {"id": "z-ai/glm-5.3-flash", "label": "GLM 5.3 Flash (NVIDIA NIM)", "provider": "nvidia"},
+]
 OPENROUTER_MODELS = [
     {"id": "google/gemma-4-31b-it:free", "label": "Gemma 4 31B (Free)", "provider": "openrouter"},
     {"id": "openrouter/free", "label": "OpenRouter Auto (Free)", "provider": "openrouter"},
@@ -57,7 +72,7 @@ MODELS = [
     {"id": "gemini-3.5-flash-lite", "label": "✦ Gemini 3.5 Flash Lite (Fast)", "provider": "gemini"},
     {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Google Cloud)", "provider": "gemini"},
     {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "provider": "gemini"},
-] + OPENROUTER_MODELS + [
+] + NVIDIA_MODELS + OPENROUTER_MODELS + [
     {"id": "ollama:qwen3.5", "label": "✦ Qwen 3.5 (Local On-Prem)", "provider": "ollama"},
 ]
 MODEL_IDS = {m["id"] for m in MODELS}

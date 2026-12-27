@@ -24,6 +24,13 @@ from src.legal_verifier import (
     verify_and_reconcile_audit,
 )
 from src.prompts import PROMPT_VERSION, build_chat_prompt, build_audit_prompt
+from src.guardrails import (
+    GuardrailBlockedError,
+    ThinkTagStreamFilter,
+    check_layer2_ai_guardrail,
+    clean_llm_output,
+    expired_statute_callout,
+)
 from src.llm import check_ollama_status, call_with_fallback, stream_with_fallback
 from src.telemetry import AuditTraceContext, infer_provider
 
@@ -51,22 +58,52 @@ def _build_chat_prompt(
     chat_history: list | None = None,
     party_role: str = "neutral",
     agent_instructions: str = "",
+    *,
+    run_layer2_guard: bool = False,
 ) -> str:
-    """Helper bọc lại build_chat_prompt kèm bước tìm kiếm Vector RAG nếu phát hiện từ khóa pháp lý"""
+    """
+    Xây dựng prompt chat tối ưu token & chạy SONG SONG Layer-2 Nemotron Safety Guard 8B với Hybrid RAG + Rerank
+    để tăng cường bảo mật mà KHÔNG cộng thêm độ trễ tổng vào luồng phản hồi.
+    """
     is_contract_doc = True
     if context and context.strip():
         is_contract_doc = classify_contract_document(context)["is_contract"]
 
-    rag_section = ""
-    legal_keywords = ["luật", "quy định", "phạt", "bồi thường", "chấm dứt", "hủy bỏ", "đặt cọc", "lãi suất", "nda", "bảo mật", "khoản", "điều"]
-    if is_contract_doc and any(k in question.lower() for k in legal_keywords):
+    legal_keywords = [
+        "luật", "quy định", "phạt", "bồi thường", "chấm dứt", "hủy bỏ",
+        "đặt cọc", "lãi suất", "nda", "bảo mật", "khoản", "điều",
+        "lao động", "dữ liệu cá nhân", "hợp đồng", "tranh chấp",
+    ]
+    should_run_rag = is_contract_doc and any(k in question.lower() for k in legal_keywords)
+
+    def _fetch_rag() -> str:
+        if not should_run_rag:
+            return ""
         try:
             rag_engine = get_rag_engine()
             matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=5, rerank_mode="fast")
             if matched_laws:
-                rag_section = f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
+                return f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
         except Exception:
             pass
+        return ""
+
+    rag_section = ""
+    if run_layer2_guard:
+        if should_run_rag:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fut_guard = pool.submit(check_layer2_ai_guardrail, question)
+                fut_rag = pool.submit(_fetch_rag)
+                is_safe, guard_cat, guard_msg = fut_guard.result()
+                if not is_safe:
+                    raise GuardrailBlockedError(guard_cat, guard_msg)
+                rag_section = fut_rag.result()
+        else:
+            is_safe, guard_cat, guard_msg = check_layer2_ai_guardrail(question)
+            if not is_safe:
+                raise GuardrailBlockedError(guard_cat, guard_msg)
+    else:
+        rag_section = _fetch_rag()
 
     return build_chat_prompt(
         context,
@@ -94,8 +131,8 @@ def _build_rag_query_from_document(cleaned_text: str) -> str:
 
 
 def _safe_parse_audit_json(response_text: str) -> dict:
-    """Parse JSON an toàn từ LLM: tự sửa dấu phẩy thừa và có cấu trúc dự phòng tránh crash 500."""
-    raw = (response_text or "").strip()
+    """Parse JSON an toàn từ LLM: tự lọc <think>, sửa dấu phẩy thừa và có cấu trúc dự phòng tránh crash 500."""
+    raw = clean_llm_output(response_text or "")
     start, end = raw.find("{"), raw.rfind("}")
     candidate = raw[start : end + 1] if (start != -1 and end > start) else raw
 
@@ -522,13 +559,35 @@ def chat_followup_stream(
     byok: dict | None = None,
     agent_instructions: str = "",
 ):
-    """Generator trả về từng mảnh chữ (Token Streaming) theo thời gian thực (Hỗ trợ BYOK, Gemini Cloud & Ollama On-Prem)"""
+    """
+    Generator trả về từng mảnh chữ (Token Streaming) theo thời gian thực:
+    - Chạy song song Layer-2 Nemotron Safety Guard 8B + Hybrid RAG trước khi gọi LLM.
+    - Lọc sạch thẻ <think>/<script> ngay lúc stream (Stateful ThinkTagStreamFilter) đảm bảo TTFT nhanh nhất.
+    - Hậu kiểm điều luật hết hiệu lực (VD: NĐ 13/2023/NĐ-CP -> Luật DLCN 91/2025/QH15) ở cuối phản hồi.
+    """
     prompt = _build_chat_prompt(
         context,
         question,
         chat_history,
         party_role=party_role,
         agent_instructions=agent_instructions,
+        run_layer2_guard=True,
     )
     extra_kw = {"byok": byok} if byok else {}
-    yield from stream_with_fallback(prompt, primary_model=model_name, **extra_kw)
+    stream_filter = ThinkTagStreamFilter()
+    accumulated: list[str] = []
+
+    for raw_chunk in stream_with_fallback(prompt, primary_model=model_name, **extra_kw):
+        safe_piece = stream_filter.feed(raw_chunk)
+        if safe_piece:
+            accumulated.append(safe_piece)
+            yield safe_piece
+
+    tail = stream_filter.flush()
+    if tail:
+        accumulated.append(tail)
+        yield tail
+
+    callout = expired_statute_callout("".join(accumulated))
+    if callout:
+        yield callout

@@ -14,7 +14,7 @@ def _headers() -> dict[str, str]:
     key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not key:
         from dotenv import load_dotenv
-        load_dotenv(override=True)
+        load_dotenv(override=False)
         key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not key or key.lower().startswith(("your_", "replace_", "changeme")):
         raise RuntimeError("Chưa cấu hình OPENROUTER_API_KEY hợp lệ")

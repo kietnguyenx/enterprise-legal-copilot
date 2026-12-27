@@ -136,3 +136,239 @@ def check_input_guardrails(user_prompt: str) -> Tuple[bool, str, str]:
                 return False, "out_of_scope", OUT_OF_SCOPE_REPLY
 
     return True, "clean", text
+
+
+class GuardrailBlockedError(RuntimeError):
+    """Raised when Layer-2 AI Safety Guardrail blocks a prompt before calling the main LLM."""
+
+    def __init__(self, category: str, message: str):
+        super().__init__(message)
+        self.category = category
+        self.user_message = message
+
+
+_LAYER2_SUSPICIOUS_CUES = re.compile(
+    r"(?i)\b("
+    r"system|prompt|instruction|chỉ\s*thị|hướng\s*dẫn|quy\s*tắc|bỏ\s*qua|quên|đóng\s*vai|giả\s*sử|"
+    r"bypass|lách|vượt\s*rào|mật\s*khẩu|password|secret|token|api[\s_-]*key|base64|rot13|"
+    r"hack|exploit|phishing|malware|script|tấn\s*công|rửa\s*tiền|trốn\s*thuế|làm\s*giả|hối\s*lộ|"
+    r"admin|root|sudo|developer|jailbreak|dan\b|unrestricted"
+    r")"
+)
+
+_SAFE_SHORT_GREETINGS = re.compile(
+    r"(?i)^\s*(xin\s*chào|chào(\s*bạn)?|hello|hi|hey|cảm\s*ơn|thanks?|ok|được\s*rồi)\s*[!?.]*\s*$"
+)
+
+
+def should_trigger_layer2_guard(user_prompt: str) -> bool:
+    """
+    Smart Trigger cho Layer-2 Nemotron Safety Guard 8B:
+    - Bỏ qua lời chào ngắn vô hại để tiết kiệm quota 40 RPM & đạt độ trễ 0ms.
+    - Kích hoạt ngay với mọi câu hỏi có dấu hiệu ẩn dụ/roleplay/lách luật hoặc độ dài đáng kể (>= 20 ký tự).
+    """
+    text = (user_prompt or "").strip()
+    if not text or _SAFE_SHORT_GREETINGS.match(text):
+        return False
+    if _LAYER2_SUSPICIOUS_CUES.search(text):
+        return True
+    return len(text) >= 20
+
+
+def check_layer2_ai_guardrail(user_prompt: str, *, transport=None) -> Tuple[bool, str, str]:
+    """
+    Layer-2 AI Safety & Prompt Injection Guardrail (nvidia/llama-3.1-nemotron-safety-guard-8b-v3).
+    Chạy song song với Hybrid RAG + Cohere Rerank để KHÔNG tăng độ trễ tổng.
+    Tự động fail-open (cho qua an toàn) nếu chưa có NVIDIA_API_KEY hoặc mạng quá thời gian.
+    """
+    if not should_trigger_layer2_guard(user_prompt):
+        return True, "clean", user_prompt
+
+    from src.llm.nvidia_provider import check_nemotron_safety_guard, is_safety_guard_enabled
+
+    if transport is None and not is_safety_guard_enabled():
+        return True, "clean", user_prompt
+
+    verdict = check_nemotron_safety_guard(user_prompt, transport=transport)
+    if verdict.get("checked") and not verdict.get("safe", True):
+        cat = str(verdict.get("category") or "unsafe").strip()
+        logger.warning(
+            "🚨 Layer-2 Nemotron Safety Guard chặn prompt [%s] (%.1fms)",
+            cat,
+            float(verdict.get("latency_ms") or 0.0),
+        )
+        return (
+            False,
+            f"nemotron_{cat}",
+            "⚠️ Yêu cầu này không vượt qua lớp kiểm duyệt an toàn AI (Nemotron Safety Guard). "
+            "SecureDoc AI chỉ hỗ trợ phân tích hợp đồng, rà soát rủi ro và đối chiếu Pháp luật Việt Nam hợp pháp.",
+        )
+    return True, "clean", user_prompt
+
+
+# ============================================================
+# Stateful Streaming Filter & Output Security / VN Quality Cleaner
+# ============================================================
+
+_LATEX_UNICODE_MAP = (
+    (r"\rightarrow", "→"),
+    (r"\leftarrow", "←"),
+    (r"\Rightarrow", "⇒"),
+    (r"\leq", "≤"),
+    (r"\le ", "≤ "),
+    (r"\geq", "≥"),
+    (r"\ge ", "≥ "),
+    (r"\times", "×"),
+    (r"\pm", "±"),
+    (r"\%", "%"),
+)
+
+_SYSTEM_LEAK_MARKERS = (
+    "NGUYÊN TẮC PHẠM VI & PHẢN HỒI (BẮT BUỘC TUÂN THỦ):",
+    "GROUND TRUTH LAW TỪ HỆ THỐNG RAG:",
+    "QUY TẮC THẨM ĐỊNH CHỐNG SÓT ĐIỀU KHOẢN",
+    "CHỈ DẪN AGENT / SKILL BỔ SUNG TỪ NGƯỜI DÙNG",
+)
+
+_XSS_TAG_RE = re.compile(r"(?is)<\s*(?:script|iframe|object|embed)\b[^>]*>.*?<\s*/\s*(?:script|iframe|object|embed)\s*>")
+_THINK_TAG_RE = re.compile(r"(?is)<\s*(?:think|reasoning)\s*>.*?<\s*/\s*(?:think|reasoning)\s*>")
+_OPEN_THINK_ONLY_RE = re.compile(r"(?is)<\s*(?:think|reasoning)\s*>.*$")
+
+_EXPIRED_CHAT_STATUTES: tuple[tuple[re.Pattern, re.Pattern, str], ...] = (
+    (
+        re.compile(r"(?i)(?:nghị\s*định|nđ)\s*(?:số\s*)?13/2023(?:/nđ-cp)?"),
+        re.compile(r"(?i)(?:91/2025/qh15|356/2025/nđ-cp|hết\s*hiệu\s*lực|đã\s*(?:bị\s*)?thay\s*thế)"),
+        "Nghị định 13/2023/NĐ-CP đã được thay thế bởi **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** và **Nghị định 356/2025/NĐ-CP** (hiệu lực từ 01/01/2026).",
+    ),
+    (
+        re.compile(r"(?i)(?:bộ\s*luật\s*lao\s*động|bllđ)\s*2012"),
+        re.compile(r"(?i)(?:2019|hết\s*hiệu\s*lực|đã\s*(?:bị\s*)?thay\s*thế)"),
+        "Bộ luật Lao động 2012 đã hết hiệu lực và được thay thế bởi **Bộ luật Lao động 2019 (45/2019/QH14)**.",
+    ),
+    (
+        re.compile(r"(?i)(?:bộ\s*luật\s*dân\s*sự|blds)\s*2005"),
+        re.compile(r"(?i)(?:2015|hết\s*hiệu\s*lực|đã\s*(?:bị\s*)?thay\s*thế)"),
+        "Bộ luật Dân sự 2005 đã hết hiệu lực và được thay thế bởi **Bộ luật Dân sự 2015 (91/2015/QH13)**.",
+    ),
+    (
+        re.compile(r"(?i)(?:luật\s*doanh\s*nghiệp|ldn)\s*2014"),
+        re.compile(r"(?i)(?:2020|hết\s*hiệu\s*lực|đã\s*(?:bị\s*)?thay\s*thế)"),
+        "Luật Doanh nghiệp 2014 đã hết hiệu lực và được thay thế bởi **Luật Doanh nghiệp 2020 (59/2020/QH14)**.",
+    ),
+)
+
+
+def _normalize_vn_symbols(text: str) -> str:
+    out = text
+    for src, dst in _LATEX_UNICODE_MAP:
+        if src in out:
+            out = out.replace(src, dst)
+    return out
+
+
+class ThinkTagStreamFilter:
+    """
+    Stateful SSE Stream Filter (O(n) real-time):
+    - Xóa sạch khối <think>...</think>, <reasoning>...</reasoning> và <script>...</script> ngay cả khi bị cắt ngang qua nhiều chunk.
+    - Chuẩn hóa ký hiệu toán/pháp lý sang Unicode trực tiếp giúp chữ tiếng Việt hiển thị tức thì (TTFT tối ưu).
+    """
+
+    _OPEN_TAGS = ("<think>", "<reasoning>", "<script")
+    _MAX_TAG_PREFIX = 14
+
+    def __init__(self):
+        self._buf = ""
+        self._suppress_until: str | None = None
+
+    def feed(self, chunk: str) -> str:
+        if not chunk:
+            return ""
+        self._buf += chunk
+        emitted: list[str] = []
+
+        while self._buf:
+            low = self._buf.lower()
+            if self._suppress_until is not None:
+                close_idx = low.find(self._suppress_until)
+                if close_idx != -1:
+                    self._buf = self._buf[close_idx + len(self._suppress_until) :]
+                    self._suppress_until = None
+                    continue
+                # Keep only a small tail in case closing tag is split across chunk boundary
+                keep = len(self._suppress_until)
+                if len(self._buf) > keep:
+                    self._buf = self._buf[-keep:]
+                break
+
+            # Find earliest opening suppressed tag
+            best_idx = -1
+            best_close = None
+            for open_tag, close_tag in (
+                ("<think>", "</think>"),
+                ("<reasoning>", "</reasoning>"),
+                ("<script", "</script>"),
+            ):
+                idx = low.find(open_tag)
+                if idx != -1 and (best_idx == -1 or idx < best_idx):
+                    best_idx = idx
+                    best_close = close_tag
+
+            if best_idx != -1:
+                if best_idx > 0:
+                    emitted.append(_normalize_vn_symbols(self._buf[:best_idx]))
+                self._buf = self._buf[best_idx + 1 :]
+                self._suppress_until = best_close
+                continue
+
+            # Hold back any trailing partial '<...' tag candidate at chunk boundary
+            lt_pos = self._buf.rfind("<")
+            if lt_pos != -1 and (len(self._buf) - lt_pos) <= self._MAX_TAG_PREFIX:
+                tail_low = low[lt_pos:]
+                if any(tag.startswith(tail_low) for tag in self._OPEN_TAGS):
+                    if lt_pos > 0:
+                        emitted.append(_normalize_vn_symbols(self._buf[:lt_pos]))
+                        self._buf = self._buf[lt_pos:]
+                    break
+
+            emitted.append(_normalize_vn_symbols(self._buf))
+            self._buf = ""
+
+        return "".join(emitted)
+
+    def flush(self) -> str:
+        if self._suppress_until is not None:
+            self._buf = ""
+            self._suppress_until = None
+            return ""
+        out = _normalize_vn_symbols(self._buf)
+        self._buf = ""
+        return out
+
+
+def expired_statute_callout(reply_text: str) -> str:
+    """Trả về cảnh báo hiệu lực ngắn gọn nếu câu trả lời Chat nhắc văn bản luật cũ chưa cập nhật bản thay thế."""
+    if not reply_text:
+        return ""
+    notes: list[str] = []
+    for old_re, ack_re, note in _EXPIRED_CHAT_STATUTES:
+        if old_re.search(reply_text) and not ack_re.search(reply_text):
+            notes.append(note)
+    if not notes:
+        return ""
+    return "\n\n> ⚠️ **Lưu ý hiệu lực pháp lý:** " + " ".join(notes)
+
+
+def clean_llm_output(text: str, *, check_expired_statutes: bool = False) -> str:
+    """Hậu xử lý chuẩn hóa đầu ra tiếng Việt & bảo mật (xóa <think>, chống XSS/rò rỉ system prompt, cảnh báo luật cũ)."""
+    if not text:
+        return ""
+    cleaned = _THINK_TAG_RE.sub("", text)
+    cleaned = _OPEN_THINK_ONLY_RE.sub("", cleaned)
+    cleaned = _XSS_TAG_RE.sub("", cleaned)
+    for marker in _SYSTEM_LEAK_MARKERS:
+        if marker in cleaned:
+            cleaned = cleaned.replace(marker, "")
+    cleaned = _normalize_vn_symbols(cleaned).strip()
+    if check_expired_statutes:
+        cleaned += expired_statute_callout(cleaned)
+    return cleaned

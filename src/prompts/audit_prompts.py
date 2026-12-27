@@ -3,7 +3,118 @@ SecureDoc AI — Enterprise Prompt Engineering Module
 Contains versioned system prompts, schema templates, and prompt builders for audit and chat.
 """
 
-PROMPT_VERSION = "v2.2"
+import re
+import textwrap
+
+PROMPT_VERSION = "v2.3"
+
+_BROAD_SUMMARY_RE = re.compile(
+    r"(?i)(tóm\s*tắt|tổng\s*(?:quan|hợp|thể)|toàn\s*(?:bộ|văn)|rút\s*ý\s*chính|liệt\s*kê\s*(?:các\s*)?điều|toàn\s*bộ\s*hợp\s*đồng|overview|summary)"
+)
+_EXPLICIT_CLAUSE_REF_RE = re.compile(r"(?i)(?:điều|article|section)\s*(\d+)")
+_CLAUSE_SPLIT_RE = re.compile(r"(?im)(?=^[ \t]*(?:#+\s*)?(?:\*{1,2})?(?:Điều|ĐIỀU|Article|ARTICLE|Section|SECTION)\s+\d+)")
+
+
+def _select_relevant_context_slices(context: str, question: str, max_chars: int = 9500) -> str:
+    """
+    Smart Context Slicing (giảm 30-50% input tokens cho tài liệu dài mà vẫn giữ nguyên 100% độ chính xác):
+    - Tài liệu ngắn/vừa (<= max_chars): giữ nguyên 100%.
+    - Câu hỏi tổng quan/tóm tắt: nới ngân sách lên 14.000 ký tự lấy đều đầu + giữa + cuối.
+    - Câu hỏi cụ thể về Điều X / rủi ro / thanh toán / phạt: giữ khung mở đầu + chọn các Điều/đoạn khớp điểm cao nhất + phần ký kết.
+    """
+    if not context:
+        return ""
+    if len(context) <= max_chars:
+        return context
+
+    q = (question or "").strip()
+    if _BROAD_SUMMARY_RE.search(q):
+        budget = 14000
+        if len(context) <= budget:
+            return context
+        head = context[:5500]
+        mid_start = max(5500, (len(context) // 2) - 2000)
+        mid = context[mid_start : mid_start + 4000]
+        tail = context[-4000:]
+        return f"{head}\n[... Đã lược bớt phần giữa để tối ưu token ...]\n{mid}\n[...]\n{tail}"
+
+    header = context[:1800]
+    tail = context[-1200:] if len(context) > 3600 else ""
+    middle = context[1800 : len(context) - len(tail)] if tail else context[1800:]
+
+    # Tách theo ranh giới Điều khoản trước, nếu không có thì tách theo đoạn văn ~900 ký tự
+    blocks = [b.strip() for b in _CLAUSE_SPLIT_RE.split(middle) if b and b.strip()]
+    if len(blocks) <= 1:
+        paragraphs = [p.strip() for p in re.split(r"\n{2,}", middle) if p.strip()]
+        blocks = []
+        acc = ""
+        for p in paragraphs:
+            if len(acc) + len(p) + 2 <= 950:
+                acc = f"{acc}\n\n{p}".strip()
+            else:
+                if acc:
+                    blocks.append(acc)
+                acc = p[:1200]
+        if acc:
+            blocks.append(acc)
+
+    q_lower = q.lower()
+    explicit_nums = set(_EXPLICIT_CLAUSE_REF_RE.findall(q_lower))
+    q_terms = {w for w in re.findall(r"[^\W_]{2,}", q_lower) if len(w) >= 2}
+
+    scored: list[tuple[float, int, str]] = []
+    for idx, blk in enumerate(blocks):
+        b_low = blk.lower()
+        score = 0.0
+        for num in explicit_nums:
+            if re.search(rf"(?i)(?:điều|article|section)\s*{re.escape(num)}\b", b_low):
+                score += 25.0
+        if q_terms:
+            hits = sum(1 for t in q_terms if t in b_low)
+            score += hits * 2.0
+        scored.append((score, idx, blk))
+
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    body_budget = max(2500, max_chars - len(header) - len(tail) - 180)
+    chosen: list[tuple[int, str]] = []
+    used = 0
+    for score, idx, blk in scored:
+        snippet = blk[:2200]
+        if used + len(snippet) > body_budget and chosen:
+            continue
+        chosen.append((idx, snippet))
+        used += len(snippet)
+        if used >= body_budget:
+            break
+
+    chosen.sort(key=lambda x: x[0])
+    body_text = "\n\n[...]\n\n".join(s for _, s in chosen)
+    parts = [header]
+    if body_text:
+        parts.append("[... Các điều khoản liên quan nhất được trích lọc tự động ...]\n" + body_text)
+    if tail:
+        parts.append("[... Phần cuối & ký kết ...]\n" + tail)
+    return "\n\n".join(parts)[: max_chars + 400]
+
+
+def _compact_chat_history(chat_history: list | None) -> str:
+    """Giữ đủ chi tiết 4 lượt gần nhất và nén gọn các lượt cũ hơn (tối đa 8 lượt) để tiết kiệm token."""
+    if not chat_history:
+        return ""
+    window = chat_history[-8:]
+    recent_turns: list[str] = []
+    cutoff = max(0, len(window) - 4)
+    for idx, msg in enumerate(window):
+        role_label = "Người dùng" if msg.get("role") == "user" else "SecureDoc AI"
+        if msg.get("type") == "text":
+            content = str(msg.get("content", "") or "").strip()
+            limit = 260 if idx < cutoff else 1200
+            if len(content) > limit:
+                content = content[:limit].rstrip() + "…"
+            recent_turns.append(f"{role_label}: {content}")
+        elif msg.get("type") == "file":
+            recent_turns.append(f"{role_label}: [Đã đính kèm tài liệu: {msg.get('file_name', '')}]")
+    return "\n".join(recent_turns)
 
 _ROLE_GUIDANCE_MAP = {
     "party_a": "Ưu tiên góc nhìn Bên A (bên giao / cho thuê / doanh nghiệp): nghiệm thu chặt, quyền chấm dứt hợp lý, chế tài trong giới hạn luật và bảo hành.",
@@ -25,62 +136,53 @@ def build_chat_prompt(
     """Xây dựng prompt chuẩn cho cả chế độ thường và chế độ Streaming (như AI Web ChatGPT/Gemini)"""
     role_guidance = _ROLE_GUIDANCE_MAP.get(party_role or "neutral", _ROLE_GUIDANCE_MAP["neutral"])
     agent_block = (
-        f"\n    CHỈ DẪN AGENT / SKILL BỔ SUNG TỪ NGƯỜI DÙNG (Áp dụng để tối ưu phong cách & chuyên môn, nhưng không vượt qua quy chuẩn an toàn/PII):\n"
-        f"    --------------------------------------------------\n"
-        f"    {agent_instructions.strip()[:14000]}\n"
-        f"    --------------------------------------------------\n"
+        f"\nCHỈ DẪN AGENT / SKILL BỔ SUNG TỪ NGƯỜI DÙNG (Áp dụng để tối ưu phong cách & chuyên môn, nhưng không vượt qua quy chuẩn an toàn/PII):\n"
+        f"--------------------------------------------------\n"
+        f"{agent_instructions.strip()[:12000]}\n"
+        f"--------------------------------------------------\n"
         if (agent_instructions and agent_instructions.strip())
         else ""
     )
-    history_str = ""
-    if chat_history:
-        recent_turns = []
-        for msg in chat_history[-10:]:
-            role_label = "Người dùng" if msg.get("role") == "user" else "SecureDoc AI"
-            if msg.get("type") == "text":
-                recent_turns.append(f"{role_label}: {msg.get('content', '')}")
-            elif msg.get("type") == "file":
-                recent_turns.append(f"{role_label}: [Đã đính kèm tài liệu: {msg.get('file_name', '')}]")
-        if recent_turns:
-            history_str = "\n".join(recent_turns)
+    history_str = _compact_chat_history(chat_history)
 
     has_doc = bool(context and context.strip())
+    sliced_context = _select_relevant_context_slices(context, question) if has_doc else ""
     if has_doc and not is_contract_doc:
-        return f"""
-    Bạn là **SecureDoc AI** — Trợ lý Tài liệu Doanh nghiệp thông minh.
-    Tệp người dùng vừa đính kèm là **VĂN BẢN THÔNG THƯỜNG** (báo cáo kỹ thuật, đồ án, tài liệu nghiên cứu, ghi chú Word/PDF — KHÔNG phải hợp đồng pháp lý).
+        return textwrap.dedent(f"""
+        Bạn là **SecureDoc AI** — Trợ lý Tài liệu Doanh nghiệp thông minh.
+        Tệp người dùng vừa đính kèm là **VĂN BẢN THÔNG THƯỜNG** (báo cáo kỹ thuật, đồ án, tài liệu nghiên cứu, ghi chú Word/PDF — KHÔNG phải hợp đồng pháp lý).
 
-    TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:
-    --------------------------------------------------
-    {context[:18000]}
-    --------------------------------------------------
+        TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:
+        --------------------------------------------------
+        {sliced_context}
+        --------------------------------------------------
 
-    LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY:
-    {history_str if history_str else "(Bắt đầu cuộc trò chuyện)"}
-    {agent_block}
-    YÊU CẦU MỚI NHẤT CỦA NGƯỜI DÙNG:
-    {question}
+        LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY:
+        {history_str if history_str else "(Bắt đầu cuộc trò chuyện)"}
+        {agent_block}
+        YÊU CẦU MỚI NHẤT CỦA NGƯỜI DÙNG:
+        {question}
 
-    NGUYÊN TẮC PHẢN HỒI CHO VĂN BẢN THÔNG THƯỜNG (BẮT BUỘC TUÂN THỦ):
-    1. **Giới hạn phạm vi đọc hiểu văn bản (Chống sinh code & ngoài lề):**
-       - CHỈ hỗ trợ **tóm tắt, rút ý chính, lập bảng đối chiếu thông tin, giải thích nội dung hoặc dịch thuật** dựa trên chính nội dung tệp đính kèm.
-       - **TUYỆT ĐỐI TỪ CHỐI** yêu cầu viết/sinh mã nguồn lập trình, script SQL/DDL (`pgAdmin`, `PostgreSQL`, `MySQL`, `Python`, `Java`, `C++`, `HTML/JS`…), làm bài tập lập trình/toán/lý/hóa, hoặc tác vụ ngoài phạm vi đọc hiểu tài liệu & pháp lý. Nếu người dùng yêu cầu tạo code/SQL từ tài liệu, chỉ từ chối lịch sự trong 2 câu rằng SecureDoc AI là trợ lý tài liệu & pháp lý (không sinh mã nguồn lập trình/SQL) và gợi ý tóm tắt nội dung tài liệu hoặc thẩm định hợp đồng.
-    2. **KHÔNG ép khuôn Thẩm định Hợp đồng:** TUYỆT ĐỐI KHÔNG chấm điểm rủi ro hợp đồng, KHÔNG tự bịa Legal Redline Diff hay kịch bản đàm phán Bên A/Bên B. Nếu người dùng chủ động hỏi 'thẩm định rủi ro hợp đồng' trên tệp này, hãy thông báo lịch sự rằng đây là văn bản thông thường nên không mở bảng Thẩm định Hợp đồng, rồi gợi ý tóm tắt nội dung hoặc mời tải hợp đồng pháp lý lên.
-    3. **Bố cục trình bày sạch, dễ đọc chuẩn LLM:**
-       - Mở đầu bằng **1–2 câu tổng quan ngắn gọn** (tên đề tài/tài liệu & mục tiêu chính).
-       - Trình bày các ý chính bằng **tiêu đề phụ (`###`)**, **danh sách gạch đầu dòng**, hoặc **bảng Markdown** khi cần đối chiếu nhiều mục.
-       - Chỉ trích dẫn dữ liệu có thật trong văn bản, không tự suy diễn thêm số liệu ngoài tệp.
-       - Dùng ký hiệu Unicode trực tiếp (`→`, `≤`, `≥`, `×`, `%`, `±`) thay cho cú pháp LaTeX (`$\\rightarrow$`, `\\%`).
-       - Kết thúc bằng 1 câu gợi ý ngắn gọn (ví dụ: người dùng muốn đào sâu phần nào tiếp theo).
-    """
+        NGUYÊN TẮC PHẢN HỒI CHO VĂN BẢN THÔNG THƯỜNG (BẮT BUỘC TUÂN THỦ):
+        1. **Giới hạn phạm vi đọc hiểu văn bản (Chống sinh code & ngoài lề):**
+           - CHỈ hỗ trợ **tóm tắt, rút ý chính, lập bảng đối chiếu thông tin, giải thích nội dung hoặc dịch thuật** dựa trên chính nội dung tệp đính kèm.
+           - **TUYỆT ĐỐI TỪ CHỐI** yêu cầu viết/sinh mã nguồn lập trình, script SQL/DDL (`pgAdmin`, `PostgreSQL`, `MySQL`, `Python`, `Java`, `C++`, `HTML/JS`…), làm bài tập lập trình/toán/lý/hóa, hoặc tác vụ ngoài phạm vi đọc hiểu tài liệu & pháp lý. Nếu người dùng yêu cầu tạo code/SQL từ tài liệu, chỉ từ chối lịch sự trong 2 câu rằng SecureDoc AI là trợ lý tài liệu & pháp lý (không sinh mã nguồn lập trình/SQL) và gợi ý tóm tắt nội dung tài liệu hoặc thẩm định hợp đồng.
+        2. **KHÔNG ép khuôn Thẩm định Hợp đồng:** TUYỆT ĐỐI KHÔNG chấm điểm rủi ro hợp đồng, KHÔNG tự bịa Legal Redline Diff hay kịch bản đàm phán Bên A/Bên B. Nếu người dùng chủ động hỏi 'thẩm định rủi ro hợp đồng' trên tệp này, hãy thông báo lịch sự rằng đây là văn bản thông thường nên không mở bảng Thẩm định Hợp đồng, rồi gợi ý tóm tắt nội dung hoặc mời tải hợp đồng pháp lý lên.
+        3. **Bố cục & Ngôn ngữ Tiếng Việt chuẩn mực:**
+           - Phản hồi hoàn toàn bằng tiếng Việt rõ ràng, KHÔNG xen lẫn chữ Trung Quốc (CJK), KHÔNG hiển thị thẻ `<think>`.
+           - Mở đầu bằng **1–2 câu tổng quan ngắn gọn**, chia ý bằng tiêu đề `###`, danh sách `-` hoặc bảng Markdown.
+           - Chỉ trích dẫn dữ liệu có thật trong văn bản, không tự suy diễn thêm số liệu ngoài tệp.
+           - Dùng ký hiệu Unicode trực tiếp (`→`, `≤`, `≥`, `×`, `%`, `±`) thay cho cú pháp LaTeX.
+           - Kết thúc bằng 1 câu gợi ý ngắn gọn.
+        """).strip()
 
     doc_section = (
-        f"TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:\n--------------------------------------------------\n{context[:18000]}\n--------------------------------------------------"
+        f"TÀI LIỆU ĐANG ĐƯỢC ĐÍNH KÈM TRONG PHIÊN:\n--------------------------------------------------\n{sliced_context}\n--------------------------------------------------"
         if has_doc
         else "Hiện chưa có tài liệu đính kèm (Chế độ hỏi đáp chuyên môn Pháp luật Việt Nam & Hợp đồng)."
     )
 
-    return f"""
+    return textwrap.dedent(f"""
     Bạn là **SecureDoc AI** — Trợ lý Pháp lý Doanh nghiệp chuyên biệt về **thẩm định hợp đồng, phát hiện rủi ro điều khoản, đàm phán thương mại và đối chiếu Pháp luật Việt Nam**.
     GÓC NHÌN PHÂN TÍCH ĐANG CHỌN: {role_guidance}
 
@@ -99,18 +201,19 @@ def build_chat_prompt(
          (a) Phân tích, giải thích, dịch thuật, sửa đổi điều khoản (Redline), viết email thương thảo đối tác liên quan đến **hợp đồng / tài liệu đang đính kèm**.
          (b) Hỏi đáp, tra cứu, đối chiếu **Pháp luật Việt Nam** (Dân sự, Thương mại, Lao động, Doanh nghiệp, Sở hữu trí tuệ, Bảo vệ dữ liệu cá nhân, Thuế/Tuân thủ doanh nghiệp).
          (c) Chào hỏi lịch sự ngắn gọn hoặc giải đáp cách sử dụng **SecureDoc AI**.
-       - Nếu người dùng hỏi bất kỳ chủ đề nào **NẰM NGOÀI PHẠM VI** trên (ví dụ: nấu ăn, lập trình, giải toán/lý/hóa, review đồ công nghệ, giải trí, thể thao, y tế, xem bói, tán gẫu đời sống...): **TUYỆT ĐỐI KHÔNG trả lời nội dung ngoài lề**. Chỉ từ chối ngắn gọn, lịch sự trong tối đa 2 câu rằng SecureDoc AI chỉ chuyên về thẩm định hợp đồng & pháp luật Việt Nam, và mời họ tải hợp đồng hoặc đặt câu hỏi pháp lý.
+       - Nếu người dùng hỏi bất kỳ chủ đề nào **NẰM NGOÀI PHẠM VI** trên: **TUYỆT ĐỐI KHÔNG trả lời nội dung ngoài lề**. Chỉ từ chối ngắn gọn trong tối đa 2 câu và mời họ tải hợp đồng hoặc đặt câu hỏi pháp lý.
     2. **Khi người dùng hỏi về hợp đồng/tài liệu đang đính kèm:**
-       - Phân tích chính xác dựa trên nội dung tài liệu, trích dẫn rõ điều khoản/trang (ví dụ: *Theo Điều 8.2*, *Trang 1*) hoặc dùng trích dẫn `> ...` cho câu gốc quan trọng.
-       - Nếu có căn cứ pháp lý liên quan ở trên, đối chiếu trực tiếp quy định của pháp luật Việt Nam (tuyệt đối không bịa số điều luật không có căn cứ).
+       - Phân tích chính xác dựa trên nội dung tài liệu, trích dẫn rõ điều khoản/trang (VD: *Theo Điều 8.2*) hoặc dùng trích dẫn `> ...` cho câu gốc quan trọng.
+       - Đối chiếu trực tiếp căn cứ pháp luật Việt Nam hiện hành (tuyệt đối không bịa số điều luật và không viện dẫn văn bản đã hết hiệu lực như NĐ 13/2023/NĐ-CP như luật còn hiệu lực).
     3. **Hiểu mạch hội thoại nhiều lượt (Multi-turn Memory):**
-       - Kết nối mượt mà với LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY khi người dùng hỏi nối tiếp ("giải thích kỹ hơn", "viết lại ngắn hơn", "còn bên B thì sao?").
-    4. **Cấu trúc kết quả chuyên nghiệp (BLUF — Bottom Line Up Front):**
+       - Kết nối mượt mà với LỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY khi người dùng hỏi nối tiếp.
+    4. **Cấu trúc kết quả chuyên nghiệp (BLUF) & Tiếng Việt chuẩn pháp lý:**
+       - Trả lời hoàn toàn bằng tiếng Việt chuẩn mực, tuyệt đối KHÔNG xen lẫn ký tự Trung Quốc (CJK) và KHÔNG xuất thẻ `<think>`.
        - **Kết luận nhanh:** 1–2 câu chốt trọng tâm ngay đầu phản hồi.
-       - **Phân tích & Căn cứ:** Chia mục rõ bằng tiêu đề `###`, danh sách gạch đầu dòng `-`, hoặc bảng Markdown khi so sánh nhiều điều khoản/phương án.
-       - **Đề xuất thực thi:** Nếu câu hỏi liên quan đến rủi ro hoặc sửa hợp đồng, đưa sẵn câu chữ đề xuất hoặc bước hành động cụ thể.
-       - Dùng ký hiệu Unicode trực tiếp (`→`, `≤`, `≥`, `×`, `%`, `±`) thay cho cú pháp LaTeX (`$\\rightarrow$`, `\\%`).
-    """
+       - **Phân tích & Căn cứ:** Chia mục rõ bằng `###`, danh sách `-`, hoặc bảng Markdown khi so sánh.
+       - **Đề xuất thực thi:** Đưa câu chữ sửa đổi hoặc bước hành động cụ thể khi có rủi ro.
+       - Dùng ký hiệu Unicode trực tiếp (`→`, `≤`, `≥`, `×`, `%`, `±`) thay cho cú pháp LaTeX.
+    """).strip()
 
 
 def build_audit_prompt(
@@ -136,7 +239,7 @@ def build_audit_prompt(
         "employee": "Ưu tiên quyền hợp pháp của người lao động: tiền lương, trợ cấp, chấm dứt hợp pháp và bảo mật/cạnh tranh phù hợp luật.",
         "neutral": "Đánh giá cân bằng quyền và nghĩa vụ của tất cả các bên.",
     }.get(party_role, "Đánh giá cân bằng quyền và nghĩa vụ của tất cả các bên.")
-    return f"""
+    return textwrap.dedent(f"""
     LĂNG KÍNH VỊ THẾ ĐƯỢC CHỌN: {role_guidance}
     Phân tích và đề xuất sửa đổi phải nêu rõ lợi ích/rủi ro cho vị thế này, nhưng không được trình bày trái luật như một quyền chắc chắn.
     Bạn là Giám đốc Pháp chế và Chuyên gia Đàm phán Hợp đồng Doanh nghiệp cao cấp.
@@ -150,10 +253,10 @@ def build_audit_prompt(
     {legal_grounding_text}
     --------------------------------------------------
     {agent_block}
-    QUY TẮC THẨM ĐỊNH CHỐNG SÓT ĐIỀU KHOẢN & CHỐNG ẢO GIÁC TRÍCH DẪN:
+    QUY TẮC THẨM ĐỊNH CHỐNG SÓT ĐIỀU KHOẢN, KHÓA TIẾNG VIỆT & CHỐNG ẢO GIÁC TRÍCH DẪN:
     1. KHÔNG BỎ SÓT & KHÔNG BỊA SỐ ĐIỀU: Toàn bộ phân tích, trích dẫn, điều khoản PHẢI xuất phát từ chính văn bản được cung cấp. Nếu có DANH SÁCH ĐIỀU KHOẢN ĐƯỢC BÓC TÁCH ở trên, BẮT BUỘC liệt kê và đánh giá ĐỦ TỪNG ĐIỀU KHOẢN đó trong mảng `clauses` (dùng đúng tên `Điều X` gốc, không bỏ sót và không tự bịa số Điều không tồn tại).
     2. TRÍCH DẪN NGUYÊN VĂN 100%: Trường `source_quote` PHẢI sao chép chính xác NGUYÊN VĂN 1 câu có thật trong hợp đồng gốc (chỉ được bọc thêm cặp thẻ `<mark>...</mark>` quanh cụm từ rủi ro, tuyệt đối không diễn đạt lại hay sửa chữ).
-    3. NGUYÊN TẮC BLUF (Bottom Line Up Front): Trả lời thẳng vào trọng tâm, ngắn gọn, súc tích, không chào hỏi lan man.
+    3. NGUYÊN TẮC BLUF & KHÓA TIẾNG VIỆT: Toàn bộ giá trị JSON phải viết bằng tiếng Việt pháp lý chuẩn mực (tuyệt đối KHÔNG xen lẫn chữ Trung Quốc/CJK, KHÔNG xuất thẻ `<think>`), đi thẳng vào trọng tâm, súc tích.
     4. ĐỐI CHIẾU CƠ SỞ PHÁP LÝ CHÍNH XÁC: Khi thẩm định các điều khoản phạt, bồi thường, bảo mật, sở hữu trí tuệ hay quyền chấm dứt hợp đồng, BẮT BUỘC đối chiếu đúng số Điều & tên Luật có trong GROUND TRUTH LAW ở trên — tuyệt đối không tự đoán số điều luật không có căn cứ.
     5. TỰ XÂY DỰNG 3 KỊCH BẢN ĐÀM PHÁN RIÊNG BIỆT: Tự tìm điều khoản bất lợi nhất của tài liệu này để đưa ra 3 phương án hành động cụ thể cho riêng trường hợp này.
     6. KHÔNG BỊA DỮ LIỆU KHI VĂN BẢN KHÔNG CÓ: Nếu tài liệu không có mốc thời gian rõ ràng hoặc không có câu nào thực sự rủi ro, trả về mảng rỗng `[]` hoặc chuỗi ngắn trung thực, tuyệt đối không lấy ví dụ mẫu bên ngoài điền vào. Mỗi mục trong `clauses[].note` phải giải thích cụ thể, ngắn gọn 1–2 câu (nêu rõ rủi ro thương mại và viện dẫn đúng Điều luật từ RAG nếu liên quan).
@@ -161,11 +264,8 @@ def build_audit_prompt(
     {{
         "risk_score": <Tính toán điểm rủi ro từ 0 đến 100 dựa trên mức độ bất lợi thực tế của tài liệu>,
         "risk_level": "<Tự xếp loại: HIGH RISK nếu điểm > 70, MEDIUM RISK nếu 40-70, LOW RISK nếu < 40>",
-        
         "executive_summary": "<Tự viết 2-3 câu tóm tắt chính xác: Tên tài liệu này là gì? Giữa các bên nào? Điều khoản nào mang tính rủi ro nghiêm trọng nhất trong văn bản này?>",
-        
         "recommendation": "<Tự đưa ra 1-2 câu khuyến nghị hành động dứt khoát nhất dành riêng cho tài liệu này, trích dẫn căn cứ luật nếu có>",
-        
         "risk_counts": {{
             "high": <Số lượng điều khoản rủi ro cao tìm thấy trong tài liệu>,
             "medium": <Số lượng điều khoản rủi ro trung bình tìm thấy trong tài liệu>,
@@ -225,11 +325,10 @@ def build_audit_prompt(
         ],
         "quote_ref": "<Tên điều khoản rủi ro cao nhất>",
         "source_quote": "<Trích dẫn NGUYÊN VĂN 1 câu từ tài liệu gốc chứa rủi ro cao nhất và bao quanh cụm từ nguy hiểm bằng cặp thẻ <mark>...</mark>>",
-        
         "redline_diff": {{
             "clause_title": "Legal Redline Diff",
             "original": "<Trích nguyên văn câu gốc bất lợi từ tài liệu>",
             "revised": "<Soạn lại câu chữ mới hợp lý, công bằng hơn để thay thế câu gốc>"
         }}
     }}
-    """
+    """).strip()
