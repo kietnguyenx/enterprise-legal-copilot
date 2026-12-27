@@ -587,6 +587,36 @@ def _cosine_similarity(vec: np.ndarray, matrix: np.ndarray) -> np.ndarray:
     return np.dot(matrix, vec) / (mat_norms * vec_norm)
 
 
+class _LocalOnnxCrossEncoder:
+    """Zero-optimum ONNX Runtime CPU Cross-Encoder (0 MB VRAM, works across transformers v4 & v5)."""
+
+    def __init__(self, model_dir: str, onnx_file: str = "model_quantized.onnx", max_length: int = 768):
+        import onnxruntime as ort
+        from transformers import AutoTokenizer
+
+        self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
+        self.max_length = max_length
+        onnx_path = Path(model_dir) / onnx_file
+        if not onnx_path.exists():
+            from huggingface_hub import hf_hub_download
+            onnx_path = Path(hf_hub_download(model_dir, onnx_file))
+        self.session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+        self.input_names = {inp.name for inp in self.session.get_inputs()}
+
+    def predict(self, pairs: list[tuple[str, str]], show_progress_bar: bool = False) -> list[float]:
+        if not pairs:
+            return []
+        qs = [p[0] for p in pairs]
+        ds = [p[1] for p in pairs]
+        enc = self.tokenizer(
+            qs, ds, padding=True, truncation=True, max_length=self.max_length, return_tensors="np"
+        )
+        feed = {k: np.asarray(v, dtype=np.int64) for k, v in enc.items() if k in self.input_names}
+        logits = self.session.run(None, feed)[0]
+        arr = np.asarray(logits, dtype=np.float32).reshape(-1)
+        return arr.tolist()
+
+
 class LegalRAGEngine:
     def __init__(self, laws_dir: Path = LAWS_DIR):
         self.laws_dir = Path(laws_dir)
@@ -1363,9 +1393,8 @@ class LegalRAGEngine:
             self._reranker = chain[0]
             return self._reranker
 
-        # 3. Optional Local CrossEncoder (PyTorch or ONNX INT8 CPU — 0 MB VRAM!)
+        # 3. Optional Local CrossEncoder (Pure ONNX Runtime CPU 0 MB VRAM or PyTorch)
         try:
-            from sentence_transformers import CrossEncoder
             try:
                 max_len = max(256, min(2048, int(os.getenv("LEGAL_RERANKER_MAX_LENGTH", "768"))))
             except ValueError:
@@ -1382,16 +1411,12 @@ class LegalRAGEngine:
             if use_onnx:
                 onnx_file = os.getenv("LEGAL_RERANKER_ONNX_FILE", "").strip() or quantized_file or "model_quantized.onnx"
                 try:
-                    self._reranker = CrossEncoder(
-                        model_name,
-                        max_length=max_len,
-                        backend="onnx",
-                        model_kwargs={"file_name": onnx_file, "provider": "CPUExecutionProvider"},
-                    )
+                    self._reranker = _LocalOnnxCrossEncoder(model_name, onnx_file=onnx_file, max_length=max_len)
                     self._reranker_is_onnx = True
                     return self._reranker
                 except Exception as onnx_err:
                     logging.warning("Không tải được ONNX Reranker (%s); thử fallback PyTorch CrossEncoder.", onnx_err)
+            from sentence_transformers import CrossEncoder
             self._reranker = CrossEncoder(model_name, max_length=max_len, device=os.getenv("LEGAL_RERANKER_DEVICE") or None)
             self._reranker_is_onnx = False
         except Exception as e:

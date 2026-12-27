@@ -837,8 +837,9 @@ def _get_onnx_pii_ner():
     _ONNX_NER_STATE["loaded_path"] = model_dir
     _ONNX_NER_STATE["failed"] = False
     try:
+        import json as _json
+        import onnxruntime as ort
         from transformers import AutoTokenizer
-        from optimum.onnxruntime import ORTModelForTokenClassification
 
         local_p = Path(model_dir)
         onnx_file = "model_quantized.onnx"
@@ -847,14 +848,18 @@ def _get_onnx_pii_ner():
                 if (local_p / cand).exists():
                     onnx_file = cand
                     break
+            onnx_path = local_p / onnx_file
+            cfg_path = local_p / "config.json"
+        else:
+            from huggingface_hub import hf_hub_download
+            onnx_path = Path(hf_hub_download(model_dir, onnx_file))
+            cfg_path = Path(hf_hub_download(model_dir, "config.json"))
         tok = AutoTokenizer.from_pretrained(model_dir, use_fast=False)
-        ort = ORTModelForTokenClassification.from_pretrained(
-            model_dir, file_name=onnx_file, provider="CPUExecutionProvider"
-        )
-        raw_id2label = getattr(ort.config, "id2label", {}) or {}
-        id2label = {int(k): str(v) for k, v in raw_id2label.items()}
-        _ONNX_NER_STATE.update({"tok": tok, "ort": ort, "id2label": id2label})
-        return tok, ort, id2label
+        sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+        cfg_data = _json.loads(cfg_path.read_text(encoding="utf-8"))
+        id2label = {int(k): str(v) for k, v in (cfg_data.get("id2label") or {}).items()}
+        _ONNX_NER_STATE.update({"tok": tok, "ort": sess, "id2label": id2label})
+        return tok, sess, id2label
     except Exception as e:
         logging.warning("Không tải được PhoBERT PII NER ONNX (%s); dùng PII Vault Regex v2.5.", e)
         _ONNX_NER_STATE["failed"] = True
@@ -862,16 +867,17 @@ def _get_onnx_pii_ner():
 
 
 def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
-    """Extract extra unanchored PERSON/ORG/ADDR spans via local PhoBERT ONNX INT8 CPU."""
+    """Extract extra unanchored PERSON/ORG/ADDR spans via local PhoBERT ONNX INT8 CPU (zero optimum)."""
     out: dict[str, list[tuple[int, int, str]]] = {"ADDR": [], "ORG": [], "PERSON": []}
     bundle = _get_onnx_pii_ner()
     if bundle is None or not text:
         return out
-    tok, ort, id2label = bundle
+    tok, sess, id2label = bundle
     try:
         import numpy as np
     except Exception:
         return out
+    input_names = {inp.name for inp in sess.get_inputs()}
 
     # Process line-by-line (PhoBERT max_len=256) so char offsets map cleanly back to original text
     offset = 0
@@ -901,11 +907,10 @@ def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
 
         arr_ids = np.array([input_ids], dtype=np.int64)
         arr_mask = np.ones_like(arr_ids, dtype=np.int64)
-        try:
-            import torch
-            logits = ort(input_ids=torch.from_numpy(arr_ids), attention_mask=torch.from_numpy(arr_mask)).logits[0].detach().cpu().numpy()
-        except Exception:
-            logits = ort(input_ids=arr_ids, attention_mask=arr_mask).logits[0]
+        feed = {"input_ids": arr_ids}
+        if "attention_mask" in input_names:
+            feed["attention_mask"] = arr_mask
+        logits = sess.run(None, feed)[0][0]
         preds = np.argmax(logits, axis=-1)
 
         cur_label: str | None = None
