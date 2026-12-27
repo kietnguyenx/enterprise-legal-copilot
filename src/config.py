@@ -44,9 +44,10 @@ def is_production_env() -> bool:
         or os.getenv("ENV", "").strip().lower() == "production"
         or os.getenv("ENVIRONMENT", "").strip().lower() == "production"
     )
+# Backend-only failover models (kept hidden from user-facing model dropdown; Cohere powers RAG Rerank + silent failover)
 COHERE_MODELS = [
-    {"id": "command-a-plus-05-2026", "label": "Cohere Command A+ (Flagship RAG)", "provider": "cohere"},
-    {"id": "command-a-03-2025", "label": "Cohere Command A (Enterprise VN)", "provider": "cohere"},
+    {"id": "command-a-plus-05-2026", "label": "Cohere Command A+ (Backend Failover)", "provider": "cohere"},
+    {"id": "command-a-03-2025", "label": "Cohere Command A (Backend Failover)", "provider": "cohere"},
 ]
 OPENROUTER_MODELS = [
     {"id": "google/gemma-4-31b-it:free", "label": "Gemma 4 31B (Free)", "provider": "openrouter"},
@@ -56,7 +57,7 @@ MODELS = [
     {"id": "gemini-3.5-flash-lite", "label": "✦ Gemini 3.5 Flash Lite (Fast)", "provider": "gemini"},
     {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Google Cloud)", "provider": "gemini"},
     {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "provider": "gemini"},
-] + COHERE_MODELS + OPENROUTER_MODELS + [
+] + OPENROUTER_MODELS + [
     {"id": "ollama:qwen3.5", "label": "✦ Qwen 3.5 (Local On-Prem)", "provider": "ollama"},
 ]
 MODEL_IDS = {m["id"] for m in MODELS}

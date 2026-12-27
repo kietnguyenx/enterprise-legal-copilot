@@ -621,15 +621,16 @@ def test_cohere_command_a_provider_streaming_fallback_and_models_api(monkeypatch
     chunks = list(coh_mod.stream_cohere("Chào bạn", model="command-a-plus-05-2026", transport=transport))
     assert "".join(chunks) == "Xin chào Việt Nam!"
 
-    # 3. /api/models exposes Cohere Command A+ & Command A as available=True when COHERE_API_KEY is set
+    # 3. /api/models keeps Cohere hidden from UI dropdown (backend-only RAG Reranker & silent failover)
     client = TestClient(server.app)
     models_resp = client.get("/api/models")
     assert models_resp.status_code == 200
     payload = models_resp.json()
     models_list = payload["models"] if isinstance(payload, dict) else payload
     by_id = {m["id"]: m for m in models_list}
-    assert by_id["command-a-plus-05-2026"]["available"] is True
-    assert by_id["command-a-03-2025"]["available"] is True
+    assert "command-a-plus-05-2026" not in by_id
+    assert "command-a-03-2025" not in by_id
+    assert "gemini-3.5-flash-lite" in by_id
 
     # Cleanup unsupported cache so no cross-test state leaks
     coh_mod._UNSUPPORTED_MODELS.clear()
