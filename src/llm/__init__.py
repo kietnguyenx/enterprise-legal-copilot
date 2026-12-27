@@ -4,6 +4,7 @@ from .cohere_provider import call_cohere, stream_cohere
 from .nvidia_provider import (
     call_nvidia,
     stream_nvidia,
+    call_nvidia_vision_ocr,
     check_nemotron_safety_guard,
     detect_gliner2_pii_spans,
     get_nvidia_status,
@@ -20,6 +21,7 @@ __all__ = [
     "stream_cohere",
     "call_nvidia",
     "stream_nvidia",
+    "call_nvidia_vision_ocr",
     "check_nemotron_safety_guard",
     "detect_gliner2_pii_spans",
     "get_nvidia_status",

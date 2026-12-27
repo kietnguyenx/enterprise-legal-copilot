@@ -3272,7 +3272,9 @@
               ${pillBadge(Boolean(nv.gliner_pii_enabled), nv.gliner_pii_enabled ? 'PII Vault v2 + GLiNER2' : 'PII Vault v2 (Local)')}
               ${pillBadge(Boolean(integ.langfuse_enabled), integ.langfuse_enabled ? 'Langfuse Tracing: Active' : 'Langfuse: Off')}
               ${pillBadge(Boolean(integ.sentry_enabled), integ.sentry_enabled ? 'Sentry Monitoring: Active' : 'Sentry: Off')}
-              ${pillBadge(true, integ.mistral_ocr_enabled ? 'OCR: Mistral + Gemini Vision' : 'OCR: Gemini Vision')}
+              ${pillBadge(true, integ.mistral_ocr_enabled
+                ? 'OCR: Mistral + Gemini Vision'
+                : (nv.vision_ocr_enabled ? 'OCR: Gemini + Nemotron VL' : 'OCR: Gemini Vision'))}
             </div>
           `;
         }

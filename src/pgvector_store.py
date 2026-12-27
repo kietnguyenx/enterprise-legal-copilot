@@ -22,7 +22,7 @@ from sqlalchemy.pool import NullPool
 logger = logging.getLogger("securedoc.pgvector")
 
 PGVECTOR_TABLE = "legal_articles_vec"
-PGVECTOR_DIM = 3072
+PGVECTOR_DIM = int(os.getenv("EMBEDDING_DIM", "1536") or "1536")
 
 PGVECTOR_DDL_SQL = f"""
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS {PGVECTOR_TABLE} (
     embedding vector({PGVECTOR_DIM}) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_{PGVECTOR_TABLE}_hnsw
+ON {PGVECTOR_TABLE} USING hnsw (embedding vector_cosine_ops);
 """.strip()
 
 
@@ -99,14 +102,30 @@ def _run_async(coro):
     return out[0]
 
 
-async def ensure_pgvector_schema(*, target_engine=None) -> bool:
-    """Tạo extension `vector` và bảng `legal_articles_vec` trên Supabase PostgreSQL."""
+async def ensure_pgvector_schema(*, target_engine=None, recreate_on_dim_mismatch: bool = False) -> bool:
+    """Tạo extension `vector`, bảng `legal_articles_vec` (1536-dim Matryoshka) và chỉ mục HNSW trên Supabase PostgreSQL."""
     if not _is_postgres_url(os.getenv("DATABASE_URL", "")):
         return False
     if target_engine is None:
         from src.database import engine as target_engine
     async with target_engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        if recreate_on_dim_mismatch:
+            dim_res = await conn.execute(
+                text(
+                    """
+                    SELECT format_type(a.atttypid, a.atttypmod) AS col_type
+                    FROM pg_attribute a
+                    JOIN pg_class c ON a.attrelid = c.oid
+                    WHERE c.relname = :tbl AND a.attname = 'embedding' AND a.attnum > 0
+                    """
+                ),
+                {"tbl": PGVECTOR_TABLE},
+            )
+            row = dim_res.first()
+            if row and row[0] and f"vector({PGVECTOR_DIM})" not in str(row[0]):
+                logger.info("♻️ Phát hiện lệch số chiều pgvector (%s -> vector(%d)), tạo lại bảng để đồng bộ sạch.", row[0], PGVECTOR_DIM)
+                await conn.execute(text(f"DROP TABLE IF EXISTS {PGVECTOR_TABLE}"))
         await conn.execute(
             text(
                 f"""
@@ -123,11 +142,19 @@ async def ensure_pgvector_schema(*, target_engine=None) -> bool:
                 """
             )
         )
+        await conn.execute(
+            text(
+                f"""
+                CREATE INDEX IF NOT EXISTS idx_{PGVECTOR_TABLE}_hnsw
+                ON {PGVECTOR_TABLE} USING hnsw (embedding vector_cosine_ops)
+                """
+            )
+        )
     return True
 
 
 async def async_sync_articles_to_pgvector(documents: list[dict[str, Any]], embeddings: np.ndarray, *, isolated: bool = False) -> int:
-    """Đồng bộ idempotent toàn bộ điều luật và vector 3072 chiều lên Supabase pgvector."""
+    """Đồng bộ idempotent toàn bộ điều luật và vector 1536 chiều (Gemini Embedding 2 + HNSW) lên Supabase pgvector."""
     if not documents or embeddings is None or len(documents) != len(embeddings):
         return 0
     local_engine = _make_isolated_pg_engine() if isolated else None
@@ -136,7 +163,7 @@ async def async_sync_articles_to_pgvector(documents: list[dict[str, Any]], embed
             target_engine = local_engine
         else:
             from src.database import engine as target_engine
-        await ensure_pgvector_schema(target_engine=target_engine)
+        await ensure_pgvector_schema(target_engine=target_engine, recreate_on_dim_mismatch=True)
 
         upsert_sql = text(
             f"""

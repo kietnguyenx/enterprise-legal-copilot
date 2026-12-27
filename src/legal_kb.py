@@ -4,7 +4,6 @@ import re
 import sys
 import json
 import math
-import pickle
 import shutil
 import hashlib
 import logging
@@ -16,19 +15,68 @@ from pathlib import Path
 import numpy as np
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types as genai_types
 
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 LAWS_DIR = BASE_DIR / "data" / "laws"
-CACHE_PATH = LAWS_DIR / ".vector_cache.pkl"
-CANDIDATE_CACHE_PATH = LAWS_DIR / ".vector_cache.candidate.pkl"
-PREV_CACHE_PATH = LAWS_DIR / ".vector_cache.prev.pkl"
+CACHE_PATH = LAWS_DIR / ".vector_cache.npz"
+CANDIDATE_CACHE_PATH = LAWS_DIR / ".vector_cache.candidate.npz"
+PREV_CACHE_PATH = LAWS_DIR / ".vector_cache.prev.npz"
 MANIFEST_PATH = LAWS_DIR / "index_manifest.json"
-EMBEDDING_MODEL = "gemini-embedding-001"
-INDEX_SCHEMA_VERSION = "2.1.0"
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001").strip() or "gemini-embedding-001"
+EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1536") or "1536")
+INDEX_SCHEMA_VERSION = "3.0.0"
 _INDEX_PUBLISH_LOCK = threading.Lock()
+
+
+def _l2_normalize_vectors(arr: np.ndarray) -> np.ndarray:
+    """Chuẩn hóa L2 bắt buộc cho Matryoshka truncated embeddings (<3072 chiều) để Cosine Similarity & pgvector HNSW chuẩn xác."""
+    mat = np.asarray(arr, dtype=np.float32)
+    if mat.size == 0:
+        return np.empty((0, EMBEDDING_DIM), dtype=np.float32)
+    if mat.ndim == 1:
+        norm = float(np.linalg.norm(mat))
+        return (mat / norm).astype(np.float32) if norm > 1e-12 else mat
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    norms = np.where(norms > 1e-12, norms, 1.0)
+    return (mat / norms).astype(np.float32)
+
+
+def _save_vector_archive(
+    path: Path,
+    *,
+    corpus_hash: str,
+    docs: list[dict],
+    embeddings: np.ndarray,
+    embedding_model: str = EMBEDDING_MODEL,
+) -> None:
+    """Lưu kho vector nén an toàn Zero-Pickle (.npz + UTF-8 JSON buffer, allow_pickle=False)."""
+    emb = np.asarray(embeddings, dtype=np.float32)
+    if emb.size == 0:
+        emb = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
+    meta = {
+        "schema_version": INDEX_SCHEMA_VERSION,
+        "hash": corpus_hash,
+        "embedding_model": embedding_model,
+        "embedding_dim": int(emb.shape[1]) if emb.ndim == 2 else EMBEDDING_DIM,
+        "docs": docs,
+    }
+    meta_bytes = np.frombuffer(json.dumps(meta, ensure_ascii=False).encode("utf-8"), dtype=np.uint8)
+    with open(path, "wb") as fh:
+        np.savez_compressed(fh, embeddings=emb, meta_json=meta_bytes)
+
+
+def _load_vector_archive(path: Path) -> dict:
+    """Đọc kho vector Zero-Pickle bằng np.load(..., allow_pickle=False) — triệt tiêu hoàn toàn rủi ro RCE deserialization."""
+    with np.load(path, allow_pickle=False) as archive:
+        meta_raw = archive["meta_json"].tobytes().decode("utf-8")
+        meta = json.loads(meta_raw)
+        emb = np.asarray(archive["embeddings"], dtype=np.float32)
+    meta["embeddings"] = emb
+    return meta
 
 # --- Vietnamese Legal Lexical Normalization, Acronym Expansion & Compound Phrases ---
 _COMBINING_MARKS_RE = re.compile(r"[\u0300-\u036f]")
@@ -564,15 +612,15 @@ class LegalRAGEngine:
 
     @property
     def cache_path(self) -> Path:
-        return self.laws_dir / ".vector_cache.pkl"
+        return self.laws_dir / ".vector_cache.npz"
 
     @property
     def candidate_cache_path(self) -> Path:
-        return self.laws_dir / ".vector_cache.candidate.pkl"
+        return self.laws_dir / ".vector_cache.candidate.npz"
 
     @property
     def prev_cache_path(self) -> Path:
-        return self.laws_dir / ".vector_cache.prev.pkl"
+        return self.laws_dir / ".vector_cache.prev.npz"
 
     @property
     def manifest_path(self) -> Path:
@@ -669,24 +717,59 @@ class LegalRAGEngine:
 
         return docs, valid_files
 
+    def _embed_contents(self, contents, *, task_type: str):
+        """
+        Gọi Gemini Embedding API với Matryoshka MRL (output_dimensionality=1536):
+        - gemini-embedding-001 (mặc định cho RAG văn bản & batch 1-call): dùng task_type chuẩn RETRIEVAL_DOCUMENT / RETRIEVAL_QUERY.
+        - gemini-embedding-2 (khi bật multimodal): tự động áp dụng định dạng chuỗi `task: ... | query: ...` và nhúng từng mục (không gửi list[str] vì embedding-2 gộp list thành 1 vector).
+        """
+        is_emb2 = "embedding-2" in EMBEDDING_MODEL.lower()
+        if is_emb2:
+            cfg = genai_types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM)
+            items = contents if isinstance(contents, list) else [contents]
+            prefix = "task: question answering | query: " if "QUERY" in task_type else "title: Legal Article | text: "
+            vecs = []
+            for item in items:
+                formatted = f"{prefix}{item}"
+                try:
+                    res = self.client.models.embed_content(model=EMBEDDING_MODEL, contents=formatted, config=cfg)
+                except TypeError:
+                    res = self.client.models.embed_content(model=EMBEDDING_MODEL, contents=formatted)
+                if getattr(res, "embeddings", None):
+                    vecs.append(res.embeddings[0])
+                elif getattr(res, "embedding", None):
+                    vecs.append(res.embedding)
+            return type("_BatchEmb", (), {"embeddings": vecs})()
+
+        cfg = genai_types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM)
+        try:
+            return self.client.models.embed_content(
+                model=EMBEDDING_MODEL,
+                contents=contents,
+                config=cfg,
+            )
+        except TypeError:
+            return self.client.models.embed_content(model=EMBEDDING_MODEL, contents=contents)
+
     def _build_embeddings(self, docs: list[dict]) -> np.ndarray:
-        """Tạo vector embeddings theo lô (batch) từ mô hình Gemini, tự retry khi chạm 429 rate-limit."""
+        """Tạo vector embeddings theo lô (batch) từ Gemini Embedding 2 (1536-dim Matryoshka, L2-normalized, checkpoint .npz không dùng pickle)."""
         if not docs:
-            return np.empty((0, 3072), dtype=np.float32)
+            return np.empty((0, EMBEDDING_DIM), dtype=np.float32)
 
         import re as _re
         import time as _time
 
         texts = [d["full_text"][:2000] for d in docs]
-        partial_path = self.laws_dir / ".vector_partial.pkl"
+        partial_path = self.laws_dir / ".vector_partial.npz"
         all_vecs: list = []
         start_idx = 0
         if partial_path.exists():
             try:
-                with open(partial_path, "rb") as pf:
-                    pdata = pickle.load(pf)
-                if pdata.get("count") == len(texts) and isinstance(pdata.get("vecs"), list):
-                    all_vecs = pdata["vecs"]
+                with np.load(partial_path, allow_pickle=False) as pf:
+                    p_count = int(pf["count"][0])
+                    p_vecs = pf["vecs"]
+                if p_count == len(texts) and p_vecs.ndim == 2 and p_vecs.shape[1] == EMBEDDING_DIM:
+                    all_vecs = p_vecs.tolist()
                     start_idx = len(all_vecs)
             except Exception:
                 all_vecs, start_idx = [], 0
@@ -699,10 +782,7 @@ class LegalRAGEngine:
             last_err = None
             for attempt in range(6):
                 try:
-                    res = self.client.models.embed_content(
-                        model=EMBEDDING_MODEL,
-                        contents=batch,
-                    )
+                    res = self._embed_contents(batch, task_type="RETRIEVAL_DOCUMENT")
                     if hasattr(res, "embeddings") and res.embeddings:
                         for emb in res.embeddings:
                             all_vecs.append(emb.values)
@@ -711,7 +791,11 @@ class LegalRAGEngine:
                     last_err = None
                     try:
                         with open(partial_path, "wb") as pf:
-                            pickle.dump({"count": len(texts), "vecs": all_vecs}, pf)
+                            np.savez_compressed(
+                                pf,
+                                count=np.array([len(texts)], dtype=np.int64),
+                                vecs=np.asarray(all_vecs, dtype=np.float32),
+                            )
                     except OSError:
                         pass
                     print(
@@ -746,7 +830,7 @@ class LegalRAGEngine:
                 partial_path.unlink()
             except OSError:
                 pass
-        return np.array(all_vecs, dtype=np.float32)
+        return _l2_normalize_vectors(np.array(all_vecs, dtype=np.float32))
 
     def validate_candidate_index(
         self,
@@ -836,10 +920,10 @@ class LegalRAGEngine:
         smoke_queries: list[tuple[str, str]] | None = None,
     ) -> dict:
         """
-        Quy trình Production Candidate Index -> Validate -> Atomic Swap:
-        1. Ghi index mới ra `.vector_cache.candidate.pkl`.
+        Quy trình Production Candidate Index -> Validate -> Atomic Swap (Zero-Pickle Safe Archive):
+        1. Ghi index mới ra `.vector_cache.candidate.npz` (nén + JSON UTF-8, allow_pickle=False).
         2. Chạy Validation Gate (Provenance + Embedding Integrity + Smoke Recall@5 >= ngưỡng).
-        3. Sao lưu `.vector_cache.pkl` hiện hành sang `.vector_cache.prev.pkl` và `os.replace` nguyên tử.
+        3. Sao lưu `.vector_cache.npz` hiện hành sang `.vector_cache.prev.npz` và `os.replace` nguyên tử.
         4. Xuất `index_manifest.json` kèm SHA-256 & thông số kiểm định.
         """
         self.laws_dir.mkdir(parents=True, exist_ok=True)
@@ -852,17 +936,16 @@ class LegalRAGEngine:
             active_path = self.cache_path
             prev_path = self.prev_cache_path
 
-            payload = {
-                "hash": corpus_hash,
-                "docs": docs,
-                "embeddings": embeddings,
-            }
-            with open(cand_path, "wb") as f:
-                pickle.dump(payload, f)
+            _save_vector_archive(
+                cand_path,
+                corpus_hash=corpus_hash,
+                docs=docs,
+                embeddings=embeddings,
+                embedding_model=EMBEDDING_MODEL,
+            )
 
             try:
-                with open(cand_path, "rb") as f:
-                    verified_payload = pickle.load(f)
+                verified_payload = _load_vector_archive(cand_path)
                 validation = self.validate_candidate_index(
                     verified_payload.get("docs", []),
                     verified_payload.get("embeddings"),
@@ -880,14 +963,14 @@ class LegalRAGEngine:
 
             sha256_hex = hashlib.sha256(cand_path.read_bytes()).hexdigest()
 
-            # Sao lưu bản đang chạy sang .vector_cache.prev.pkl để hỗ trợ rollback tức thì
+            # Sao lưu bản đang chạy sang .vector_cache.prev.npz để hỗ trợ rollback tức thì
             if active_path.exists():
-                prev_tmp = prev_path.with_suffix(".pkl.tmp")
+                prev_tmp = prev_path.with_suffix(".npz.tmp")
                 try:
                     shutil.copy2(active_path, prev_tmp)
                     os.replace(prev_tmp, prev_path)
                 except OSError as e:
-                    logging.warning("Không thể tạo bản sao lưu .vector_cache.prev.pkl: %s", e)
+                    logging.warning("Không thể tạo bản sao lưu .vector_cache.prev.npz: %s", e)
 
             # Atomic Swap candidate -> active
             os.replace(cand_path, active_path)
@@ -896,6 +979,7 @@ class LegalRAGEngine:
             manifest = {
                 "version": version or f"{INDEX_SCHEMA_VERSION}-{corpus_hash[:8]}",
                 "schema_version": INDEX_SCHEMA_VERSION,
+                "storage_format": "npz-zero-pickle",
                 "built_at": built_at,
                 "article_count": len(docs),
                 "embedding_model": EMBEDDING_MODEL,
@@ -920,12 +1004,11 @@ class LegalRAGEngine:
             return manifest
 
     def rollback_index(self) -> dict:
-        """Khôi phục nguyên tử `.vector_cache.prev.pkl` về `.vector_cache.pkl` khi cần rollback khẩn cấp."""
+        """Khôi phục nguyên tử `.vector_cache.prev.npz` về `.vector_cache.npz` khi cần rollback khẩn cấp."""
         if not self.prev_cache_path.exists():
-            raise FileNotFoundError("Không tìm thấy bản sao lưu .vector_cache.prev.pkl để rollback.")
+            raise FileNotFoundError("Không tìm thấy bản sao lưu .vector_cache.prev.npz để rollback.")
 
-        with open(self.prev_cache_path, "rb") as f:
-            prev_data = pickle.load(f)
+        prev_data = _load_vector_archive(self.prev_cache_path)
 
         docs = prev_data.get("docs", [])
         embeddings = prev_data.get("embeddings")
@@ -944,10 +1027,11 @@ class LegalRAGEngine:
         manifest = {
             "version": f"{INDEX_SCHEMA_VERSION}-{str(prev_hash)[:8]}-rollback",
             "schema_version": INDEX_SCHEMA_VERSION,
+            "storage_format": "npz-zero-pickle",
             "built_at": rolled_at,
             "rolled_back_at": rolled_at,
             "article_count": len(docs),
-            "embedding_model": EMBEDDING_MODEL,
+            "embedding_model": prev_data.get("embedding_model") or EMBEDDING_MODEL,
             "embedding_dim": int(embeddings.shape[1]) if (embeddings is not None and getattr(embeddings, "ndim", 0) == 2 and len(embeddings)) else 0,
             "corpus_hash": prev_hash,
             "sha256": sha256_hex,
@@ -970,6 +1054,7 @@ class LegalRAGEngine:
                 pass
         return {
             "version": INDEX_SCHEMA_VERSION,
+            "storage_format": "npz-zero-pickle",
             "article_count": len(self.documents),
             "embedding_model": EMBEDDING_MODEL,
             "embedding_dim": int(self.embeddings.shape[1]) if (self.embeddings is not None and getattr(self.embeddings, "ndim", 0) == 2 and len(self.embeddings)) else 0,
@@ -977,18 +1062,16 @@ class LegalRAGEngine:
         }
 
     def _ensure_loaded(self):
-        """Tải từ cache hoặc tạo mới Candidate Index -> Validate -> Atomic Swap nếu có thay đổi trong thư mục luật."""
+        """Tải từ cache .npz Zero-Pickle hoặc tạo mới Candidate Index -> Validate -> Atomic Swap nếu có thay đổi trong thư mục luật."""
         docs, files = self._read_all_law_files()
         current_hash = _compute_laws_hash(files)
         active_path = self.cache_path
 
         if active_path.exists():
             try:
-                with open(active_path, "rb") as f:
-                    cache_data = pickle.load(f)
+                cache_data = _load_vector_archive(active_path)
                 if cache_data.get("hash") == current_hash and len(cache_data.get("docs", [])) == len(docs):
                     cached_docs = cache_data["docs"]
-                    # Bổ sung các trường provenance mới đọc từ JSON nếu bản pickle cũ chưa lưu kèm
                     if docs and cached_docs and "reviewed_by_moj" in docs[0] and "reviewed_by_moj" not in cached_docs[0]:
                         meta_by_id = {d.get("law_id"): d for d in docs}
                         for cd in cached_docs:
@@ -1002,7 +1085,7 @@ class LegalRAGEngine:
                     self._build_bm25_index()
                     return
             except Exception as e:
-                logging.warning(f"Cache vector không đọc được ({e}), tiến hành tái tạo...")
+                logging.warning(f"Cache vector .npz không đọc được ({e}), tiến hành tái tạo...")
 
         # Tái tạo embeddings và publish qua Candidate Index Validation + Atomic Swap
         if docs:
@@ -1011,11 +1094,11 @@ class LegalRAGEngine:
             except Exception as e:
                 logging.warning("Không thể tạo dense embeddings (%s); tạm thời dùng BM25 lexical search.", e)
                 self.documents = docs
-                self.embeddings = np.empty((0, 3072), dtype=np.float32)
+                self.embeddings = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
                 self._build_bm25_index()
                 return
         else:
-            new_embeddings = np.empty((0, 3072), dtype=np.float32)
+            new_embeddings = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
 
         try:
             self.publish_candidate_index(docs, new_embeddings, corpus_hash=current_hash)
@@ -1026,13 +1109,13 @@ class LegalRAGEngine:
             self._build_bm25_index()
 
     def refresh(self, *, strict_moj: bool = False, min_recall_at_5: float = 0.90) -> dict | None:
-        """Rebuild qua Candidate Index, kiểm định chất lượng và Atomic Swap (không xóa trước `.vector_cache.pkl` đang chạy!)."""
+        """Rebuild qua Candidate Index, kiểm định chất lượng và Atomic Swap (không xóa trước `.vector_cache.npz` đang chạy!)."""
         docs, files = self._read_all_law_files()
         current_hash = _compute_laws_hash(files)
         if docs:
             new_embeddings = self._build_embeddings(docs)
         else:
-            new_embeddings = np.empty((0, 3072), dtype=np.float32)
+            new_embeddings = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
         return self.publish_candidate_index(
             docs,
             new_embeddings,
@@ -1354,18 +1437,18 @@ class LegalRAGEngine:
         return candidates
 
     def _embed_single_query(self, clean_query: str) -> np.ndarray | None:
-        """Nhúng câu truy vấn đơn kèm LRU cache trên RAM (128 mục) để truy vấn lặp/gần giống tốn <1ms thay vì ~380ms."""
+        """Nhúng câu truy vấn đơn bằng Gemini Embedding 2 (1536-dim, L2-normalized) kèm LRU cache 128 mục (<1ms khi lặp)."""
         key = clean_query[:1000]
         with self._query_emb_lock:
             cached = self._query_emb_cache.get(key)
             if cached is not None:
                 self._query_emb_cache.move_to_end(key)
                 return cached
-        res = self.client.models.embed_content(model=EMBEDDING_MODEL, contents=key)
+        res = self._embed_contents(key, task_type="RETRIEVAL_QUERY")
         if getattr(res, "embeddings", None):
-            query_vec = np.array(res.embeddings[0].values, dtype=np.float32)
+            query_vec = _l2_normalize_vectors(np.array(res.embeddings[0].values, dtype=np.float32))
         elif getattr(res, "embedding", None):
-            query_vec = np.array(res.embedding.values, dtype=np.float32)
+            query_vec = _l2_normalize_vectors(np.array(res.embedding.values, dtype=np.float32))
         else:
             return None
         with self._query_emb_lock:
@@ -1472,16 +1555,16 @@ class LegalRAGEngine:
         if not valid_specs:
             return []
 
-        # 1. Batch Dense Vector Embeddings trong 1 HTTP call duy nhất
+        # 1. Batch Dense Vector Embeddings trong 1 HTTP call duy nhất (Gemini Embedding 2, 1536-dim L2-normalized)
         batch_dense_vecs: list[np.ndarray | None] = [None] * len(valid_specs)
         if self.embeddings is not None and len(self.embeddings):
             try:
                 batch_inputs = [q[:1000] for q, _ in valid_specs]
-                res = self.client.models.embed_content(model=EMBEDDING_MODEL, contents=batch_inputs)
+                res = self._embed_contents(batch_inputs, task_type="RETRIEVAL_QUERY")
                 embs = getattr(res, "embeddings", None)
                 if embs and len(embs) == len(valid_specs):
                     for i, emb_obj in enumerate(embs):
-                        batch_dense_vecs[i] = np.array(emb_obj.values, dtype=np.float32)
+                        batch_dense_vecs[i] = _l2_normalize_vectors(np.array(emb_obj.values, dtype=np.float32))
             except Exception as e:
                 logging.warning("Batch dense embedding không khả dụng; dùng BM25 (%s)", e)
 

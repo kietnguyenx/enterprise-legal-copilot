@@ -1,39 +1,51 @@
 # ========================================================
-# SecureDoc AI — Enterprise Containerization Dockerfile
+# SecureDoc AI — Hardened Multi-Stage Container Dockerfile
+# Python 3.12-slim + uv fast installer + Non-Root Security
 # ========================================================
-FROM python:3.11-slim
+FROM python:3.12-slim AS builder
 
-# Prevent Python from writing .pyc files & enable unbuffered logging
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    DEBIAN_FRONTEND=noninteractive
+    UV_COMPILE_BYTECODE=1
+
+WORKDIR /build
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY requirements.txt .
+
+RUN uv venv /opt/venv \
+    && uv pip install --python /opt/venv/bin/python --no-cache -r requirements.txt
+
+# --------------------------------------------------------
+# Production Runtime Stage (minimal footprint, non-root)
+# --------------------------------------------------------
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    PORT=8000
 
 WORKDIR /app
 
-# Install minimal OS dependencies for health checking & networking
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+# Create dedicated unprivileged runtime user
+RUN groupadd --system appgroup \
+    && useradd --system --gid appgroup --create-home appuser \
+    && mkdir -p /app/data \
+    && chown -R appuser:appgroup /app
 
-# Install Python requirements
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=appuser:appgroup src/ ./src/
+COPY --chown=appuser:appgroup web/ ./web/
+COPY --chown=appuser:appgroup data/laws/ ./data/laws/
+COPY --chown=appuser:appgroup migrations/ ./migrations/
+COPY --chown=appuser:appgroup alembic.ini pyproject.toml server.py ./
 
-# Copy application source code, web assets & verified legal corpus only (never bundle local dev DB/sessions)
-COPY src/ ./src/
-COPY web/ ./web/
-COPY data/laws/ ./data/laws/
-COPY server.py .
+USER appuser
 
-# Create persistent data directory and set permissions
-RUN mkdir -p /app/data
-
-# Expose FastAPI Olympus port
 EXPOSE 8000
 
-# Health check against native /api/health endpoint
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)" || exit 1
 
-# Launch FastAPI ASGI server
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

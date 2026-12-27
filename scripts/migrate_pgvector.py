@@ -1,6 +1,6 @@
 """
 SecureDoc AI — One-Command Supabase pgvector Migration Script
-Đồng bộ toàn bộ 591+ điều luật Bộ Tư pháp & vector 3072 chiều từ kho nội bộ lên Supabase PostgreSQL (pgvector).
+Đồng bộ toàn bộ 591+ điều luật Bộ Tư pháp & vector 1536 chiều (Gemini Embedding 2 Matryoshka + HNSW index) lên Supabase PostgreSQL (pgvector).
 
 Cách dùng:
   1. Bật extension `vector` trên Supabase Dashboard (Database -> Extensions -> vector) hoặc chạy SQL in ra bởi:

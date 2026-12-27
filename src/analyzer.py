@@ -32,6 +32,13 @@ from src.guardrails import (
     expired_statute_callout,
 )
 from src.llm import check_ollama_status, call_with_fallback, stream_with_fallback
+from src.schemas import (
+    CitationRepairSchema,
+    ContractAuditSchema,
+    MissedClausesPatchSchema,
+    RedTeamResponseSchema,
+    validate_audit_payload,
+)
 from src.telemetry import AuditTraceContext, infer_provider
 
 load_dotenv()
@@ -130,57 +137,64 @@ def _build_rag_query_from_document(cleaned_text: str) -> str:
     )
 
 
-def _safe_parse_audit_json(response_text: str) -> dict:
-    """Parse JSON an toàn từ LLM: tự lọc <think>, sửa dấu phẩy thừa và có cấu trúc dự phòng tránh crash 500."""
+def _safe_parse_audit_json(response_text: str, *, enforce_audit_schema: bool = False) -> dict:
+    """Parse JSON an toàn từ LLM: lọc <think>, sửa dấu phẩy thừa và chuẩn hóa qua Pydantic v2 Strict Schema."""
     raw = clean_llm_output(response_text or "")
     start, end = raw.find("{"), raw.rfind("}")
     candidate = raw[start : end + 1] if (start != -1 and end > start) else raw
 
+    parsed: dict | None = None
     try:
-        parsed = json.loads(candidate)
-        if isinstance(parsed, dict):
-            return parsed
+        loaded = json.loads(candidate)
+        if isinstance(loaded, dict):
+            parsed = loaded
     except json.JSONDecodeError:
-        # Thử sửa lỗi phổ biến nhất của LLM: dấu phẩy thừa trước } hoặc ]
         repaired = re.sub(r",\s*([}\]])", r"\1", candidate)
         try:
-            parsed = json.loads(repaired)
-            if isinstance(parsed, dict):
-                return parsed
+            loaded = json.loads(repaired)
+            if isinstance(loaded, dict):
+                parsed = loaded
         except json.JSONDecodeError:
-            pass
+            parsed = None
+
+    if parsed is not None:
+        if enforce_audit_schema:
+            try:
+                return validate_audit_payload(parsed)
+            except Exception as exc:
+                logging.warning("⚠️ Pydantic schema coercion fallback (%s)", exc)
+        return parsed
 
     logging.warning("⚠️ LLM trả về JSON không hợp lệ, kích hoạt cấu trúc fallback an toàn.")
     fallback_summary = raw[:600] if raw else "Không thể phân tích cấu trúc JSON từ mô hình AI. Vui lòng thử lại."
-    return {
-        "risk_score": 50,
-        "risk_level": "MEDIUM RISK",
-        "risk_counts": {"high": 0, "medium": 1, "low": 0},
-        "clauses_reviewed": 0,
-        "summary": fallback_summary,
-        "executive_summary": fallback_summary,
-        "recommendation": "Vui lòng kiểm tra thủ công hoặc chạy thẩm định lại bằng model dự phòng.",
-        "clauses": [],
-        "scenarios": {
-            "aggressive": "Yêu cầu rà soát lại toàn bộ điều khoản bất lợi.",
-            "balanced": "Thương lượng điều chỉnh theo quy định Luật Thương mại 2005 và Bộ luật Dân sự 2015.",
-            "conservative": "Bổ sung điều khoản giới hạn trách nhiệm bồi thường.",
-        },
-        "negotiation_scenarios": {
-            "aggressive": {
-                "title": "Kịch bản Cứng rắn (Thế Áp Đảo)",
-                "strategy": "Yêu cầu rà soát lại toàn bộ điều khoản bất lợi.",
-            },
-            "balanced": {
-                "title": "Kịch bản Cân bằng (Win - Win)",
-                "strategy": "Thương lượng điều chỉnh theo quy định Luật Thương mại 2005 và Bộ luật Dân sự 2015.",
-            },
-            "conservative": {
-                "title": "Kịch bản Dự phòng (Thế Yếu)",
-                "strategy": "Bổ sung điều khoản giới hạn trách nhiệm bồi thường.",
-            },
-        },
-    }
+    return validate_audit_payload(
+        {
+            "risk_score": 50,
+            "risk_level": "MEDIUM RISK",
+            "risk_counts": {"high": 0, "medium": 1, "low": 0},
+            "clauses_reviewed": 0,
+            "executive_summary": fallback_summary,
+            "recommendation": "Vui lòng kiểm tra thủ công hoặc chạy thẩm định lại bằng model dự phòng.",
+            "clauses": [],
+        }
+    )
+
+
+def _call_structured_json(prompt: str, *, model_name: str, byok: dict | None = None, schema=None) -> str:
+    """Gọi LLM ở chế độ JSON kèm Pydantic v2 response_schema (an toàn với cả mock test không nhận response_schema)."""
+    extra_kw: dict = {"byok": byok} if byok else {}
+    if schema is not None and not byok:
+        try:
+            return call_with_fallback(
+                prompt,
+                primary_model=model_name,
+                json_mode=True,
+                response_schema=schema,
+                **extra_kw,
+            )
+        except TypeError:
+            pass
+    return call_with_fallback(prompt, primary_model=model_name, json_mode=True, **extra_kw)
 
 
 def _audit_missed_clauses_patch(
@@ -226,8 +240,9 @@ def _audit_missed_clauses_patch(
     }}
     """
     try:
-        extra_kw = {"byok": byok} if byok else {}
-        patch_raw = call_with_fallback(patch_prompt, primary_model=model_name, json_mode=True, **extra_kw)
+        patch_raw = _call_structured_json(
+            patch_prompt, model_name=model_name, byok=byok, schema=MissedClausesPatchSchema
+        )
         parsed = _safe_parse_audit_json(patch_raw)
         extra = parsed.get("clauses")
         return extra if isinstance(extra, list) else []
@@ -280,8 +295,9 @@ def _heal_ungrounded_citations_patch(
     }}
     """
     try:
-        extra_kw = {"byok": byok} if byok else {}
-        raw = call_with_fallback(repair_prompt, primary_model=model_name, json_mode=True, **extra_kw)
+        raw = _call_structured_json(
+            repair_prompt, model_name=model_name, byok=byok, schema=CitationRepairSchema
+        )
         repaired = _safe_parse_audit_json(raw)
         if not isinstance(repaired, dict) or not repaired.get("executive_summary"):
             return None
@@ -391,15 +407,13 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
 
     def _run_primary_audit() -> tuple[str, float]:
         ts = time.perf_counter()
-        extra_kw = {"byok": byok} if byok else {}
-        txt = call_with_fallback(prompt, primary_model=model_name, json_mode=True, **extra_kw)
+        txt = _call_structured_json(prompt, model_name=model_name, byok=byok, schema=ContractAuditSchema)
         return txt, (time.perf_counter() - ts) * 1000.0
 
     def _run_red_team() -> tuple[str | None, float, Exception | None]:
         ts = time.perf_counter()
         try:
-            extra_kw = {"byok": byok} if byok else {}
-            txt = call_with_fallback(red_team_prompt, primary_model=model_name, json_mode=True, **extra_kw)
+            txt = _call_structured_json(red_team_prompt, model_name=model_name, byok=byok, schema=RedTeamResponseSchema)
             return txt, (time.perf_counter() - ts) * 1000.0, None
         except Exception as err:
             return None, (time.perf_counter() - ts) * 1000.0, err
@@ -416,7 +430,7 @@ Trả về JSON duy nhất: {{"findings":[{{"issue":"...","counterparty_argument
         response_text, aud_ms = fut_audit.result()
         rt_raw, rt_ms, rt_err = fut_rt.result()
 
-    data = _safe_parse_audit_json(response_text)
+    data = _safe_parse_audit_json(response_text, enforce_audit_schema=True)
     trace.add_span(
         "Auditor LLM",
         kind="GENERATION",

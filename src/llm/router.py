@@ -97,6 +97,7 @@ def call_with_fallback(
     primary_model: str = "gemini-3.5-flash-lite",
     json_mode: bool = False,
     byok: dict[str, Any] | None = None,
+    response_schema: Any = None,
 ) -> str:
     """Hybrid Router: Tự động chuyển đổi giữa BYOK cá nhân hoặc Gemini Cloud ↔ OpenRouter Cloud ↔ Ollama On-Premise."""
     if byok and byok.get("api_key"):
@@ -155,6 +156,16 @@ def call_with_fallback(
         attempts = 2 if idx == 0 else 1
         for attempt in range(attempts):
             try:
+                if response_schema is not None:
+                    try:
+                        return call_gemini(
+                            prompt,
+                            model_candidate=model_candidate,
+                            json_mode=json_mode,
+                            response_schema=response_schema,
+                        )
+                    except TypeError:
+                        return call_gemini(prompt, model_candidate=model_candidate, json_mode=json_mode)
                 return call_gemini(prompt, model_candidate=model_candidate, json_mode=json_mode)
             except Exception as e:
                 if attempt == 0 and attempts > 1 and _is_transient_overload(e):

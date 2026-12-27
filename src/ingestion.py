@@ -323,33 +323,186 @@ def _ocr_with_gemini_vision(file_bytes: bytes, mime_type: str) -> str:
         raise ValueError(f"Lỗi khi chạy OCR tài liệu scan/ảnh: {e}")
 
 
+def _ocr_with_nvidia_vision(file_bytes: bytes, mime_type: str) -> str | None:
+    """Dự phòng Vision OCR bằng NVIDIA Nemotron 3.5 Super VL 120B (0 MB RAM, tự render trang ảnh nếu là PDF scan)."""
+    from src.llm.nvidia_provider import call_nvidia_vision_ocr, is_nvidia_configured
+
+    if not is_nvidia_configured():
+        return None
+
+    if mime_type == "application/pdf":
+        # Render tối đa 5 trang đầu của PDF scan sang JPEG bằng PyMuPDF để gửi tới Nemotron VL
+        try:
+            import pymupdf
+
+            doc = pymupdf.open(stream=file_bytes, filetype="pdf")
+            page_texts: list[str] = []
+            try:
+                for idx in range(min(len(doc), 5)):
+                    pix = doc[idx].get_pixmap(dpi=160)
+                    img_bytes = pix.tobytes("jpeg")
+                    opt_img, opt_mime = _optimize_image_for_ocr(img_bytes, "image/jpeg")
+                    txt = call_nvidia_vision_ocr(opt_img, opt_mime, _OCR_PROMPT)
+                    if txt:
+                        page_texts.append(f"--- Trang {idx + 1} ---\n{txt}")
+            finally:
+                doc.close()
+            return "\n\n".join(page_texts).strip() or None
+        except Exception as exc:
+            logger.warning("Không render được PDF scan cho Nemotron VL OCR (%s)", exc)
+            return None
+
+    return call_nvidia_vision_ocr(file_bytes, mime_type, _OCR_PROMPT)
+
+
 def _run_document_ocr(file_bytes: bytes, mime_type: str) -> str:
-    """Nén tối ưu ảnh trước khi gửi OCR; ưu tiên Mistral OCR (nếu có key), dự phòng tức thì bằng Gemini Vision nhanh."""
+    """
+    Chuỗi OCR dự phòng đa nhà cung cấp (0 MB RAM):
+    1. Mistral OCR (nếu có MISTRAL_API_KEY)
+    2. Gemini Vision Flash Lite (ưu tiên tốc độ 1-2s)
+    3. NVIDIA Nemotron 3.5 Super VL 120B (dự phòng khi Gemini Vision quá tải/chưa có key)
+    """
     opt_bytes, opt_mime = _optimize_image_for_ocr(file_bytes, mime_type)
     mistral_text = _ocr_with_mistral(opt_bytes, opt_mime)
     if mistral_text:
         return mistral_text
-    return _ocr_with_gemini_vision(opt_bytes, opt_mime)
+    try:
+        return _ocr_with_gemini_vision(opt_bytes, opt_mime)
+    except ValueError as gemini_err:
+        nv_text = _ocr_with_nvidia_vision(opt_bytes, opt_mime)
+        if nv_text:
+            return nv_text
+        raise gemini_err
+
+
+def _format_pdf_table_markdown(rows: list[list]) -> str:
+    """Chuyển bảng PDF (PyMuPDF find_tables) thành bảng Markdown sạch cho LLM."""
+    cleaned_rows: list[list[str]] = []
+    for row in rows or []:
+        cells = [
+            " ".join(str(cell or "").split()).replace("|", "\\|")
+            for cell in row
+        ]
+        if any(cells):
+            cleaned_rows.append(cells)
+    if not cleaned_rows:
+        return ""
+    col_count = max(len(r) for r in cleaned_rows)
+    norm = [r + [""] * (col_count - len(r)) for r in cleaned_rows]
+    lines = ["| " + " | ".join(norm[0]) + " |"]
+    if len(norm) > 1:
+        lines.append("| " + " | ".join(["---"] * col_count) + " |")
+        for r in norm[1:]:
+            lines.append("| " + " | ".join(r) + " |")
+    return "\n".join(lines)
+
+
+def _extract_pdf_with_pymupdf(file_bytes: bytes) -> tuple[list[str], int, int]:
+    """
+    Layout-Aware PDF Parser bằng PyMuPDF (`import pymupdf`, lazy-loaded để giữ startup RAM 0 MB):
+    - Giữ đúng thứ tự đọc tự nhiên cho hợp đồng song ngữ 2 cột (`sort=True`).
+    - Tự động nhận diện và chuyển bảng phụ lục / biểu phí sang bảng Markdown sạch.
+    """
+    import pymupdf
+
+    try:
+        doc = pymupdf.open(stream=file_bytes, filetype="pdf")
+    except Exception as exc:
+        raise ValueError(f"Tệp PDF bị hỏng hoặc không đúng định dạng: {exc}")
+
+    try:
+        if doc.is_encrypted:
+            raise ValueError("Tệp PDF đang được bảo vệ bằng mật khẩu. Vui lòng gỡ mật khẩu trước khi tải lên.")
+
+        parts: list[str] = []
+        raw_chars = 0
+        page_count = max(1, len(doc))
+
+        for idx, page in enumerate(doc):
+            table_blocks: list[str] = []
+            table_rects = []
+            try:
+                tf = page.find_tables()
+                for tbl in (tf.tables if tf else []):
+                    md = _format_pdf_table_markdown(tbl.extract())
+                    if md:
+                        table_blocks.append(md)
+                        table_rects.append(pymupdf.Rect(tbl.bbox))
+            except Exception:
+                table_blocks, table_rects = [], []
+
+            if table_rects:
+                # Lọc văn bản ngoài khung bảng để tránh lặp nội dung bảng biểu
+                raw_blocks = page.get_text("blocks", sort=True) or []
+                non_table_lines: list[str] = []
+                for blk in raw_blocks:
+                    if len(blk) < 5:
+                        continue
+                    b_rect = pymupdf.Rect(blk[:4])
+                    b_txt = str(blk[4] or "").strip()
+                    if not b_txt:
+                        continue
+                    if any(b_rect.intersects(tr) and (b_rect & tr).get_area() >= 0.4 * max(b_rect.get_area(), 1.0) for tr in table_rects):
+                        continue
+                    non_table_lines.append(b_txt)
+                page_text = "\n\n".join(non_table_lines + table_blocks).strip()
+            else:
+                page_text = (page.get_text("text", sort=True) or "").strip()
+
+            if page_text:
+                raw_chars += len(page_text)
+                parts.append(f"\n--- Trang {idx + 1} ---\n{page_text}")
+
+        return parts, raw_chars, page_count
+    finally:
+        doc.close()
 
 
 def extract_text_from_pdf(file_bytes: bytes) -> str:
-    """Đọc file PDF nhanh (tự động chuyển sang Mistral OCR / Gemini Vision OCR nếu là PDF scan hoặc thiếu lớp chữ)."""
+    """
+    Đọc file PDF chuẩn bố cục (Layout-Aware PyMuPDF -> fallback pypdf),
+    tự động chuyển sang chuỗi OCR (Mistral -> Gemini Vision -> NVIDIA Nemotron VL) nếu là PDF scan.
+    """
     try:
-        reader = PdfReader(io.BytesIO(file_bytes))
-    except Exception as e:
-        raise ValueError(f"Tệp PDF bị hỏng hoặc không đúng định dạng: {e}")
+        parts, raw_chars, page_count = _extract_pdf_with_pymupdf(file_bytes)
+    except ValueError as mupdf_val_err:
+        if "mật khẩu" in str(mupdf_val_err).lower():
+            raise
+        logger.debug("PyMuPDF không mở được PDF (%s), thử lại bằng pypdf...", mupdf_val_err)
+        try:
+            reader = PdfReader(io.BytesIO(file_bytes))
+        except Exception as e:
+            raise ValueError(f"Tệp PDF bị hỏng hoặc không đúng định dạng: {e}")
 
-    if reader.is_encrypted:
-        raise ValueError("Tệp PDF đang được bảo vệ bằng mật khẩu. Vui lòng gỡ mật khẩu trước khi tải lên.")
+        if reader.is_encrypted:
+            raise ValueError("Tệp PDF đang được bảo vệ bằng mật khẩu. Vui lòng gỡ mật khẩu trước khi tải lên.")
 
-    parts: list[str] = []
-    raw_chars = 0
-    page_count = max(1, len(reader.pages))
-    for i, page in enumerate(reader.pages):
-        text = (page.extract_text() or "").strip()
-        if text:
-            raw_chars += len(text)
-            parts.append(f"\n--- Trang {i + 1} ---\n{text}")
+        parts = []
+        raw_chars = 0
+        page_count = max(1, len(reader.pages))
+        for i, page in enumerate(reader.pages):
+            text = (page.extract_text() or "").strip()
+            if text:
+                raw_chars += len(text)
+                parts.append(f"\n--- Trang {i + 1} ---\n{text}")
+    except Exception as mupdf_err:
+        logger.debug("PyMuPDF không khả dụng (%s), chuyển về pypdf...", mupdf_err)
+        try:
+            reader = PdfReader(io.BytesIO(file_bytes))
+        except Exception as e:
+            raise ValueError(f"Tệp PDF bị hỏng hoặc không đúng định dạng: {e}")
+
+        if reader.is_encrypted:
+            raise ValueError("Tệp PDF đang được bảo vệ bằng mật khẩu. Vui lòng gỡ mật khẩu trước khi tải lên.")
+
+        parts = []
+        raw_chars = 0
+        page_count = max(1, len(reader.pages))
+        for i, page in enumerate(reader.pages):
+            text = (page.extract_text() or "").strip()
+            if text:
+                raw_chars += len(text)
+                parts.append(f"\n--- Trang {i + 1} ---\n{text}")
 
     # Nếu PDF scan toàn phần hoặc bán phần (trung bình < 25 ký tự/trang trên PDF nhiều trang) -> tự động OCR
     is_scanned = raw_chars < 30 or (page_count >= 2 and (raw_chars / page_count) < 25)

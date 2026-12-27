@@ -7,6 +7,7 @@ Zero-RAM, OpenAI-compatible inference via https://integrate.api.nvidia.com/v1:
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -27,6 +28,9 @@ NVIDIA_SAFETY_GUARD_MODEL = os.getenv(
 ).strip()
 NVIDIA_GLINER_PII_MODEL = os.getenv(
     "NVIDIA_GLINER_PII_MODEL", "fastino/gliner2-pii"
+).strip()
+NVIDIA_VISION_OCR_MODEL = os.getenv(
+    "NVIDIA_VISION_OCR_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"
 ).strip()
 
 _NVIDIA_FALLBACK_ORDER = (
@@ -96,6 +100,8 @@ def get_nvidia_status() -> dict[str, Any]:
         "safety_guard_model": NVIDIA_SAFETY_GUARD_MODEL,
         "gliner_pii_enabled": is_gliner_pii_enabled(),
         "gliner_pii_model": NVIDIA_GLINER_PII_MODEL,
+        "vision_ocr_enabled": configured,
+        "vision_ocr_model": NVIDIA_VISION_OCR_MODEL,
     }
 
 
@@ -568,3 +574,65 @@ def detect_gliner2_pii_spans(
             client.close()
 
     return all_entities
+
+
+def call_nvidia_vision_ocr(
+    image_bytes: bytes,
+    mime_type: str,
+    prompt: str,
+    *,
+    timeout: float = 35.0,
+    transport=None,
+) -> str | None:
+    """
+    Vision OCR dự phòng miễn phí bằng NVIDIA Nemotron 3.5 Super VL 120B (khi Mistral & Gemini Vision quá tải).
+    Hỗ trợ ảnh PNG/JPEG/WEBP (base64 data URI chuẩn OpenAI Vision).
+    """
+    if not image_bytes:
+        return None
+    if not is_nvidia_configured() and transport is None:
+        return None
+    try:
+        api_key = _get_nvidia_api_key()
+    except RuntimeError:
+        if transport is None:
+            return None
+        api_key = "test-key"
+
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    data_uri = f"data:{mime_type};base64,{b64}"
+    payload = {
+        "model": NVIDIA_VISION_OCR_MODEL,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": data_uri}},
+                ],
+            }
+        ],
+        "temperature": 0.1,
+        "max_tokens": 4096,
+        "stream": False,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    client = _get_sync_client(transport=transport, timeout=timeout)
+    own_client = transport is not None
+    try:
+        resp = client.post(_nvidia_chat_url(), headers=headers, json=payload, timeout=timeout)
+        resp.raise_for_status()
+        text = _extract_message_text(resp.json())
+        if text:
+            logger.info("✅ OCR NVIDIA Nemotron VL (%s) trích xuất %d ký tự.", NVIDIA_VISION_OCR_MODEL, len(text))
+            return text
+        return None
+    except Exception as exc:
+        logger.warning("NVIDIA Nemotron VL OCR không khả dụng (%s)", exc)
+        return None
+    finally:
+        if own_client:
+            client.close()

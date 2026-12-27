@@ -686,7 +686,7 @@ def test_background_file_staging_streaming_audit_and_batched_rag(monkeypatch):
     class _FakeModels:
         def embed_content(self, model, contents):
             embed_calls.append(contents)
-            dim = rag.embeddings.shape[1] if (rag.embeddings is not None and len(rag.embeddings)) else 3072
+            dim = rag.embeddings.shape[1] if (rag.embeddings is not None and len(rag.embeddings)) else 1536
             items = contents if isinstance(contents, list) else [contents]
             return _FakeResp([_FakeEmb(np.zeros(dim, dtype=np.float32)) for _ in items])
 
@@ -1131,7 +1131,8 @@ def test_pgvector_store_ddl_and_health_integrations_reporting(monkeypatch):
     from src import pgvector_store
 
     assert "CREATE EXTENSION IF NOT EXISTS vector" in pgvector_store.PGVECTOR_DDL_SQL
-    assert "vector(3072)" in pgvector_store.PGVECTOR_DDL_SQL
+    assert f"vector({pgvector_store.PGVECTOR_DIM})" in pgvector_store.PGVECTOR_DDL_SQL
+    assert "USING hnsw" in pgvector_store.PGVECTOR_DDL_SQL
     monkeypatch.delenv("PGVECTOR_ENABLED", raising=False)
     assert pgvector_store.is_pgvector_enabled() is False
 

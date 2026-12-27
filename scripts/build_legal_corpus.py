@@ -274,11 +274,11 @@ def ingest_statute(
 
 
 def publish_verified_candidate_index(min_recall_at_5: float = 0.90, reuse_existing_embeddings: bool = False) -> dict:
-    """Build or validate Candidate Index (.vector_cache.candidate.pkl), verify MOJ provenance & Recall@5, and Atomically Swap."""
+    """Build or validate Candidate Index (.vector_cache.candidate.npz), verify MOJ provenance & Recall@5, and Atomically Swap."""
     import sys
     import numpy as np
     sys.path.insert(0, str(BASE_DIR))
-    from src.legal_kb import LegalRAGEngine, _compute_laws_hash
+    from src.legal_kb import EMBEDDING_DIM, LegalRAGEngine, _compute_laws_hash
 
     engine = LegalRAGEngine(laws_dir=LAWS_DIR)
     docs, files = engine._read_all_law_files()
@@ -289,7 +289,7 @@ def publish_verified_candidate_index(min_recall_at_5: float = 0.90, reuse_existi
     elif docs:
         embeddings = engine._build_embeddings(docs)
     else:
-        embeddings = np.empty((0, 3072), dtype=np.float32)
+        embeddings = np.empty((0, EMBEDDING_DIM), dtype=np.float32)
 
     manifest = engine.publish_candidate_index(
         docs,
@@ -321,10 +321,11 @@ def main():
         publish_verified_candidate_index(min_recall_at_5=args.min_recall5, reuse_existing_embeddings=True)
         return
 
-    # Clear only interrupted partial embedding checkpoints; NEVER delete active .vector_cache.pkl before candidate swap!
-    partial_p = LAWS_DIR / ".vector_partial.pkl"
-    if partial_p.exists():
-        partial_p.unlink()
+    # Clear only interrupted partial embedding checkpoints; NEVER delete active .vector_cache.npz before candidate swap!
+    for partial_name in (".vector_partial.npz", ".vector_partial.pkl"):
+        partial_p = LAWS_DIR / partial_name
+        if partial_p.exists():
+            partial_p.unlink()
 
     # Stage new statute JSONs into .tmp files first; only replace after all MOJ gates succeed
     staged_files: list[tuple[Path, Path]] = []
