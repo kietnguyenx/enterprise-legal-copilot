@@ -20,7 +20,7 @@ from src.config import MAX_UPLOAD_BYTES, resolve_model, format_human_size
 from src.limiter import limiter, get_real_client_ip
 from src.ingestion import extract_text
 from src.privacy import redact_pii_vault, redact_pii_report
-from src.guardrails import GuardrailBlockedError, check_input_guardrails
+from src.guardrails import check_input_guardrails
 from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry, AuditTraceContext
 from src.prompts import PROMPT_VERSION
@@ -161,7 +161,7 @@ def _pop_and_merge_staged_entries(staged_ids: list[str], owner_key: str, pii_gua
             single["pii"] = {}
             single["pii_vault"] = {}
         elif pii_guard and not single.get("pii_guard"):
-            cleaned, pii, vault = redact_pii_vault(single.get("raw_text") or single["cleaned"], use_gliner_cloud=True)
+            cleaned, pii, vault = redact_pii_vault(single.get("raw_text") or single["cleaned"])
             single["cleaned"], single["pii"], single["pii_vault"] = cleaned, pii, vault
         return single
 
@@ -178,7 +178,7 @@ def _pop_and_merge_staged_entries(staged_ids: list[str], owner_key: str, pii_gua
 
     combined_raw = "\n\n".join(raw_sections)
     if pii_guard:
-        cleaned, pii, vault = redact_pii_vault(combined_raw, use_gliner_cloud=True)
+        cleaned, pii, vault = redact_pii_vault(combined_raw)
     else:
         cleaned, pii, vault = combined_raw, {}, {}
 
@@ -347,11 +347,11 @@ async def upload(
     ingest_ms = (time.time() - t_ingest_start) * 1000
     trace.add_span("ETL/OCR", duration_ms=ingest_ms, metadata={"file_name": buf.name, "bytes": len(data)})
 
-    # 2. Lớp khiên bảo mật Smart PII Token Vault (Stage 1 Local RAM + Stage 2 GLiNER2-PII 1 lần khi nạp tài liệu)
+    # 2. Lớp khiên bảo mật Smart PII Token Vault
     t_pii_start = time.time()
     vault = {}
     if pii_guard:
-        cleaned, pii, vault = await asyncio.to_thread(redact_pii_vault, raw_text, use_gliner_cloud=True)
+        cleaned, pii, vault = redact_pii_vault(raw_text)
     else:
         cleaned, pii = raw_text, {}
     pii_ms = (time.time() - t_pii_start) * 1000
@@ -456,7 +456,7 @@ async def stage_upload_file(
             ingest_ms = (time.perf_counter() - t0) * 1000.0
             t1 = time.perf_counter()
             if pii_guard:
-                cleaned, pii, vault = redact_pii_vault(raw_text, use_gliner_cloud=True)
+                cleaned, pii, vault = redact_pii_vault(raw_text)
             else:
                 cleaned, pii, vault = raw_text, {}, {}
             pii_ms = (time.perf_counter() - t1) * 1000.0
@@ -523,7 +523,7 @@ async def stage_upload_file(
     t_pii = time.perf_counter()
     vault = {}
     if pii_guard:
-        cleaned, pii, vault = await asyncio.to_thread(redact_pii_vault, raw_text, use_gliner_cloud=True)
+        cleaned, pii, vault = redact_pii_vault(raw_text)
     else:
         cleaned, pii = raw_text, {}
     pii_ms = (time.perf_counter() - t_pii) * 1000.0
@@ -675,7 +675,7 @@ async def upload_and_stream_audit(
                 ingest_ms = (time.perf_counter() - t0) * 1000.0
                 t1 = time.perf_counter()
                 if pii_guard:
-                    cleaned, pii, vault = await asyncio.to_thread(redact_pii_vault, raw_text, use_gliner_cloud=True)
+                    cleaned, pii, vault = redact_pii_vault(raw_text)
                 else:
                     cleaned, pii, vault = raw_text, {}, {}
                 pii_ms = (time.perf_counter() - t1) * 1000.0
@@ -1112,9 +1112,7 @@ async def chat(request: Request, req: ChatRequest, user: AuthUser = Depends(get_
                     yield payload
                 elif kind == "err":
                     stream_failed = True
-                    if isinstance(payload, GuardrailBlockedError):
-                        yield payload.user_message
-                    elif isinstance(payload, AllProvidersUnavailableError):
+                    if isinstance(payload, AllProvidersUnavailableError):
                         yield str(payload)
                     else:
                         yield f"\n⚠️ Đã xảy ra lỗi khi kết nối mô hình AI: {payload}"

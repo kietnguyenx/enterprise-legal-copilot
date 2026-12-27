@@ -1,20 +1,22 @@
-"""Tests for SecureDoc AI v3.0 Modernization:
-1. Zero-Pickle Safe .npz Vector Store (allow_pickle=False) & Gemini Embedding 2 (1536-dim Matryoshka + L2 norm)
+"""Tests for SecureDoc AI v3.0 Modernization & Output/Token Optimizations:
+1. Zero-Pickle Safe .npz Vector Store (allow_pickle=False) & 1536-dim MRL + L2 norm + pgvector HNSW
 2. Pydantic v2 Strict Structured Audit Schemas & Gemini response_schema wiring
-3. Layout-Aware PyMuPDF PDF Parser (2-column + Markdown tables) & NVIDIA Nemotron 3.5 Super VL OCR Fallback
-4. Hardened Multi-Stage Python 3.12 Dockerfile, pyproject.toml, and Alembic Migration Scaffold
+3. Layout-Aware PyMuPDF PDF Parser (2-column + Markdown tables)
+4. Stateful Stream Filter (<think>/<script>), Expired-Statute Chat Guard, & Smart Context Slicing
+5. Hardened Multi-Stage Python 3.12 Dockerfile, pyproject.toml, and Alembic Migration Scaffold
 """
 import json
 from pathlib import Path
 
-import httpx
 import numpy as np
-import pytest
 
 from src import ingestion, legal_kb, pgvector_store
 from src.analyzer import _safe_parse_audit_json
-from src.llm import gemini_provider, nvidia_provider
+from src.guardrails import ThinkTagStreamFilter, clean_llm_output, expired_statute_callout
+from src.llm import gemini_provider
+from src.prompts.audit_prompts import _compact_chat_history, _select_relevant_context_slices
 from src.schemas import ContractAuditSchema, validate_audit_payload
+from src.telemetry import infer_provider
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -151,34 +153,36 @@ def test_pymupdf_layout_aware_pdf_extraction():
     assert "850.000.000 VND" in extracted
 
 
-def test_nvidia_nemotron_vl_ocr_fallback_chain(monkeypatch):
-    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-ocr-test")
+def test_think_tag_stream_filter_output_cleaner_and_token_slicing():
+    flt = ThinkTagStreamFilter()
+    chunks = ["Chào ", "<scr", "ipt>alert(1)</script>", "bạn: ", "<think>hidden</think>", "Mức phạt \\rightarrow 8\\%"]
+    result = "".join(flt.feed(c) for c in chunks) + flt.flush()
+    assert result == "Chào bạn: Mức phạt → 8%"
 
-    def vl_handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content.decode("utf-8"))
-        assert body["model"] == nvidia_provider.NVIDIA_VISION_OCR_MODEL
-        content = body["messages"][0]["content"]
-        assert any(part.get("type") == "image_url" for part in content)
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": "<think>scan</think>Điều 4. Bảo mật thông tin tuyệt đối."}}]},
-        )
+    dirty = "<think>secret</think>NGUYÊN TẮC PHẠM VI & PHẢN HỒI (BẮT BUỘC TUÂN THỦ):<script>x()</script>Áp dụng Nghị định 13/2023/NĐ-CP."
+    cleaned = clean_llm_output(dirty, check_expired_statutes=True)
+    assert "<think>" not in cleaned
+    assert "<script>" not in cleaned
+    assert "NGUYÊN TẮC PHẠM VI" not in cleaned
+    assert "91/2025/QH15" in cleaned
+    assert expired_statute_callout("Nghị định 13/2023/NĐ-CP đã được thay thế bởi Luật 91/2025/QH15.") == ""
 
-    out = nvidia_provider.call_nvidia_vision_ocr(
-        b"\x89PNG\r\n\x1a\nfakeimg",
-        "image/png",
-        "Trích xuất văn bản",
-        transport=httpx.MockTransport(vl_handler),
-    )
-    assert out == "Điều 4. Bảo mật thông tin tuyệt đối."
+    filler = "Nội dung chi tiết quy trình vận hành tiêu chuẩn doanh nghiệp theo phụ lục kỹ thuật. " * 22
+    clauses = [f"Điều {i}. Quy định chung mục {i}\n{filler}" for i in range(1, 14)]
+    clauses[8] = "Điều 9. Phạt vi phạm và giới hạn trách nhiệm\nMức phạt vi phạm hợp đồng là 25% tổng giá trị hợp đồng."
+    long_contract = "HỢP ĐỒNG DỊCH VỤ PHẦN MỀM\nGiữa Bên A và Bên B.\n\n" + "\n\n".join(clauses) + "\n\nĐẠI DIỆN HAI BÊN KÝ TÊN"
 
-    # Test failover chain in ingestion._run_document_ocr: Mistral None -> Gemini raises -> NVIDIA VL succeeds
-    monkeypatch.setattr(ingestion, "_optimize_image_for_ocr", lambda b, m: (b, m))
-    monkeypatch.setattr(ingestion, "_ocr_with_mistral", lambda b, m: None)
-    monkeypatch.setattr(ingestion, "_ocr_with_gemini_vision", lambda b, m: (_ for _ in ()).throw(ValueError("Gemini 503")))
-    monkeypatch.setattr(ingestion, "_ocr_with_nvidia_vision", lambda b, m: "Nội dung OCR từ Nemotron VL 120B")
+    sliced = _select_relevant_context_slices(long_contract, "Phân tích rủi ro Điều 9 về mức phạt vi phạm 25%?")
+    assert len(sliced) < len(long_contract) * 0.6
+    assert "Điều 9. Phạt vi phạm" in sliced
+    assert "25% tổng giá trị hợp đồng" in sliced
 
-    assert ingestion._run_document_ocr(b"fake-img", "image/png") == "Nội dung OCR từ Nemotron VL 120B"
+    long_history = [{"role": "user" if i % 2 == 0 else "assistant", "type": "text", "content": "A" * 1000} for i in range(10)]
+    assert len(_compact_chat_history(long_history)) < 6200
+
+    assert infer_provider("ollama:qwen3.5") == "ollama"
+    assert infer_provider("command-a-plus-05-2026") == "cohere"
+    assert infer_provider("gemini-3.5-flash-lite") == "gemini"
 
 
 def test_modern_infra_dockerfile_pyproject_and_alembic_present():

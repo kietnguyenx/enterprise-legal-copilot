@@ -770,107 +770,15 @@ def _extract_person_spans(text: str) -> list[tuple[int, int, str]]:
 # Public Smart PII Token Vault API
 # ============================================================
 
-def _apply_gliner2_stage2_pii(
-    stage1_text: str,
-    counts: dict[str, int],
-    vault: dict[str, str],
-    counters: dict[str, int],
-    seen_by_cat: dict[str, dict[str, str]],
-    *,
-    transport=None,
-) -> tuple[str, int]:
-    """
-    Stage-2 Contextual PII Enhancement (fastino/gliner2-pii trên NVIDIA NIM):
-    - Chỉ chạy SAU KHI Stage-1 Local Regex Vault đã ẩn toàn bộ TAX/PHONE/EMAIL/ID/BANK tại chỗ.
-    - Bắt bổ sung thực thể ngữ cảnh khó (PERSON / ORG / ADDR) không theo khuôn mẫu cố định.
-    - Tuyệt đối không ghi đè token [XXX_01] sẵn có và không che nhầm cơ quan nhà nước / tiêu đề Điều luật.
-    """
-    from src.llm.nvidia_provider import detect_gliner2_pii_spans
-
-    entities = detect_gliner2_pii_spans(stage1_text, transport=transport)
-    if not entities:
-        return stage1_text, 0
-
-    label_to_cat = {
-        "person": ("person", "PERSON"),
-        "full_name": ("person", "PERSON"),
-        "name": ("person", "PERSON"),
-        "organization": ("org", "ORG"),
-        "company": ("org", "ORG"),
-        "address": ("addr", "ADDR"),
-        "street_address": ("addr", "ADDR"),
-    }
-    legal_noise_re = re.compile(
-        r"(?i)^(?:bên\s*[ab]|điều\s*\d+|khoản\s*\d+|hợp\s*đồng|phụ\s*lục|việt\s*nam|cộng\s*hòa|độc\s*lập)"
-    )
-
-    by_cat_spans: dict[str, list[tuple[int, int, str]]] = {"addr": [], "org": [], "person": []}
-    existing_tokens = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(stage1_text)]
-
-    for ent in entities:
-        mapped = label_to_cat.get(str(ent.get("label", "")).lower())
-        if not mapped:
-            continue
-        cat_key, _ = mapped
-        raw_val = str(ent.get("text") or "").strip()
-        if len(raw_val) < 4 or _TOKEN_RE.search(raw_val):
-            continue
-        if _STATE_OR_LEGAL_BODY_RE.search(raw_val) or legal_noise_re.match(raw_val):
-            continue
-        if cat_key == "person" and (any(ch.isdigit() for ch in raw_val) or len(raw_val.split()) < 2):
-            continue
-
-        start, end = ent.get("start"), ent.get("end")
-        if (
-            isinstance(start, int)
-            and isinstance(end, int)
-            and 0 <= start < end <= len(stage1_text)
-            and stage1_text[start:end] == raw_val
-            and not _overlaps_any(start, end, existing_tokens)
-        ):
-            by_cat_spans[cat_key].append((start, end, raw_val))
-        else:
-            for m in re.finditer(re.escape(raw_val), stage1_text):
-                if not _overlaps_any(m.start(), m.end(), existing_tokens):
-                    by_cat_spans[cat_key].append((m.start(), m.end(), raw_val))
-
-    total_added = 0
-    text = stage1_text
-    for cat_key, prefix in (("addr", "ADDR"), ("org", "ORG"), ("person", "PERSON")):
-        spans = by_cat_spans[cat_key]
-        if not spans:
-            continue
-        # Re-anchor values against current text (in case previous category shifted offsets)
-        anchored: list[tuple[int, int, str]] = []
-        unique_vals = sorted({val for _, _, val in spans}, key=len, reverse=True)
-        tok_spans = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
-        for val in unique_vals:
-            for m in re.finditer(re.escape(val), text):
-                if not _overlaps_any(m.start(), m.end(), tok_spans):
-                    anchored.append((m.start(), m.end(), val))
-        if anchored:
-            text, added = _apply_span_replacements(
-                text, anchored, prefix, vault, counters, seen_by_cat[cat_key]
-            )
-            counts[cat_key] = counts.get(cat_key, 0) + added
-            total_added += added
-
-    return text, total_added
-
-
 def redact_pii_vault(
     text: str,
     *,
     enable_entity_pii: bool = True,
-    use_gliner_cloud: bool = False,
-    gliner_transport=None,
 ) -> tuple[str, dict[str, int], dict[str, str]]:
     """
-    Smart PII Token Vault v2 (Vietnamese Legal Privacy — 2-Stage Defense-in-Depth):
-    - Stage 1 (100% Local RAM): Che cứng [TAX_01], [PHONE_01], [EMAIL_01], [ID_01],
-      [BANK_01], [ADDR_01], [ORG_01], [PERSON_01] tại chỗ.
-    - Stage 2 (Optional Cloud GLiNER2-PII, chỉ bật 1 lần khi nạp tài liệu):
-      Vét thêm thực thể ngữ cảnh khó trên văn bản ĐÃ qua Stage 1 (tuyệt đối không gửi CCCD/STK thô ra ngoài).
+    Smart PII Token Vault v2 (Vietnamese Legal Privacy — 100% Local RAM):
+    Gán token định danh duy nhất (VD: [TAX_01], [PHONE_01], [EMAIL_01], [ID_01],
+    [BANK_01], [ADDR_01], [ORG_01], [PERSON_01]) cho từng thực thể nhạy cảm trước khi gọi Cloud LLM.
     Trả về: (văn_bản_đã_che, thống_kê_số_lượng, kho_token_giải_mã)
     """
     if not text:
@@ -928,12 +836,6 @@ def redact_pii_vault(
             text, person_spans, "PERSON", vault, counters, seen_by_cat["person"]
         )
         counts["person"] = n_person
-
-    # Pass 4 (Stage-2 Cloud Contextual NER — chỉ bật khi use_gliner_cloud=True trên luồng nạp tài liệu)
-    if enable_entity_pii and use_gliner_cloud:
-        text, _ = _apply_gliner2_stage2_pii(
-            text, counts, vault, counters, seen_by_cat, transport=gliner_transport
-        )
 
     return text, counts, vault
 

@@ -323,56 +323,13 @@ def _ocr_with_gemini_vision(file_bytes: bytes, mime_type: str) -> str:
         raise ValueError(f"Lỗi khi chạy OCR tài liệu scan/ảnh: {e}")
 
 
-def _ocr_with_nvidia_vision(file_bytes: bytes, mime_type: str) -> str | None:
-    """Dự phòng Vision OCR bằng NVIDIA Nemotron 3.5 Super VL 120B (0 MB RAM, tự render trang ảnh nếu là PDF scan)."""
-    from src.llm.nvidia_provider import call_nvidia_vision_ocr, is_nvidia_configured
-
-    if not is_nvidia_configured():
-        return None
-
-    if mime_type == "application/pdf":
-        # Render tối đa 5 trang đầu của PDF scan sang JPEG bằng PyMuPDF để gửi tới Nemotron VL
-        try:
-            import pymupdf
-
-            doc = pymupdf.open(stream=file_bytes, filetype="pdf")
-            page_texts: list[str] = []
-            try:
-                for idx in range(min(len(doc), 5)):
-                    pix = doc[idx].get_pixmap(dpi=160)
-                    img_bytes = pix.tobytes("jpeg")
-                    opt_img, opt_mime = _optimize_image_for_ocr(img_bytes, "image/jpeg")
-                    txt = call_nvidia_vision_ocr(opt_img, opt_mime, _OCR_PROMPT)
-                    if txt:
-                        page_texts.append(f"--- Trang {idx + 1} ---\n{txt}")
-            finally:
-                doc.close()
-            return "\n\n".join(page_texts).strip() or None
-        except Exception as exc:
-            logger.warning("Không render được PDF scan cho Nemotron VL OCR (%s)", exc)
-            return None
-
-    return call_nvidia_vision_ocr(file_bytes, mime_type, _OCR_PROMPT)
-
-
 def _run_document_ocr(file_bytes: bytes, mime_type: str) -> str:
-    """
-    Chuỗi OCR dự phòng đa nhà cung cấp (0 MB RAM):
-    1. Mistral OCR (nếu có MISTRAL_API_KEY)
-    2. Gemini Vision Flash Lite (ưu tiên tốc độ 1-2s)
-    3. NVIDIA Nemotron 3.5 Super VL 120B (dự phòng khi Gemini Vision quá tải/chưa có key)
-    """
+    """Nén tối ưu ảnh trước khi gửi OCR; ưu tiên Mistral OCR (nếu có key), dự phòng tức thì bằng Gemini Vision nhanh."""
     opt_bytes, opt_mime = _optimize_image_for_ocr(file_bytes, mime_type)
     mistral_text = _ocr_with_mistral(opt_bytes, opt_mime)
     if mistral_text:
         return mistral_text
-    try:
-        return _ocr_with_gemini_vision(opt_bytes, opt_mime)
-    except ValueError as gemini_err:
-        nv_text = _ocr_with_nvidia_vision(opt_bytes, opt_mime)
-        if nv_text:
-            return nv_text
-        raise gemini_err
+    return _ocr_with_gemini_vision(opt_bytes, opt_mime)
 
 
 def _format_pdf_table_markdown(rows: list[list]) -> str:

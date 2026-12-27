@@ -25,9 +25,7 @@ from src.legal_verifier import (
 )
 from src.prompts import PROMPT_VERSION, build_chat_prompt, build_audit_prompt
 from src.guardrails import (
-    GuardrailBlockedError,
     ThinkTagStreamFilter,
-    check_layer2_ai_guardrail,
     clean_llm_output,
     expired_statute_callout,
 )
@@ -65,13 +63,8 @@ def _build_chat_prompt(
     chat_history: list | None = None,
     party_role: str = "neutral",
     agent_instructions: str = "",
-    *,
-    run_layer2_guard: bool = False,
 ) -> str:
-    """
-    Xây dựng prompt chat tối ưu token & chạy SONG SONG Layer-2 Nemotron Safety Guard 8B với Hybrid RAG + Rerank
-    để tăng cường bảo mật mà KHÔNG cộng thêm độ trễ tổng vào luồng phản hồi.
-    """
+    """Helper bọc lại build_chat_prompt kèm bước tìm kiếm Vector RAG nếu phát hiện từ khóa pháp lý."""
     is_contract_doc = True
     if context and context.strip():
         is_contract_doc = classify_contract_document(context)["is_contract"]
@@ -81,36 +74,15 @@ def _build_chat_prompt(
         "đặt cọc", "lãi suất", "nda", "bảo mật", "khoản", "điều",
         "lao động", "dữ liệu cá nhân", "hợp đồng", "tranh chấp",
     ]
-    should_run_rag = is_contract_doc and any(k in question.lower() for k in legal_keywords)
-
-    def _fetch_rag() -> str:
-        if not should_run_rag:
-            return ""
+    rag_section = ""
+    if is_contract_doc and any(k in question.lower() for k in legal_keywords):
         try:
             rag_engine = get_rag_engine()
             matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=5, rerank_mode="fast")
             if matched_laws:
-                return f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
+                rag_section = f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
         except Exception:
             pass
-        return ""
-
-    rag_section = ""
-    if run_layer2_guard:
-        if should_run_rag:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                fut_guard = pool.submit(check_layer2_ai_guardrail, question)
-                fut_rag = pool.submit(_fetch_rag)
-                is_safe, guard_cat, guard_msg = fut_guard.result()
-                if not is_safe:
-                    raise GuardrailBlockedError(guard_cat, guard_msg)
-                rag_section = fut_rag.result()
-        else:
-            is_safe, guard_cat, guard_msg = check_layer2_ai_guardrail(question)
-            if not is_safe:
-                raise GuardrailBlockedError(guard_cat, guard_msg)
-    else:
-        rag_section = _fetch_rag()
 
     return build_chat_prompt(
         context,
@@ -575,7 +547,6 @@ def chat_followup_stream(
 ):
     """
     Generator trả về từng mảnh chữ (Token Streaming) theo thời gian thực:
-    - Chạy song song Layer-2 Nemotron Safety Guard 8B + Hybrid RAG trước khi gọi LLM.
     - Lọc sạch thẻ <think>/<script> ngay lúc stream (Stateful ThinkTagStreamFilter) đảm bảo TTFT nhanh nhất.
     - Hậu kiểm điều luật hết hiệu lực (VD: NĐ 13/2023/NĐ-CP -> Luật DLCN 91/2025/QH15) ở cuối phản hồi.
     """
@@ -585,7 +556,6 @@ def chat_followup_stream(
         chat_history,
         party_role=party_role,
         agent_instructions=agent_instructions,
-        run_layer2_guard=True,
     )
     extra_kw = {"byok": byok} if byok else {}
     stream_filter = ThinkTagStreamFilter()

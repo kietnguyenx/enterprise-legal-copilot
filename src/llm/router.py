@@ -9,42 +9,27 @@ from typing import Any, Generator
 from src.llm.byok_provider import call_byok, stream_byok
 from src.llm.cohere_provider import call_cohere, stream_cohere
 from src.llm.gemini_provider import call_gemini, stream_gemini, FALLBACK_MODELS
-from src.llm.nvidia_provider import call_nvidia, stream_nvidia
 from src.llm.ollama_provider import call_ollama, stream_ollama, check_ollama_status
 from src.llm.openrouter_provider import call_openrouter, stream_openrouter
 from src.config import (
     COHERE_MODELS,
-    NVIDIA_MODELS,
     OPENROUTER_MODELS,
     has_cohere_key,
-    has_nvidia_key,
     has_openrouter_key,
     is_production_env,
 )
 
 _COHERE_MODEL_IDS = [item["id"] for item in COHERE_MODELS]
-_NVIDIA_MODEL_IDS = [item["id"] for item in NVIDIA_MODELS]
 _OPENROUTER_MODEL_IDS = [item["id"] for item in OPENROUTER_MODELS]
 _OVERLOAD_TOKENS = ("503", "unavailable", "high demand", "overloaded", "429", "resource_exhausted", "rate limit")
 
 
 def _is_ollama_model(model_name: str) -> bool:
-    """Phân biệt rõ Ollama On-Premise với Qwen/Kimi/GLM chạy trên NVIDIA NIM cloud."""
+    """Nhận diện model chạy trên Ollama On-Premise."""
     low = (model_name or "").strip().lower()
-    if low in _NVIDIA_MODEL_IDS or "/" in low:
+    if "/" in low:
         return False
     return low.startswith("ollama") or low in {"qwen3.5", "qwen3.5:latest", "qwen3.5:local", "qwen2.5:latest"}
-
-
-def _nvidia_fallback_order(exclude: str | None = None) -> list[str]:
-    """Ưu tiên Qwen 4 35B MoE (nhanh nhất) -> GLM 5.3 Flash -> Kimi K3.1 Pro."""
-    priority = {
-        "qwen/qwen4-35b-a3b": 0,
-        "z-ai/glm-5.3-flash": 1,
-        "moonshotai/kimi-k3.1-pro": 2,
-    }
-    ordered = sorted(_NVIDIA_MODEL_IDS, key=lambda m: priority.get(m, 9))
-    return [m for m in ordered if m != exclude]
 
 
 def _transient_retry_delay() -> float:
@@ -105,7 +90,6 @@ def call_with_fallback(
 
     errors: list[str] = []
     tried_cohere: set[str] = set()
-    tried_nvidia: set[str] = set()
     tried_openrouter: set[str] = set()
     tried_ollama = False
 
@@ -117,16 +101,6 @@ def call_with_fallback(
         except Exception as e:
             errors.append(f"cohere:{primary_model}={e}")
             logging.warning("Cohere model %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
-            primary_model = "gemini-3.5-flash-lite"
-
-    # 0b. Nếu chọn NVIDIA NIM Open-Weight (Qwen 4 35B / Kimi K3.1 Pro / GLM 5.3 Flash) làm model chính
-    if primary_model in _NVIDIA_MODEL_IDS:
-        tried_nvidia.add(primary_model)
-        try:
-            return call_nvidia(prompt, model=primary_model, json_mode=json_mode)
-        except Exception as e:
-            errors.append(f"nvidia:{primary_model}={e}")
-            logging.warning("NVIDIA NIM model %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
             primary_model = "gemini-3.5-flash-lite"
 
     # 1. Nếu chọn OpenRouter làm model chính
@@ -177,19 +151,6 @@ def call_with_fallback(
                 logging.warning("Model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
                 break
 
-    # 3b. Cross-provider Cloud Failover -> NVIDIA NIM Open-Weight (40 RPM free, khi có NVIDIA_API_KEY)
-    if has_nvidia_key():
-        for nv_model in _nvidia_fallback_order():
-            if nv_model in tried_nvidia:
-                continue
-            tried_nvidia.add(nv_model)
-            try:
-                logging.warning("Gemini fallback exhausted; switching to NVIDIA NIM model %s", nv_model)
-                return call_nvidia(prompt, model=nv_model, json_mode=json_mode)
-            except Exception as nv_err:
-                errors.append(f"nvidia:{nv_model}={nv_err}")
-                logging.warning("NVIDIA NIM fallback %s gặp lỗi (%s)", nv_model, nv_err)
-
     # 4. Cross-provider Cloud Failover -> OpenRouter (khi Gemini bị 503/429 mà đã cấu hình OPENROUTER_API_KEY)
     if has_openrouter_key():
         for or_model in _openrouter_fallback_order():
@@ -236,7 +197,6 @@ def stream_with_fallback(
 
     errors: list[str] = []
     tried_cohere: set[str] = set()
-    tried_nvidia: set[str] = set()
     tried_openrouter: set[str] = set()
     tried_ollama = False
 
@@ -252,22 +212,6 @@ def stream_with_fallback(
         except Exception as e:
             errors.append(f"cohere:{primary_model}={e}")
             logging.warning("Cohere stream %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
-            if emitted:
-                return
-            primary_model = "gemini-3.5-flash-lite"
-
-    # 0b. Nếu chọn NVIDIA NIM Open-Weight làm model chính
-    if primary_model in _NVIDIA_MODEL_IDS:
-        tried_nvidia.add(primary_model)
-        emitted = False
-        try:
-            for chunk in stream_nvidia(prompt, model=primary_model):
-                emitted = True
-                yield chunk
-            return
-        except Exception as e:
-            errors.append(f"nvidia:{primary_model}={e}")
-            logging.warning("NVIDIA NIM stream %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
             if emitted:
                 return
             primary_model = "gemini-3.5-flash-lite"
@@ -328,25 +272,6 @@ def stream_with_fallback(
                 errors.append(f"gemini:{model_candidate}={e}")
                 logging.warning("Stream model %s gặp lỗi (%s), đang chuyển sang model dự phòng...", model_candidate, e)
                 break
-
-    # 3b. Cross-provider Cloud Failover -> NVIDIA NIM Open-Weight
-    if has_nvidia_key():
-        for nv_model in _nvidia_fallback_order():
-            if nv_model in tried_nvidia:
-                continue
-            tried_nvidia.add(nv_model)
-            emitted = False
-            try:
-                logging.warning("Gemini stream fallback exhausted; switching to NVIDIA NIM model %s", nv_model)
-                for chunk in stream_nvidia(prompt, model=nv_model):
-                    emitted = True
-                    yield chunk
-                return
-            except Exception as nv_err:
-                errors.append(f"nvidia:{nv_model}={nv_err}")
-                logging.warning("NVIDIA NIM stream fallback %s gặp lỗi (%s)", nv_model, nv_err)
-                if emitted:
-                    return
 
     # 4. Cross-provider Cloud Failover -> OpenRouter
     if has_openrouter_key():
