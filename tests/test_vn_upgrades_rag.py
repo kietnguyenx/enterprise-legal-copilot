@@ -525,3 +525,111 @@ def test_jina_and_cohere_production_cloud_rerankers(monkeypatch):
         transport=httpx.MockTransport(lambda req: httpx.Response(429, json={"detail": "rate limited"})),
     )
     assert LegalRAGEngine._rerank_candidates("mức phạt", cands, jina_429) == cands
+
+
+def test_reranker_lru_cache_payload_trim_adaptive_fallback_and_chain():
+    # 1. Adaptive Cohere fallback (v5.0-pro 404 -> v4.0-pro 404 -> v3.5 200) + LRU cache hit (0 extra HTTP call)
+    seen_models: list[str] = []
+    seen_doc_counts: list[int] = []
+    seen_max_doc_len: list[int] = []
+
+    def adaptive_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_models.append(body["model"])
+        seen_doc_counts.append(len(body["documents"]))
+        seen_max_doc_len.append(max(len(d) for d in body["documents"]))
+        if body["model"] in ("rerank-v5.0-pro", "rerank-v4.0-pro"):
+            return httpx.Response(404, json={"message": f"model '{body['model']}' not found"})
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {"index": i, "relevance_score": float(len(body["documents"]) - i) / 10.0}
+                    for i in range(len(body["documents"]))
+                ]
+            },
+        )
+
+    cohere = CohereReranker(api_key="coh_live_adaptive", transport=httpx.MockTransport(adaptive_handler))
+    # 14 candidates with 2,500-char contents -> cloud reranker must trim to Top-10 x 1,200 chars & preserve 4 tail items
+    big_cands = [
+        {"law_id": f"law_{i}", "content": ("Nội dung điều luật " * 200)[:2500], "rrf_score": 0.2 - i * 0.01}
+        for i in range(14)
+    ]
+    out1 = LegalRAGEngine._rerank_candidates("mức phạt vi phạm 8%", big_cands, cohere, mode="pro")
+    assert len(out1) == 14
+    assert seen_models == ["rerank-v5.0-pro", "rerank-v4.0-pro", "rerank-v3.5"]
+    assert seen_doc_counts[-1] == 10
+    assert seen_max_doc_len[-1] <= 1200
+
+    # Identical repeat query hits LRU cache -> 0 new HTTP requests!
+    calls_before = len(seen_models)
+    out2 = LegalRAGEngine._rerank_candidates("mức phạt vi phạm 8%", big_cands, cohere, mode="pro")
+    assert len(seen_models) == calls_before
+    assert [x["law_id"] for x in out2] == [x["law_id"] for x in out1]
+
+    # New query skips cached unsupported models -> directly hits rerank-v3.5 in 1 call!
+    LegalRAGEngine._rerank_candidates("thử việc tối đa bao lâu", big_cands[:3], cohere, mode="pro")
+    assert seen_models[-1] == "rerank-v3.5"
+    assert len(seen_models) == calls_before + 1
+
+    # 2. Multi-provider Reranker Failover Chain: Jina 429 -> Cohere 200
+    jina_down = JinaReranker(
+        api_key="jina_live_down",
+        transport=httpx.MockTransport(lambda req: httpx.Response(429, json={"detail": "quota exceeded"})),
+        fallback_reranker=cohere,
+    )
+    out_chain = LegalRAGEngine._rerank_candidates("bảo vệ dữ liệu cá nhân", big_cands[:3], jina_down, mode="fast")
+    assert len(out_chain) == 3
+    assert "reranker_score" in out_chain[0]
+
+
+def test_cohere_command_a_provider_streaming_fallback_and_models_api(monkeypatch):
+    import src.llm.cohere_provider as coh_mod
+    from fastapi.testclient import TestClient
+    import server
+
+    coh_mod._UNSUPPORTED_MODELS.clear()
+    monkeypatch.setenv("COHERE_API_KEY", "coh_unit_test_key_999")
+
+    # 1. call_cohere: Command A+ (05-2026) 404 -> auto-fallback to Command A (03-2025)
+    req_models: list[str] = []
+
+    def chat_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        req_models.append(body["model"])
+        if body["model"] == "command-a-plus-05-2026":
+            return httpx.Response(404, json={"message": "model not found"})
+        if body.get("stream"):
+            sse = (
+                'data: {"type":"content-delta","delta":{"message":{"content":{"text":"Xin chào "}}}}\n\n'
+                'data: {"type":"content-delta","delta":{"message":{"content":{"text":"Việt Nam!"}}}}\n\n'
+                'data: {"type":"message-end"}\n\n'
+            ).encode("utf-8")
+            return httpx.Response(200, content=sse, headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200,
+            json={"message": {"content": [{"type": "text", "text": '{"risk_score": 72}'}]}},
+        )
+
+    transport = httpx.MockTransport(chat_handler)
+    res = coh_mod.call_cohere("Thẩm định hợp đồng", model="command-a-plus-05-2026", json_mode=True, transport=transport)
+    assert res == '{"risk_score": 72}'
+    assert req_models == ["command-a-plus-05-2026", "command-a-03-2025"]
+
+    # 2. stream_cohere yields streamed tokens cleanly
+    chunks = list(coh_mod.stream_cohere("Chào bạn", model="command-a-plus-05-2026", transport=transport))
+    assert "".join(chunks) == "Xin chào Việt Nam!"
+
+    # 3. /api/models exposes Cohere Command A+ & Command A as available=True when COHERE_API_KEY is set
+    client = TestClient(server.app)
+    models_resp = client.get("/api/models")
+    assert models_resp.status_code == 200
+    payload = models_resp.json()
+    models_list = payload["models"] if isinstance(payload, dict) else payload
+    by_id = {m["id"]: m for m in models_list}
+    assert by_id["command-a-plus-05-2026"]["available"] is True
+    assert by_id["command-a-03-2025"]["available"] is True
+
+    # Cleanup unsupported cache so no cross-test state leaks
+    coh_mod._UNSUPPORTED_MODELS.clear()

@@ -14,7 +14,7 @@ from src.cache import get_semantic_cache
 from src.telemetry import get_telemetry, is_langfuse_enabled
 from src.ingestion import is_mistral_ocr_enabled
 from src.pgvector_store import get_pgvector_status
-from src.config import MODELS, has_openrouter_key, is_production_env
+from src.config import MODELS, has_cohere_key, has_openrouter_key, is_production_env
 from src.routers.audit import get_guest_remaining_uses, GUEST_FREE_LIMIT
 
 router = APIRouter(tags=["Analytics & Observability"])
@@ -151,12 +151,21 @@ def api_clear_cache(_admin: AuthUser = Depends(require_admin)):
 
 @router.get("/api/models")
 def list_models():
-    """Danh sách các model khả dụng (Cloud Gemini + Qwen 3.5)"""
+    """Danh sách các model khả dụng (Cloud Gemini + Cohere Command A + OpenRouter + Qwen 3.5)"""
     ollama_ready = check_ollama_status()
     openrouter_ready = has_openrouter_key()
+    cohere_ready = has_cohere_key()
     result = []
     for m in MODELS:
         item = dict(m)
-        item["available"] = ollama_ready if item.get("provider") == "ollama" else (openrouter_ready if item.get("provider") == "openrouter" else True)
+        prov = item.get("provider")
+        if prov == "ollama":
+            item["available"] = ollama_ready
+        elif prov == "openrouter":
+            item["available"] = openrouter_ready
+        elif prov == "cohere":
+            item["available"] = cohere_ready
+        else:
+            item["available"] = True
         result.append(item)
     return result

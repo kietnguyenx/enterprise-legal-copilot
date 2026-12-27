@@ -8,7 +8,7 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-Multimodal%20%26%20Vision%20OCR-4285F4?style=flat&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Ollama](https://img.shields.io/badge/Ollama-Qwen%203.5%20Local-black?style=flat&logo=ollama&logoColor=white)](https://ollama.com/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Pytest-152%2F152%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
+[![Tests](https://img.shields.io/badge/Pytest-154%2F154%20Passed-brightgreen?style=flat&logo=pytest&logoColor=white)](tests/)
 
 **Live Demo:** https://securedocai.onrender.com
 
@@ -22,7 +22,7 @@ A Compound AI system for Vietnamese contract risk auditing, bidirectional PII pr
 - **Bidirectional Smart PII Token Vault v2:** Masks phone numbers (`[PHONE_01]`), national IDs/CCCD (`[ID_01]`), emails (`[EMAIL_01]`), bank accounts (`[BANK_01]`), anchored enterprise tax codes (`[TAX_01]`), Vietnamese company names (`[ORG_01]`), role-anchored personal names (`[PERSON_01]`), and labeled physical addresses (`[ADDR_01]`) before sending text to cloud LLMs—with strict anti-false-positive guards (never masking monetary sums like `1000000000 VND`, courts, statutory bodies, or Vietnamese toponyms), an optional remote Hugging Face Spaces Vietnamese PII NER hook (`HF_PII_NER_ENABLED`), and lossless PII restoration on export (`.docx`, `.pdf`, `.csv`, `.md`, `.json`).
 - **Hybrid Vietnamese Legal RAG (591 MOJ-Verified Articles):** Combines an upgraded **Vietnamese Legal BM25** pipeline (word-boundary legal acronym expansion `BLDS`/`LTM`/`BLLĐ`/`LDN`/`LSHTT`/`DLCN`/`HĐLĐ`/`NSDLĐ`/`BTTH`, multi-syllable legal compound phrases, and dual-channel accent-insensitive matching achieving `86.0%` Recall@5 on 50 paraphrased Qs at `p95 = 4.69 ms` and `10/10` Top-1 on diacritic-free queries), Dense Vector embeddings (`gemini-embedding-001`, 591 x 3072), and ablation-tuned **Weighted Reciprocal Rank Fusion** (`wd=3.0, wb=0.35, k=15`) with optional zero-RAM **Cloud Cross-Encoder Rerankers** (**Jina AI** `jina-reranker-v2-base-multilingual`, **Cohere** `rerank-v3.5`, or self-hosted `RemoteHFReranker` via `hf_ai_service/`), governed by **Candidate Index Validation, SHA-256 `index_manifest.json`, and Atomic Swap/Rollback**. All 591 articles are sourced directly from the Ministry of Justice National Legal Database (`vbpl.vn`, 100% `reviewed == True`, currently in force: *Civil Code 2015, Commercial Law 2005, Labor Code 2019, Enterprise Law 2020 & Amendment 76/2025/QH15, Personal Data Protection Law 91/2025/QH15 & Decree 356/2025/ND-CP, IP Law 2005 & Amendment 131/2025/QH15*; expired Decree `13/2023/ND-CP` excluded).
 - **Legal Reasoning & Review Tooling:** Supports a **Perspective Lens** (*Neutral / Party A / Party B / Employee*), **Internal Contradiction Detector** (Vietnamese digit-vs-word currency mismatches, payment deadline conflicts, jurisdiction conflicts, phantom clause references), **Devil's Advocate Red-Team Agent**, **3-Layer Citation & Coverage Verifier with Conditional Self-Healing** (cutting ungrounded/expired citations from `78.6%` to `0.0%` and raising clause coverage from `58.6%` to `100.0%`), **Contract Version Diff (V1 -> V2 Risk Delta)**, and **Native Word Track Changes Export** (`.docx` `w:del`/`w:ins` + native comments) with a 3-scenario negotiation matrix.
-- **Multi-Provider LLM Router, Observability & MCP Server:** Dispatches across **Google Gemini Cloud** (`3.5 Flash Lite`, `3.5 Flash`, `3.8 Flash`), **OpenRouter** (`Gemma 4 31B Free`, `Nemotron 3.5 Super Free`, `OpenRouter Auto Free`), **BYOK Universal Keys** (OpenAI, Anthropic, Gemini, OpenRouter), and **Ollama On-Premise** (`Qwen 3.5 Local`) with automatic failover, **Prompt Versioning (`v2.2`)**, Legal-Guard N-gram Semantic Cache (`100.0%` hit rate on repeats, `0.0%` false hit rate on legal hard negatives, `p95 = 1.78 ms`), optional **Langfuse Span Tracing**, and a **Model Context Protocol (MCP) Server** (`src/mcp_legal_server.py`) exposing Legal RAG, PII Redaction, and Contradiction Detection to external AI agents.
+- **Multi-Provider LLM Router, Observability & MCP Server:** Dispatches across **Google Gemini Cloud** (`3.5 Flash Lite`, `3.5 Flash`, `3.8 Flash`), **Cohere Enterprise RAG** (`Command A+`, `Command A` — auto-unlocked with `COHERE_API_KEY`), **OpenRouter** (`Gemma 4 31B Free`, `Nemotron 3.5 Super Free`, `OpenRouter Auto Free`), **BYOK Universal Keys** (OpenAI, Anthropic, Gemini, OpenRouter), and **Ollama On-Premise** (`Qwen 3.5 Local`) with automatic failover, **Prompt Versioning (`v2.2`)**, Legal-Guard N-gram Semantic Cache (`100.0%` hit rate on repeats, `0.0%` false hit rate on legal hard negatives, `p95 = 1.78 ms`), optional **Langfuse Span Tracing**, and a **Model Context Protocol (MCP) Server** (`src/mcp_legal_server.py`) exposing Legal RAG, PII Redaction, and Contradiction Detection to external AI agents.
 - **Security & Access Control:** Supabase Google OAuth JWT, per-user data isolation, Admin RBAC for the AI System & RAG Inspector, Gmail/DNS validation, zero-token Topical Guardrails, and defenses against Path Traversal, SSRF, Prompt Injection Bypass, and Cache Poisoning.
 
 ---
@@ -83,7 +83,7 @@ SecureDoc-AI/
 │   ├── eval_hallucination.py # Baseline Raw LLM vs Full Verifier citation hallucination reduction benchmark
 │   └── eval_rag.py           # Hybrid RAG ablation, offline CI gate (--ci-gate) & provider A/B (--compare-providers)
 ├── src/
-│   ├── llm/                  # OpenRouter Gateway, Gemini Cloud, Ollama Local & Failover Router
+│   ├── llm/                  # Gemini Cloud, Cohere Command A+/A, OpenRouter, BYOK, Ollama Local & Failover Router
 │   ├── prompts/              # Versioned System Prompts (PROMPT_VERSION=v2.2, Perspective Lens, BLUF)
 │   ├── routers/              # analytics, audit (/compare), feedback (/redline-docx), laws (/manifest), sessions, workspace
 │   ├── services/             # Session management & PostgreSQL startup hydration service
@@ -113,7 +113,7 @@ SecureDoc-AI/
 │   ├── test_upgrade.py       # 48 Upgrade & Security Tests (MOJ provenance, Atomic Swap, CI gate, Langfuse, MCP, ES256/OAuth, BYOK)
 │   ├── test_vn_upgrades_ocr_hf.py # 19 Pillow OCR Enhancement & HF Spaces AI Microservice Contract Tests
 │   ├── test_vn_upgrades_pii.py    # 15 PII Token Vault v2 (TAX/ORG/PERSON/ADDR, Anti-FP, DB Hydration, HF NER) Tests
-│   └── test_vn_upgrades_rag.py    # 10 VN Legal RAG (Acronyms, Compounds, Accent-Free BM25, Jina/Cohere/HF Rerankers) Tests
+│   └── test_vn_upgrades_rag.py    # 12 VN Legal RAG, Adaptive Reranker (LRU Cache/Failover) & Cohere Command A Tests
 ├── web/                      # index.html, auth.html, app.js, style.css (Desktop & Mobile responsive)
 ├── docker-compose.yml
 ├── Dockerfile
@@ -178,7 +178,7 @@ docker compose up --build -d
 ## Testing & Benchmarks
 
 ```bash
-# Run all 152 automated tests (Core + Security/QA + Upgrade + Trace-to-Test + VN Privacy/RAG/OCR Upgrades)
+# Run all 154 automated tests (Core + Security/QA + Upgrade + Trace-to-Test + VN Privacy/RAG/OCR/Cohere Upgrades)
 pytest -v
 
 # Run zero-token deterministic CI quality gates (MOJ Provenance + BM25 + Cache 0% False-Hit + PII + Guardrails)
@@ -200,7 +200,7 @@ python -m src.mcp_legal_server
 
 | Suite / Gate | Measured Result |
 | :--- | :--- |
-| **Automated Test Suite (`pytest`)** | **152 / 152 PASSED** (`test_core` 16, `test_qa_bootcamp` 23, `test_upgrade` 48, `test_regression_traces` 21, `test_vn_upgrades_pii` 15, `test_vn_upgrades_rag` 10, `test_vn_upgrades_ocr_hf` 19 — isolated ephemeral DB via `conftest.py`) |
+| **Automated Test Suite (`pytest`)** | **154 / 154 PASSED** (`test_core` 16, `test_qa_bootcamp` 23, `test_upgrade` 48, `test_regression_traces` 21, `test_vn_upgrades_pii` 15, `test_vn_upgrades_rag` 12, `test_vn_upgrades_ocr_hf` 19 — isolated ephemeral DB via `conftest.py`) |
 | **MOJ Provenance & CI Gate (`--ci-gate`)** | **PASSED** (`591` MOJ `vbpl.vn` articles verified, `BM25 Smoke Recall@3/5 = 100.0%`, `MRR@5 = 0.950`, `p95 = 1.25 ms`) |
 | **Smart PII Token Vault v2 & Guardrails** | **100.0% Pass** (masks phone/CCCD/email/bank/MST/ORG/PERSON/ADDR with lossless round-trip without masking monetary sums, courts, statutes, or toponyms; blocks 100% of prompt injection & zero-width bypasses) |
 

@@ -62,7 +62,7 @@ def _build_chat_prompt(
     if is_contract_doc and any(k in question.lower() for k in legal_keywords):
         try:
             rag_engine = get_rag_engine()
-            matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=5)
+            matched_laws = rag_engine.retrieve_relevant_laws(question, top_k=5, rerank_mode="fast")
             if matched_laws:
                 rag_section = f"\nCĂN CỨ PHÁP LUẬT LIÊN QUAN ĐƯỢC TRÍCH XUẤT TỪ VECTOR RAG:\n{rag_engine.format_laws_for_prompt(matched_laws)}\n"
         except Exception:

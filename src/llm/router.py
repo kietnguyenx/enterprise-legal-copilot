@@ -7,11 +7,13 @@ import os
 import time
 from typing import Any, Generator
 from src.llm.byok_provider import call_byok, stream_byok
+from src.llm.cohere_provider import call_cohere, stream_cohere
 from src.llm.gemini_provider import call_gemini, stream_gemini, FALLBACK_MODELS
 from src.llm.ollama_provider import call_ollama, stream_ollama, check_ollama_status
 from src.llm.openrouter_provider import call_openrouter, stream_openrouter
-from src.config import OPENROUTER_MODELS, has_openrouter_key, is_production_env
+from src.config import COHERE_MODELS, OPENROUTER_MODELS, has_cohere_key, has_openrouter_key, is_production_env
 
+_COHERE_MODEL_IDS = [item["id"] for item in COHERE_MODELS]
 _OPENROUTER_MODEL_IDS = [item["id"] for item in OPENROUTER_MODELS]
 _OVERLOAD_TOKENS = ("503", "unavailable", "high demand", "overloaded", "429", "resource_exhausted", "rate limit")
 
@@ -72,8 +74,19 @@ def call_with_fallback(
         return call_byok(prompt, byok=byok, json_mode=json_mode)
 
     errors: list[str] = []
+    tried_cohere: set[str] = set()
     tried_openrouter: set[str] = set()
     tried_ollama = False
+
+    # 0. Nếu chọn Cohere Command A+ / Command A làm model chính
+    if primary_model in _COHERE_MODEL_IDS or primary_model.lower().startswith("command-"):
+        tried_cohere.add(primary_model)
+        try:
+            return call_cohere(prompt, model=primary_model, json_mode=json_mode)
+        except Exception as e:
+            errors.append(f"cohere:{primary_model}={e}")
+            logging.warning("Cohere model %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
+            primary_model = "gemini-3.5-flash-lite"
 
     # 1. Nếu chọn OpenRouter làm model chính
     if primary_model in _OPENROUTER_MODEL_IDS:
@@ -126,6 +139,15 @@ def call_with_fallback(
                 errors.append(f"openrouter:{or_model}={or_err}")
                 logging.warning("OpenRouter fallback %s gặp lỗi (%s)", or_model, or_err)
 
+    # 4b. Cross-provider Cloud Failover -> Cohere Command A (nếu đã cấu hình COHERE_API_KEY)
+    if has_cohere_key() and not tried_cohere:
+        try:
+            logging.warning("Gemini/OpenRouter exhausted; switching to Cohere Command A")
+            return call_cohere(prompt, model="command-a-plus-05-2026", json_mode=json_mode)
+        except Exception as coh_err:
+            errors.append(f"cohere:fallback={coh_err}")
+            logging.warning("Cohere fallback gặp lỗi (%s)", coh_err)
+
     # 5. Chốt chặn cuối: Ollama On-Premise (chỉ gọi khi thực sự khả dụng, tránh Errno 111 trên Render)
     if not tried_ollama and _can_try_ollama():
         try:
@@ -149,8 +171,25 @@ def stream_with_fallback(
         return
 
     errors: list[str] = []
+    tried_cohere: set[str] = set()
     tried_openrouter: set[str] = set()
     tried_ollama = False
+
+    # 0. Nếu chọn Cohere Command A+ / Command A làm model chính
+    if primary_model in _COHERE_MODEL_IDS or primary_model.lower().startswith("command-"):
+        tried_cohere.add(primary_model)
+        emitted = False
+        try:
+            for chunk in stream_cohere(prompt, model=primary_model):
+                emitted = True
+                yield chunk
+            return
+        except Exception as e:
+            errors.append(f"cohere:{primary_model}={e}")
+            logging.warning("Cohere stream %s lỗi (%s), fallback sang Gemini Cloud", primary_model, e)
+            if emitted:
+                return
+            primary_model = "gemini-3.5-flash-lite"
 
     # 1. Nếu chọn OpenRouter làm model chính
     if primary_model in _OPENROUTER_MODEL_IDS:
@@ -227,6 +266,21 @@ def stream_with_fallback(
                 logging.warning("OpenRouter stream fallback %s gặp lỗi (%s)", or_model, or_err)
                 if emitted:
                     return
+
+    # 4b. Cross-provider Cloud Failover -> Cohere Command A
+    if has_cohere_key() and not tried_cohere:
+        emitted = False
+        try:
+            logging.warning("Gemini/OpenRouter stream exhausted; switching to Cohere Command A")
+            for chunk in stream_cohere(prompt, model="command-a-plus-05-2026"):
+                emitted = True
+                yield chunk
+            return
+        except Exception as coh_err:
+            errors.append(f"cohere:stream_fallback={coh_err}")
+            logging.warning("Cohere stream fallback gặp lỗi (%s)", coh_err)
+            if emitted:
+                return
 
     # 5. Chốt chặn cuối: Ollama On-Premise (chỉ gọi khi thực sự đang chạy cục bộ)
     if not tried_ollama and _can_try_ollama():

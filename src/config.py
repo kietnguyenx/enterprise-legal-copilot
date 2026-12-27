@@ -20,12 +20,21 @@ if OPENROUTER_API_KEY.lower().startswith(("your_", "replace_", "changeme")):
 
 
 def has_openrouter_key() -> bool:
-    """Kiểm tra OPENROUTER_API_KEY hợp lệ (tự đọc lại .env nếu chưa có trong process)."""
+    """Kiểm tra OPENROUTER_API_KEY hợp lệ (đọc bổ sung từ .env mà không ghi đè biến môi trường hiện hành)."""
     key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not key:
-        load_dotenv(override=True)
+        load_dotenv(override=False)
         key = os.getenv("OPENROUTER_API_KEY", "").strip()
-    return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme"))
+    return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme", "dummy"))
+
+
+def has_cohere_key() -> bool:
+    """Kiểm tra COHERE_API_KEY hợp lệ (mở khóa Cohere Command A+ / Command A & Rerank 5/4/3.5)."""
+    key = os.getenv("COHERE_API_KEY", "").strip().strip('"').strip("'")
+    if not key:
+        load_dotenv(override=False)
+        key = os.getenv("COHERE_API_KEY", "").strip().strip('"').strip("'")
+    return bool(key) and not key.lower().startswith(("your_", "replace_", "changeme", "dummy"))
 
 
 def is_production_env() -> bool:
@@ -35,6 +44,10 @@ def is_production_env() -> bool:
         or os.getenv("ENV", "").strip().lower() == "production"
         or os.getenv("ENVIRONMENT", "").strip().lower() == "production"
     )
+COHERE_MODELS = [
+    {"id": "command-a-plus-05-2026", "label": "Cohere Command A+ (Flagship RAG)", "provider": "cohere"},
+    {"id": "command-a-03-2025", "label": "Cohere Command A (Enterprise VN)", "provider": "cohere"},
+]
 OPENROUTER_MODELS = [
     {"id": "google/gemma-4-31b-it:free", "label": "Gemma 4 31B (Free)", "provider": "openrouter"},
     {"id": "openrouter/free", "label": "OpenRouter Auto (Free)", "provider": "openrouter"},
@@ -43,7 +56,7 @@ MODELS = [
     {"id": "gemini-3.5-flash-lite", "label": "✦ Gemini 3.5 Flash Lite (Fast)", "provider": "gemini"},
     {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Google Cloud)", "provider": "gemini"},
     {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "provider": "gemini"},
-] + OPENROUTER_MODELS + [
+] + COHERE_MODELS + OPENROUTER_MODELS + [
     {"id": "ollama:qwen3.5", "label": "✦ Qwen 3.5 (Local On-Prem)", "provider": "ollama"},
 ]
 MODEL_IDS = {m["id"] for m in MODELS}

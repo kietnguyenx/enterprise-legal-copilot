@@ -33,6 +33,8 @@ GEMINI_PRICING = {
     "gemini-3.5-flash-lite": {"input_per_m": 0.0375, "output_per_m": 0.15},
     "google/gemma-4-31b-it:free": {"input_per_m": 0.0, "output_per_m": 0.0},
     "openrouter/free": {"input_per_m": 0.0, "output_per_m": 0.0},
+    "command-a-plus-05-2026": {"input_per_m": 0.0, "output_per_m": 0.0},  # Cohere Trial = $0
+    "command-a-03-2025": {"input_per_m": 0.0, "output_per_m": 0.0},
     "ollama:qwen3.5": {"input_per_m": 0.0, "output_per_m": 0.0},  # Local Ollama = $0
     "qwen3.5:local": {"input_per_m": 0.0, "output_per_m": 0.0},
 }
@@ -43,6 +45,8 @@ def infer_provider(model_name: str | None) -> str:
     m = (model_name or "").strip().lower()
     if m.startswith("ollama") or "qwen" in m:
         return "ollama"
+    if m.startswith("command-"):
+        return "cohere"
     if "/" in m or m.endswith(":free"):
         return "openrouter"
     return "gemini"
