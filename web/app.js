@@ -3233,6 +3233,14 @@
         const tel = h.telemetry || {};
         const integ = h.integrations || {};
         const pgv = integ.pgvector || {};
+        const rrk = integ.reranker || {};
+        const rrkLabel = rrk.provider === 'cohere-cloud'
+          ? `Reranker: Cohere (${rrk.model || 'rerank-v5.0-pro'})`
+          : rrk.provider === 'jina-cloud'
+            ? `Reranker: Jina (${rrk.model || 'multilingual'})`
+            : rrk.enabled
+              ? `Reranker: ${rrk.provider || 'Active'}`
+              : 'Reranker: Weighted RRF';
 
         const cardStyle = 'padding:14px;border-radius:14px;border:1px solid #E2E8F0;background:#F8FAFC;';
         const pillBadge = (ok, label) => `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:${ok ? '#ECFDF5' : '#F1F5F9'};color:${ok ? '#047857' : '#64748B'};border:1px solid ${ok ? '#A7F3D0' : '#E2E8F0'};">${ok ? '●' : '○'} ${escapeHtml(label)}</span>`;
@@ -3256,6 +3264,7 @@
             </div>
             <div style="grid-column:span 3;display:flex;flex-wrap:wrap;gap:8px;padding-top:2px;">
               ${pillBadge(pgvActive, pgvActive ? `Supabase pgvector (${pgv.rows || 0})` : 'Vector: In-Memory')}
+              ${pillBadge(Boolean(rrk.enabled), rrkLabel)}
               ${pillBadge(Boolean(integ.langfuse_enabled), integ.langfuse_enabled ? 'Langfuse Tracing: Active' : 'Langfuse: Off')}
               ${pillBadge(Boolean(integ.sentry_enabled), integ.sentry_enabled ? 'Sentry Monitoring: Active' : 'Sentry: Off')}
               ${pillBadge(true, integ.mistral_ocr_enabled ? 'OCR: Mistral + Gemini Vision' : 'OCR: Gemini Vision')}
