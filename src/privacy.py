@@ -854,7 +854,7 @@ def _get_onnx_pii_ner():
             from huggingface_hub import hf_hub_download
             onnx_path = Path(hf_hub_download(model_dir, onnx_file))
             cfg_path = Path(hf_hub_download(model_dir, "config.json"))
-        tok = AutoTokenizer.from_pretrained(model_dir, use_fast=False)
+        tok = AutoTokenizer.from_pretrained(model_dir)
         sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
         cfg_data = _json.loads(cfg_path.read_text(encoding="utf-8"))
         id2label = {int(k): str(v) for k, v in (cfg_data.get("id2label") or {}).items()}
