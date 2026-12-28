@@ -162,17 +162,21 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
             assert "Qwen/Qwen3.5-4B" in full_src
             assert "q4_k_m" in full_src
             assert "q5_k_m" in full_src
+            assert "NamSyntax/Vietnamese-Legal-QA-RAG" in full_src
+            assert "reward_exact_law_name" in full_src
         if name.startswith("02_"):
             assert "LambdaLoss" in full_src
             assert "CrossEncoderRerankingEvaluator" in full_src
             assert "per_channel=True" in full_src
             assert "model_quantized.onnx" in full_src
+            assert "hoailebads/VLSP-Legal-Reranker-Train" in full_src
         if name.startswith("03_"):
             assert "B-PASSPORT" in full_src
             assert "B-DOB" in full_src
             assert "classification_report" in full_src
             assert "per_channel=True" in full_src
-            assert "SecureDoc-AI-Models/phobert_legal_pii_onnx_int8" in full_src
+            assert "unimelb-nlp/wikiann" in full_src
+            assert "SecureDoc-AI-Models/vn_legal_pii_v2_onnx_int8" in full_src
         for cell in nb["cells"]:
             if cell["cell_type"] == "code":
                 src = "".join(cell["source"])

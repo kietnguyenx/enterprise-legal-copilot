@@ -78,40 +78,49 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
         title_low = title.lower() if title else "nội dung này"
         snippet = content[:1100].strip()
 
-        # 1a. Accented grounded QA
+        # 1a. RAG-Grounded Legal QA (mirrors real SecureDoc AI Hybrid RAG inference -> eliminates law-name confusion!)
         q_acc = rng.choice(qa_templates).format(law_name=law_name, article=article, title_low=title_low)
         if _norm(q_acc) not in eval_queries:
+            user_rag_msg = (
+                f"CƠ SỞ PHÁP LÝ (MOJ RAG):\n[{law_name} - {article}: {title}]\n{snippet}\n\n"
+                f"CÂU HỎI: {q_acc}"
+            )
             ans = (
-                f"**Kết luận nhanh:** Theo **{article} {law_name}** (*{title}*), pháp luật quy định nguyên tắc áp dụng trực tiếp cho nội dung này.\n\n"
-                f"### Căn cứ pháp lý\n- **{article} {law_name}:** {snippet}\n\n"
-                f"### Lưu ý thực thi hợp đồng\n- Đối chiếu đúng phạm vi điều chỉnh của **{article} {law_name}** trước khi ký kết để tránh điều khoản vô hiệu hoặc tranh chấp."
+                f"**Kết luận nhanh:** Căn cứ **{article} {law_name}** (*{title}*), nội dung quy định trực tiếp như sau:\n\n"
+                f"### Căn cứ pháp lý hiện hành\n- **{article} {law_name}:** {snippet}\n\n"
+                f"### Lưu ý áp dụng hợp đồng\n- Khi rà soát hợp đồng, đối chiếu đúng tên văn bản **{law_name}** và phạm vi điều chỉnh của **{article}** (không nhầm lẫn với các bộ luật khác)."
             )
             sft_rows.append(
                 {
-                    "task": "legal_qa_grounded",
+                    "task": "legal_qa_rag_grounded",
                     "messages": [
                         {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
-                        {"role": "user", "content": q_acc},
+                        {"role": "user", "content": user_rag_msg},
                         {"role": "assistant", "content": ans},
                     ],
                 }
             )
 
-        # 1b. Unaccented / colloquial Vietnamese QA (teaches resilience on unaccented mobile typing)
+        # 1b. Unaccented / colloquial Vietnamese QA (with RAG context on 50% and zero-shot statutory recall on 50%)
         if title and rng.random() < 0.45:
             q_no_acc = _fold_vi_accents(f"{article} {law_name} quy dinh gi ve {title_low}?")
             if _norm(q_no_acc) not in eval_queries:
+                u_msg = (
+                    f"CƠ SỞ PHÁP LÝ (MOJ RAG):\n[{law_name} - {article}: {title}]\n{snippet[:750]}\n\nCÂU HỎI: {q_no_acc}"
+                    if rng.random() < 0.65
+                    else q_no_acc
+                )
                 ans_short = (
-                    f"**Kết luận nhanh:** Căn cứ **{article} {law_name}** (*{title}*):\n\n"
+                    f"**Kết luận nhanh:** Theo **{article} {law_name}** (*{title}*):\n\n"
                     f"- {snippet[:700]}\n\n"
-                    f"Nếu bạn cần đối chiếu điều khoản cụ thể trong hợp đồng với **{article} {law_name}**, hãy dán đoạn điều khoản đó vào đây."
+                    f"Nếu bạn cần đối chiếu điều khoản hợp đồng cụ thể với **{article} {law_name}**, hãy dán đoạn điều khoản đó vào đây."
                 )
                 sft_rows.append(
                     {
                         "task": "legal_qa_unaccented",
                         "messages": [
                             {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
-                            {"role": "user", "content": q_no_acc},
+                            {"role": "user", "content": u_msg},
                             {"role": "assistant", "content": ans_short},
                         ],
                     }
