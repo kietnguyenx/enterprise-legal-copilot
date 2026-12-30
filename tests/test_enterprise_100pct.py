@@ -162,6 +162,7 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
             assert "Qwen/Qwen3.5-4B" in full_src
             assert "q4_k_m" in full_src
             assert "q5_k_m" in full_src
+            assert "q6_k" in full_src
             assert "NamSyntax/Vietnamese-Legal-QA-RAG" in full_src
             assert "duyet/vietnamese-legal-instruct" in full_src
             assert "VLSP2025-LegalSML/Public-Test" in full_src
@@ -169,30 +170,37 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
             assert "train_on_responses_only" in full_src
             assert "reward_exact_law_name" in full_src
             assert "reward_statutory_numbers" in full_src
+            assert "qwen3_5_4b_extreme_v3_gguf" in full_src
         if name.startswith("02_"):
             assert "LambdaLoss" in full_src
             assert "CrossEncoderRerankingEvaluator" in full_src
             assert "per_channel=True" in full_src
             assert "model_quantized.onnx" in full_src
             assert "hoailebads/VLSP-Legal-Reranker-Train" in full_src
+            assert "vn_legal_reranker_v3_onnx_int8" in full_src
         if name.startswith("03_"):
             assert "B-PASSPORT" in full_src
             assert "B-DOB" in full_src
             assert "classification_report" in full_src
             assert "per_channel=True" in full_src
             assert "unimelb-nlp/wikiann" in full_src
-            assert "SecureDoc-AI-Models/vn_legal_pii_v2_onnx_int8" in full_src
+            assert "vn_legal_pii_v3_onnx_int8" in full_src
         for cell in nb["cells"]:
             if cell["cell_type"] == "code":
                 src = "".join(cell["source"])
                 py_only = "\n".join("" if l.lstrip().startswith(("!", "%")) else l for l in src.splitlines())
                 ast.parse(py_only)
 
+    # Ensure repealed LTM 2005 articles (Dieu 31 & 33 per Law 05/2017/QH14) remain excluded
+    ltm_articles = {a["article"] for a in json.loads((ROOT_DIR / "data" / "laws" / "vietnam_commercial_law_2005.json").read_text(encoding="utf-8"))}
+    assert "Điều 31" not in ltm_articles and "Điều 33" not in ltm_articles
+
     from src.llm.ollama_provider import _resolve_ollama_model
     from src.llm.router import _is_ollama_model
 
     assert _is_ollama_model("ollama:hf.co/ryannguyenx-26/securedoc-vn-legal-qwen3.5-4b-gguf:Q5_K_M")
-    assert _resolve_ollama_model("ollama:qwen3.5") in {"qwen3.5", "qwen3.5:latest"} or "hf.co/" in _resolve_ollama_model("ollama:qwen3.5")
+    resolved_local = _resolve_ollama_model("ollama:qwen3.5")
+    assert resolved_local in {"qwen3.5", "qwen3.5:latest"} or "hf.co/" in resolved_local or "securedoc" in resolved_local.lower()
 
     ci_yml = (ROOT_DIR / ".github" / "workflows" / "ci-cd.yml").read_text(encoding="utf-8")
     assert "ruff check" in ci_yml

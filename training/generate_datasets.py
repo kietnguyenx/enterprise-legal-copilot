@@ -245,6 +245,62 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
             "Luật Bảo vệ dữ liệu cá nhân",
             ["91/2025"],
         ),
+        (
+            "Ngoài mức trần phạt vi phạm 8% theo Điều 301 Luật Thương mại 2005, có trường hợp ngoại lệ nào được phạt cao hơn trong Luật Thương mại không?",
+            "**Kết luận nhanh:** **Có duy nhất 01 ngoại lệ** quy định tại **Điều 266 Luật Thương mại 2005** đối với dịch vụ giám định thương mại.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Điều 301 Luật Thương mại 2005:** Trần phạt vi phạm không quá **8%** giá trị phần nghĩa vụ bị vi phạm, **trừ trường hợp quy định tại Điều 266**.\n"
+            "- **Điều 266 Luật Thương mại 2005:** Thương nhân kinh doanh dịch vụ giám định cấp chứng thư giám định có kết quả sai do lỗi vô ý phải trả tiền phạt cho khách hàng tối đa **không quá 10 lần thù lao dịch vụ giám định** *(nếu lỗi cố ý phải bồi thường thiệt hại phát sinh)*.\n\n"
+            "### Lưu ý hợp đồng\n- Không trích nhầm sang Điều 269; mọi hợp đồng thương mại thông thường khác vẫn bị khóa trần tối đa **8%**.",
+            ["266", "301"],
+            "Luật Thương mại 2005",
+            ["8%", "10 lần", "266"],
+        ),
+        (
+            "Trong hợp đồng thương mại, nếu các bên không có thỏa thuận phạt vi phạm thì bên bị vi phạm có được đòi cả tiền phạt 8% lẫn bồi thường thiệt hại không?",
+            "**Kết luận nhanh:** **Không được đòi tiền phạt vi phạm** — chỉ có quyền yêu cầu **bồi thường thiệt hại**.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Khoản 1 Điều 307 Luật Thương mại 2005:** Trường hợp các bên **không có thỏa thuận phạt vi phạm** thì bên bị vi phạm chỉ có quyền yêu cầu **bồi thường thiệt hại**, trừ trường hợp Luật này có quy định khác.\n"
+            "- **Khoản 2 Điều 307 Luật Thương mại 2005:** Trường hợp các bên **có thỏa thuận phạt vi phạm** thì bên bị vi phạm có quyền áp dụng **cả chế tài phạt vi phạm và buộc bồi thường thiệt hại**.\n\n"
+            "### Đề xuất soạn thảo\n- Luôn ghi rõ điều khoản phạt vi phạm (tối đa **8%**) trong hợp đồng thương mại nếu muốn có quyền áp dụng đồng thời cả hai chế tài.",
+            ["307"],
+            "Luật Thương mại 2005",
+            ["307", "8%"],
+        ),
+        (
+            "Người lao động làm hợp đồng không xác định thời hạn muốn đơn phương nghỉ việc thì phải báo trước bao nhiêu ngày theo Bộ luật Lao động 2019?",
+            "**Kết luận nhanh:** Phải báo trước ít nhất **45 ngày** đối với hợp đồng lao động không xác định thời hạn (không cần nêu lý do).\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Khoản 1 Điều 35 Bộ luật Lao động 2019:** Người lao động có quyền đơn phương chấm dứt hợp đồng lao động nhưng phải báo trước:\n"
+            "  - Ít nhất **45 ngày** nếu làm việc theo hợp đồng lao động không xác định thời hạn;\n"
+            "  - Ít nhất **30 ngày** nếu làm việc theo hợp đồng xác định thời hạn từ **12 tháng đến 36 tháng**;\n"
+            "  - Ít nhất **03 ngày làm việc** nếu làm việc theo hợp đồng xác định thời hạn **dưới 12 tháng**.\n\n"
+            "### Lưu ý hợp đồng\n- Điều khoản ép người lao động báo trước **90 ngày** hoặc phạt tiền nghỉ việc là trái **Điều 35 Bộ luật Lao động 2019**.",
+            ["35"],
+            "Bộ luật Lao động 2019",
+            ["45 ngày", "30 ngày", "35"],
+        ),
+        (
+            "Hợp đồng giao dịch giữa công ty cổ phần với công ty của người có liên quan có giá trị 40% tổng tài sản mà chỉ do Giám đốc tự ký có hợp pháp không?",
+            "**Kết luận nhanh:** **Không hợp pháp (có nguy cơ bị tuyên vô hiệu)** vì vượt thẩm quyền chấp thuận của Hội đồng quản trị, bắt buộc phải do **Đại hội đồng cổ đông** chấp thuận.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Điều 167 Luật Doanh nghiệp 2020** *(cập nhật kèm Luật sửa đổi số 76/2025/QH15)*: Hợp đồng, giao dịch với người có liên quan có giá trị **từ 35% tổng giá trị tài sản trở lên** (hoặc tỷ lệ nhỏ hơn theo Điều lệ) phải được **Đại hội đồng cổ đông** chấp thuận; dưới 35% do **Hội đồng quản trị** chấp thuận.\n\n"
+            "### Đề xuất xử lý\n- Yêu cầu cung cấp Nghị quyết **Đại hội đồng cổ đông** chấp thuận giao dịch theo **Điều 167 Luật Doanh nghiệp 2020** trước khi ký kết và thanh toán.",
+            ["167"],
+            "Luật Doanh nghiệp 2020",
+            ["35%", "167"],
+        ),
+        (
+            "Công ty thuê lập trình viên viết phần mềm theo hợp đồng lao động thì ai là chủ sở hữu quyền tác giả đối với mã nguồn chương trình máy tính?",
+            "**Kết luận nhanh:** **Công ty (tổ chức giao nhiệm vụ)** là chủ sở hữu quyền tài sản đối với chương trình máy tính, trừ trường hợp các bên có thỏa thuận khác.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Điều 22 Luật Sở hữu trí tuệ** *(sửa đổi, bổ sung năm 2022 và Luật số 131/2025/QH15, hiệu lực 01/04/2026)*: Chương trình máy tính được bảo hộ như tác phẩm văn học; tác giả và chủ sở hữu có quyền thỏa thuận về việc sửa chữa, nâng cấp.\n"
+            "- **Điều 39 Luật Sở hữu trí tuệ:** Tổ chức giao nhiệm vụ sáng tạo tác phẩm cho tác giả thuộc tổ chức mình là chủ sở hữu quyền tài sản (trừ thỏa thuận khác).\n\n"
+            "### Đề xuất hợp đồng\n- Bổ sung điều khoản chuyển giao rõ toàn bộ mã nguồn, tài liệu kỹ thuật và quyền phát sinh khi thuê ngoài (freelancer/agency).",
+            ["22", "39"],
+            "Luật Sở hữu trí tuệ",
+            ["22", "39"],
+        ),
     ]
     for q_an, a_an, gt_a, gt_l, exp_nums in statutory_anchors * 8:
         sft_rows.append(
@@ -496,9 +552,53 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
             "gt_articles": ["319"],
             "expected_clauses": ["Điều 1", "Điều 2"],
         },
+        {
+            "contract": (
+                "HỢP ĐỒNG GIAO DỊCH DỊCH VỤ VỚI NGƯỜI CÓ LIÊN QUAN\n"
+                "Điều 1. Đối tượng và giá trị giao dịch\nCông ty Cổ phần Alpha thuê Công ty TNHH Beta (do Chủ tịch HĐQT Alpha nắm 80% vốn) tư vấn chuyển đổi số với giá trị 45.000.000.000 VNĐ (chiếm 42% tổng tài sản theo báo cáo tài chính gần nhất).\n"
+                "Điều 2. Thẩm quyền ký kết\nHợp đồng có hiệu lực ngay khi Tổng Giám đốc Công ty Cổ phần Alpha ký tên đóng dấu mà không cần thông qua Đại hội đồng cổ đông."
+            ),
+            "law_rag": "[Luật Doanh nghiệp 2020 - Điều 167: Chấp thuận hợp đồng, giao dịch giữa công ty với người có liên quan]\nĐại hội đồng cổ đông chấp thuận hợp đồng, giao dịch có giá trị từ 35% trở lên tổng giá trị tài sản doanh nghiệp ghi trong báo cáo tài chính gần nhất. Hợp đồng, giao dịch bị vô hiệu theo quyết định của Tòa án nếu ký kết không đúng quy định.",
+            "audit": {
+                "risk_score": 94,
+                "risk_level": "HIGH RISK",
+                "executive_summary": "Giao dịch người có liên quan trị giá 42% tổng tài sản nhưng bỏ qua thủ tục chấp thuận của Đại hội đồng cổ đông tại Điều 2, dẫn tới nguy cơ hợp đồng bị Tòa án tuyên vô hiệu theo Điều 167 Luật Doanh nghiệp 2020.",
+                "recommendation": "Bắt buộc bổ sung điều kiện tiên quyết có Nghị quyết chấp thuận của Đại hội đồng cổ đông (cổ đông có lợi ích liên quan không có quyền biểu quyết) theo Điều 167 Luật Doanh nghiệp 2020.",
+                "risk_counts": {"high": 1, "medium": 1, "low": 0},
+                "clauses_reviewed": 2,
+                "negotiation_scenarios": {
+                    "aggressive": {"title": "Kịch bản Cứng rắn (Thế Áp Đảo)", "strategy": "Tạm dừng ký kết và yêu cầu kiểm toán độc lập định giá giao dịch trước khi trình Đại hội đồng cổ đông."},
+                    "balanced": {"title": "Kịch bản Cân bằng (Win - Win)", "strategy": "Sửa Điều 2 quy định hợp đồng chỉ có hiệu lực sau khi Đại hội đồng cổ đông thông qua Nghị quyết chấp thuận theo Điều 167 Luật Doanh nghiệp 2020."},
+                    "conservative": {"title": "Kịch bản Dự phòng (Thế Yếu)", "strategy": "Chia nhỏ lộ trình thực hiện và công bố thông tin giao dịch người có liên quan đầy đủ theo Luật Doanh nghiệp 2020 và Luật 76/2025/QH15."},
+                },
+                "notebooklm_studio": {
+                    "executive_briefing": [
+                        "Giá trị giao dịch: 45 tỷ VNĐ (42% tổng tài sản — vượt ngưỡng 35%).",
+                        "Bên liên quan: Công ty TNHH Beta thuộc sở hữu 80% của Chủ tịch HĐQT.",
+                        "Rủi ro nghiêm trọng: Thiếu Nghị quyết Đại hội đồng cổ đông chấp thuận theo Điều 167 LDN 2020.",
+                    ],
+                    "timeline_milestones": [{"event": "Xin Nghị quyết ĐHĐCĐ chấp thuận", "deadline": "Trước khi hợp đồng có hiệu lực"}],
+                    "suggested_faq": [{"question": "Giao dịch 42% tổng tài sản với bên liên quan không qua ĐHĐCĐ có vô hiệu không?", "answer": "Có nguy cơ bị Tòa án tuyên vô hiệu và người đại diện phải bồi thường thiệt hại theo Điều 167 Luật Doanh nghiệp 2020."}],
+                    "missing_clauses": ["Điều kiện tiên quyết phê duyệt của ĐHĐCĐ", "Công bố thông tin giao dịch người có liên quan"],
+                },
+                "clauses": [
+                    {"ref": "Điều 1", "topic": "Đối tượng và giá trị giao dịch", "status": "Trung bình", "action": "Cần rà soát", "note": "Giao dịch với bên liên quan trị giá 42% tổng tài sản vượt ngưỡng 35% của Điều 167 Luật Doanh nghiệp 2020."},
+                    {"ref": "Điều 2", "topic": "Thẩm quyền ký kết", "status": "Cao", "action": "Đề xuất sửa", "note": "Tổng Giám đốc tự ký bỏ qua Đại hội đồng cổ đông vi phạm trực tiếp Điều 167 Luật Doanh nghiệp 2020, có nguy cơ vô hiệu."},
+                ],
+                "quote_ref": "Điều 2",
+                "source_quote": "<mark>Hợp đồng có hiệu lực ngay khi Tổng Giám đốc Công ty Cổ phần Alpha ký tên đóng dấu mà không cần thông qua Đại hội đồng cổ đông</mark>.",
+                "redline_diff": {
+                    "clause_title": "Legal Redline Diff",
+                    "original": "Hợp đồng có hiệu lực ngay khi Tổng Giám đốc Công ty Cổ phần Alpha ký tên đóng dấu mà không cần thông qua Đại hội đồng cổ đông.",
+                    "revised": "Hợp đồng chỉ phát sinh hiệu lực pháp lý sau khi được Đại hội đồng cổ đông Công ty Cổ phần Alpha ban hành Nghị quyết chấp thuận hợp lệ theo Điều 167 Luật Doanh nghiệp 2020 (cổ đông có lợi ích liên quan không tham gia biểu quyết).",
+                },
+            },
+            "gt_articles": ["167"],
+            "expected_clauses": ["Điều 1", "Điều 2"],
+        },
     ]
 
-    for idx in range(48):
+    for idx in range(60):
         tpl = risk_templates[idx % len(risk_templates)]
         validated_json = validate_audit_payload(tpl["audit"])
         user_prompt = (
@@ -515,7 +615,7 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
                 ],
             }
         )
-        if idx < 20:
+        if idx < 24:
             grpo_rows.append(
                 {
                     "task": "contract_audit_json_rlvr",

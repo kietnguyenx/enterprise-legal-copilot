@@ -353,8 +353,8 @@ def main():
                     "expected_code": "36/2005/QH11",
                     "law_name": "Luật Thương mại 2005",
                     "category": "commercial",
-                    # Chỉ lấy các chương đang có hiệu lực (Quy định chung, Mua bán hàng hóa, Dịch vụ, Chế tài & Tranh chấp)
-                    "article_ranges": [(1, 15), (24, 62), (74, 87), (292, 319)],
+                    # Chỉ lấy các chương đang có hiệu lực (loại bỏ Điều 31 & Điều 33 đã bị bãi bỏ toàn bộ theo khoản 3 Điều 112 Luật Quản lý ngoại thương 05/2017/QH14)
+                    "article_ranges": [(1, 15), (24, 30), (32, 32), (34, 62), (74, 87), (292, 319)],
                 }
             ],
         },
