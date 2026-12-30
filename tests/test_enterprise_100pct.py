@@ -163,7 +163,12 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
             assert "q4_k_m" in full_src
             assert "q5_k_m" in full_src
             assert "NamSyntax/Vietnamese-Legal-QA-RAG" in full_src
+            assert "duyet/vietnamese-legal-instruct" in full_src
+            assert "VLSP2025-LegalSML/Public-Test" in full_src
+            assert "use_rslora=True" in full_src
+            assert "train_on_responses_only" in full_src
             assert "reward_exact_law_name" in full_src
+            assert "reward_statutory_numbers" in full_src
         if name.startswith("02_"):
             assert "LambdaLoss" in full_src
             assert "CrossEncoderRerankingEvaluator" in full_src

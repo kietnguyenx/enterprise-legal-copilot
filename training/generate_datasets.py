@@ -180,7 +180,97 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
             }
         )
 
-    # 3. Structured Contract Audit JSON Examples (validated through Pydantic v2 ContractAuditSchema!)
+    # 2b. Zero-Shot Core Contract Statutory Anchors (prevents BLDS vs LTM confusion even without RAG!)
+    statutory_anchors = [
+        (
+            "Hợp đồng thương mại quy định mức phạt vi phạm 20% tổng giá trị hợp đồng có hợp pháp theo pháp luật Việt Nam không?",
+            "**Kết luận nhanh:** **Không hợp pháp** — phần phạt vượt quá **8%** sẽ bị vô hiệu.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Điều 301 Luật Thương mại 2005:** Mức phạt đối với vi phạm nghĩa vụ hợp đồng hoặc tổng mức phạt đối với nhiều vi phạm do các bên thỏa thuận trong hợp đồng, nhưng **không quá 8% giá trị phần nghĩa vụ hợp đồng bị vi phạm** (trừ trường hợp quy định tại Điều 266 Luật Thương mại 2005).\n"
+            "- Lưu ý phân biệt: Mức trần 8% áp dụng cho **Luật Thương mại 2005**, khác với hợp đồng dân sự thuần túy theo **Điều 418 Bộ luật Dân sự 2015** (do các bên thỏa thuận trừ trường hợp luật liên quan có quy định khác).\n\n"
+            "### Đề xuất sửa đổi\n- Sửa điều khoản về tối đa **8% giá trị phần nghĩa vụ bị vi phạm** theo Điều 301 Luật Thương mại 2005.",
+            ["301"],
+            "Luật Thương mại 2005",
+            ["8%"],
+        ),
+        (
+            "Hợp đồng vay tiền giữa hai cá nhân hoặc doanh nghiệp ghi lãi suất 36%/năm thì có đúng pháp luật không?",
+            "**Kết luận nhanh:** **Vượt trần luật định** — phần lãi suất vượt quá **20%/năm** không có hiệu lực.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Khoản 1 Điều 468 Bộ luật Dân sự 2015:** Lãi suất vay do các bên thỏa thuận nhưng **không được vượt quá 20%/năm** của khoản tiền vay (trừ trường hợp luật khác có liên quan quy định khác, như tổ chức tín dụng).\n\n"
+            "### Đề xuất sửa đổi\n- Điều chỉnh lãi suất về mức **tối đa 20%/năm** theo Điều 468 Bộ luật Dân sự 2015.",
+            ["468"],
+            "Bộ luật Dân sự 2015",
+            ["20%"],
+        ),
+        (
+            "Doanh nghiệp có được yêu cầu thử việc 90 ngày hưởng 75% lương và giữ bản chính bằng đại học của kỹ sư không?",
+            "**Kết luận nhanh:** **Vi phạm nghiêm trọng** cả 3 quy định của **Bộ luật Lao động 2019**.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Điều 17 Bộ luật Lao động 2019:** Nghiêm cấm người sử dụng lao động giữ bản chính giấy tờ tùy thân, văn bằng, chứng chỉ của người lao động.\n"
+            "- **Điều 25 Bộ luật Lao động 2019:** Thời gian thử việc **không quá 60 ngày** đối với công việc cần trình độ chuyên môn kỹ thuật từ cao đẳng trở lên.\n"
+            "- **Điều 26 Bộ luật Lao động 2019:** Tiền lương thử việc ít nhất phải bằng **85%** mức lương của công việc đó.\n\n"
+            "### Đề xuất sửa đổi\n- Xóa điều khoản giữ bằng gốc, giới hạn thử việc tối đa **60 ngày** và trả tối thiểu **85%** lương chính thức.",
+            ["17", "25", "26"],
+            "Bộ luật Lao động 2019",
+            ["60 ngày", "85%"],
+        ),
+        (
+            "Hợp đồng mua bán hàng hóa thương mại thỏa thuận rút ngắn thời hiệu khởi kiện tranh chấp xuống còn 6 tháng có hợp pháp không?",
+            "**Kết luận nhanh:** **Không hợp pháp** — thời hiệu khởi kiện do pháp luật quy định bắt buộc, các bên không được tự ý rút ngắn.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Điều 319 Luật Thương mại 2005:** Thời hiệu khởi kiện áp dụng đối với các tranh chấp thương mại là **02 năm**, kể từ thời điểm quyền và lợi ích hợp pháp bị xâm phạm (trừ dịch vụ logistics quy định riêng tại Điều 237).\n\n"
+            "### Đề xuất sửa đổi\n- Xóa điều khoản rút ngắn 6 tháng và áp dụng thời hiệu khởi kiện **02 năm** theo Điều 319 Luật Thương mại 2005.",
+            ["319"],
+            "Luật Thương mại 2005",
+            ["2 năm"],
+        ),
+        (
+            "Nếu bên nhận đặt cọc từ chối ký hợp đồng chuyển nhượng tài sản thì phải xử lý tiền đặt cọc thế nào theo Bộ luật Dân sự?",
+            "**Kết luận nhanh:** Phải **trả lại tài sản đặt cọc và một khoản tiền tương đương giá trị tài sản đặt cọc** (tức **phạt cọc gấp đôi**), trừ trường hợp có thỏa thuận khác.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Khoản 2 Điều 328 Bộ luật Dân sự 2015:** Nếu bên đặt cọc từ chối giao kết, thực hiện hợp đồng thì tài sản đặt cọc thuộc về bên nhận đặt cọc; nếu bên nhận đặt cọc từ chối thì phải trả lại tài sản đặt cọc và một khoản tiền tương đương giá trị tài sản đặt cọc.\n\n"
+            "### Lưu ý hợp đồng\n- Cần ghi rõ điều kiện hoàn cọc trong trường hợp bất khả kháng để tránh tranh chấp theo Điều 328 Bộ luật Dân sự 2015.",
+            ["328"],
+            "Bộ luật Dân sự 2015",
+            ["328"],
+        ),
+        (
+            "Trong hợp đồng xử lý dữ liệu cá nhân, điều khoản ghi 'khách hàng im lặng sau 7 ngày coi như đồng ý chia sẻ dữ liệu nhạy cảm' có đúng luật hiện hành không?",
+            "**Kết luận nhanh:** **Trái pháp luật hiện hành** — sự im lặng hoặc không phản hồi **không** được coi là sự đồng ý của chủ thể dữ liệu.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Điều 9 Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** và **Nghị định 356/2025/NĐ-CP** *(thay thế Nghị định 13/2023/NĐ-CP đã hết hiệu lực từ 01/01/2026)*: Sự đồng ý của chủ thể dữ liệu phải được thể hiện rõ ràng, cụ thể, có thể kiểm chứng; im lặng không phải là sự đồng ý.\n\n"
+            "### Đề xuất sửa đổi\n- Yêu cầu cơ chế xác nhận chủ động (opt-in) và cập nhật đúng căn cứ **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15**.",
+            ["9"],
+            "Luật Bảo vệ dữ liệu cá nhân",
+            ["91/2025"],
+        ),
+    ]
+    for q_an, a_an, gt_a, gt_l, exp_nums in statutory_anchors * 8:
+        sft_rows.append(
+            {
+                "task": "statutory_anchor_zero_shot",
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
+                    {"role": "user", "content": q_an},
+                    {"role": "assistant", "content": a_an},
+                ],
+            }
+        )
+    for q_an, _, gt_a, gt_l, exp_nums in statutory_anchors * 4:
+        grpo_rows.append(
+            {
+                "task": "statutory_anchor_rlvr",
+                "requires_json": False,
+                "prompt": q_an,
+                "ground_truth_articles": gt_a,
+                "ground_truth_law": gt_l,
+                "expected_numbers": exp_nums,
+                "expected_clauses": [],
+            }
+        )
+
+    # 3. Structured Contract Audit JSON Examples (6 distinct Vietnamese enterprise contract types, validated via Pydantic v2!)
     risk_templates = [
         {
             "contract": (
@@ -277,9 +367,138 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
             "gt_articles": ["17", "25"],
             "expected_clauses": ["Điều 1", "Điều 2"],
         },
+        {
+            "contract": (
+                "HỢP ĐỒNG VAY VỐN KINH DOANH\n"
+                "Điều 1. Số tiền và mục đích vay\nBên A cho Bên B vay 1.000.000.000 VNĐ thời hạn 12 tháng để bổ sung vốn lưu động.\n"
+                "Điều 2. Lãi suất vay\nLãi suất trong hạn là 36%/năm tính trên dư nợ ban đầu; lãi quá hạn bằng 200% lãi trong hạn."
+            ),
+            "law_rag": "[Bộ luật Dân sự 2015 - Điều 468: Lãi suất]\nTrường hợp các bên có thỏa thuận về lãi suất thì lãi suất theo thỏa thuận không được vượt quá 20%/năm của khoản tiền vay.",
+            "audit": {
+                "risk_score": 88,
+                "risk_level": "HIGH RISK",
+                "executive_summary": "Hợp đồng vay vốn áp dụng lãi suất 36%/năm và lãi quá hạn 200%, vi phạm trực tiếp trần lãi suất 20%/năm và mức lãi quá hạn tối đa 150% của Bộ luật Dân sự 2015.",
+                "recommendation": "Hạ lãi suất trong hạn xuống tối đa 20%/năm theo Điều 468 và lãi quá hạn tối đa 150% lãi trong hạn theo Điều 466 Bộ luật Dân sự 2015.",
+                "risk_counts": {"high": 1, "medium": 0, "low": 1},
+                "clauses_reviewed": 2,
+                "negotiation_scenarios": {
+                    "aggressive": {"title": "Kịch bản Cứng rắn (Thế Áp Đảo)", "strategy": "Yêu cầu điều chỉnh lãi suất về 12–15%/năm trên dư nợ giảm dần và bỏ cách tính trên dư nợ gốc cố định."},
+                    "balanced": {"title": "Kịch bản Cân bằng (Win - Win)", "strategy": "Áp dụng mức lãi trong hạn 18–20%/năm theo đúng Điều 468 Bộ luật Dân sự 2015 và lãi quá hạn 150% lãi trong hạn."},
+                    "conservative": {"title": "Kịch bản Dự phòng (Thế Yếu)", "strategy": "Chấp nhận mức trần 20%/năm nhưng bổ sung điều khoản cho phép trả nợ trước hạn không chịu phí phạt."},
+                },
+                "notebooklm_studio": {
+                    "executive_briefing": [
+                        "Khoản vay: 1.000.000.000 VNĐ kỳ hạn 12 tháng.",
+                        "Rủi ro nghiêm trọng: Điều 2 ấn định lãi 36%/năm vượt trần 20%/năm (Điều 468 BLDS 2015).",
+                    ],
+                    "timeline_milestones": [{"event": "Thời hạn vay", "deadline": "12 tháng"}],
+                    "suggested_faq": [{"question": "Lãi suất 36%/năm có bị vô hiệu không?", "answer": "Phần lãi suất vượt quá 20%/năm không có hiệu lực theo khoản 1 Điều 468 Bộ luật Dân sự 2015."}],
+                    "missing_clauses": ["Điều khoản Trả nợ trước hạn", "Điều khoản Giải quyết tranh chấp"],
+                },
+                "clauses": [
+                    {"ref": "Điều 1", "topic": "Số tiền và mục đích vay", "status": "Thấp", "action": "Chấp nhận", "note": "Số tiền vay 1 tỷ đồng và thời hạn 12 tháng minh bạch."},
+                    {"ref": "Điều 2", "topic": "Lãi suất vay", "status": "Cao", "action": "Đề xuất sửa", "note": "Lãi suất 36%/năm vượt trần 20%/năm quy định tại Điều 468 Bộ luật Dân sự 2015; phần vượt trần vô hiệu."},
+                ],
+                "quote_ref": "Điều 2",
+                "source_quote": "<mark>Lãi suất trong hạn là 36%/năm tính trên dư nợ ban đầu; lãi quá hạn bằng 200% lãi trong hạn</mark>.",
+                "redline_diff": {
+                    "clause_title": "Legal Redline Diff",
+                    "original": "Lãi suất trong hạn là 36%/năm tính trên dư nợ ban đầu; lãi quá hạn bằng 200% lãi trong hạn.",
+                    "revised": "Lãi suất trong hạn là 18%/năm (không vượt quá trần 20%/năm theo Điều 468 Bộ luật Dân sự 2015) tính trên dư nợ thực tế giảm dần; lãi quá hạn bằng 150% lãi suất trong hạn đối với phần nợ gốc chậm trả.",
+                },
+            },
+            "gt_articles": ["468"],
+            "expected_clauses": ["Điều 1", "Điều 2"],
+        },
+        {
+            "contract": (
+                "THỎA THUẬN XỬ LÝ DỮ LIỆU CÁ NHÂN (DPA)\n"
+                "Điều 1. Căn cứ pháp lý áp dụng\nCác bên tuân thủ Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.\n"
+                "Điều 2. Sự đồng ý của khách hàng\nNếu khách hàng không gửi email phản đối trong vòng 05 ngày, sự im lặng của khách hàng được mặc nhiên coi là đồng ý cho Bên B chuyển dữ liệu sinh trắc học cho bên thứ ba."
+            ),
+            "law_rag": "[Luật Bảo vệ dữ liệu cá nhân 2025 - Điều 9: Sự đồng ý của chủ thể dữ liệu cá nhân]\nSự đồng ý của chủ thể dữ liệu cá nhân chỉ có hiệu lực khi được thể hiện rõ ràng, cụ thể; sự im lặng hoặc không phản hồi của chủ thể dữ liệu cá nhân không được coi là sự đồng ý. (Luật số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP thay thế Nghị định 13/2023/NĐ-CP từ 01/01/2026).",
+            "audit": {
+                "risk_score": 95,
+                "risk_level": "HIGH RISK",
+                "executive_summary": "Thỏa thuận DPA có 2 lỗi pháp lý nghiêm trọng: dẫn chiếu Nghị định 13/2023/NĐ-CP đã hết hiệu lực và coi sự im lặng là đồng ý chia sẻ dữ liệu nhạy cảm trái Điều 9 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15.",
+                "recommendation": "Cập nhật căn cứ sang Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 & Nghị định 356/2025/NĐ-CP, đồng thời thay cơ chế mặc nhiên đồng ý bằng xác nhận chủ động (opt-in).",
+                "risk_counts": {"high": 2, "medium": 0, "low": 0},
+                "clauses_reviewed": 2,
+                "negotiation_scenarios": {
+                    "aggressive": {"title": "Kịch bản Cứng rắn (Thế Áp Đảo)", "strategy": "Yêu cầu cấm tuyệt đối việc chuyển dữ liệu sinh trắc học cho bên thứ ba khi chưa có văn bản chấp thuận riêng từng lần."},
+                    "balanced": {"title": "Kịch bản Cân bằng (Win - Win)", "strategy": "Cập nhật căn cứ sang Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP và bổ sung cơ chế opt-in có log kiểm chứng."},
+                    "conservative": {"title": "Kịch bản Dự phòng (Thế Yếu)", "strategy": "Yêu cầu Bên B chịu hoàn toàn trách nhiệm bồi thường nếu bị xử phạt vi phạm hành chính về bảo vệ dữ liệu cá nhân."},
+                },
+                "notebooklm_studio": {
+                    "executive_briefing": [
+                        "Văn bản hết hiệu lực: Điều 1 dẫn chiếu NĐ 13/2023/NĐ-CP (đã bị thay thế bởi Luật 91/2025/QH15).",
+                        "Vi phạm nghiêm trọng: Điều 2 coi im lặng là đồng ý chia sẻ dữ liệu sinh trắc học.",
+                    ],
+                    "timeline_milestones": [{"event": "Hiệu lực Luật BVDLCN mới", "deadline": "01/01/2026"}],
+                    "suggested_faq": [{"question": "Im lặng có được coi là đồng ý chia sẻ dữ liệu cá nhân không?", "answer": "Không. Điều 9 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 quy định rõ sự im lặng không được coi là sự đồng ý."}],
+                    "missing_clauses": ["Thông báo vi phạm dữ liệu cá nhân trong 72 giờ", "Quyền rút lại sự đồng ý và xóa dữ liệu"],
+                },
+                "clauses": [
+                    {"ref": "Điều 1", "topic": "Căn cứ pháp lý áp dụng", "status": "Cao", "action": "Đề xuất sửa", "note": "Nghị định 13/2023/NĐ-CP đã hết hiệu lực, bắt buộc cập nhật sang Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP."},
+                    {"ref": "Điều 2", "topic": "Sự đồng ý của khách hàng", "status": "Cao", "action": "Đề xuất sửa", "note": "Coi sự im lặng là đồng ý chia sẻ dữ liệu sinh trắc học vi phạm trực tiếp Điều 9 Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15."},
+                ],
+                "quote_ref": "Điều 2",
+                "source_quote": "<mark>sự im lặng của khách hàng được mặc nhiên coi là đồng ý cho Bên B chuyển dữ liệu sinh trắc học cho bên thứ ba</mark>.",
+                "redline_diff": {
+                    "clause_title": "Legal Redline Diff",
+                    "original": "Nếu khách hàng không gửi email phản đối trong vòng 05 ngày, sự im lặng của khách hàng được mặc nhiên coi là đồng ý cho Bên B chuyển dữ liệu sinh trắc học cho bên thứ ba.",
+                    "revised": "Bên B chỉ được xử lý hoặc chuyển dữ liệu cá nhân nhạy cảm cho bên thứ ba khi có sự đồng ý rõ ràng, cụ thể và có thể kiểm chứng bằng văn bản hoặc xác nhận điện tử chủ động (opt-in) của chủ thể dữ liệu theo Điều 9 Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15.",
+                },
+            },
+            "gt_articles": ["9"],
+            "expected_clauses": ["Điều 1", "Điều 2"],
+        },
+        {
+            "contract": (
+                "HỢP ĐỒNG MUA BÁN HÀNG HÓA THƯƠNG MẠI\n"
+                "Điều 1. Hàng hóa và giao nhận\nBên Bán cung cấp 500 bộ thiết bị công nghiệp cho Bên Mua tại kho Bình Dương.\n"
+                "Điều 2. Thời hiệu khiếu nại và khởi kiện\nMọi tranh chấp phát sinh từ hợp đồng này phải được khởi kiện trong vòng 03 tháng kể từ ngày giao hàng; quá thời hạn trên Bên Mua mất hoàn toàn quyền khởi kiện."
+            ),
+            "law_rag": "[Luật Thương mại 2005 - Điều 319: Thời hiệu khởi kiện]\nThời hiệu khởi kiện áp dụng đối với các tranh chấp thương mại là hai năm, kể từ thời điểm quyền và lợi ích hợp pháp bị xâm phạm.",
+            "audit": {
+                "risk_score": 82,
+                "risk_level": "HIGH RISK",
+                "executive_summary": "Hợp đồng mua bán hàng hóa chứa điều khoản trái luật tại Điều 2 khi tự ý rút ngắn thời hiệu khởi kiện tranh chấp thương mại xuống còn 03 tháng thay vì 02 năm theo Luật Thương mại 2005.",
+                "recommendation": "Loại bỏ giới hạn khởi kiện 03 tháng và dẫn chiếu đúng thời hiệu khởi kiện 02 năm theo Điều 319 Luật Thương mại 2005.",
+                "risk_counts": {"high": 1, "medium": 0, "low": 1},
+                "clauses_reviewed": 2,
+                "negotiation_scenarios": {
+                    "aggressive": {"title": "Kịch bản Cứng rắn (Thế Áp Đảo)", "strategy": "Yêu cầu xóa bỏ hoàn toàn giới hạn 03 tháng và giữ thời hạn khiếu nại chất lượng 06 tháng theo Điều 318 Luật Thương mại 2005."},
+                    "balanced": {"title": "Kịch bản Cân bằng (Win - Win)", "strategy": "Tách rõ thời hạn khiếu nại kỹ thuật (03–06 tháng) và thời hiệu khởi kiện theo luật định (02 năm theo Điều 319 Luật Thương mại 2005)."},
+                    "conservative": {"title": "Kịch bản Dự phòng (Thế Yếu)", "strategy": "Bổ sung quy định thời hạn khởi kiện thực hiện theo quy định bắt buộc của pháp luật Việt Nam hiện hành."},
+                },
+                "notebooklm_studio": {
+                    "executive_briefing": [
+                        "Đối tượng: Mua bán 500 bộ thiết bị công nghiệp.",
+                        "Rủi ro lớn nhất: Điều 2 tự rút ngắn thời hiệu khởi kiện xuống 03 tháng (trái Điều 319 LTM 2005 quy định 02 năm).",
+                    ],
+                    "timeline_milestones": [{"event": "Thời hiệu khởi kiện luật định", "deadline": "02 năm (Điều 319 LTM 2005)"}],
+                    "suggested_faq": [{"question": "Hai bên có được thỏa thuận rút ngắn thời hiệu khởi kiện xuống 3 tháng không?", "answer": "Không. Thời hiệu khởi kiện tranh chấp thương mại là 02 năm theo Điều 319 Luật Thương mại 2005."}],
+                    "missing_clauses": ["Điều khoản Bảo hành kỹ thuật", "Điều khoản Chuyển rủi ro & Bất khả kháng"],
+                },
+                "clauses": [
+                    {"ref": "Điều 1", "topic": "Hàng hóa và giao nhận", "status": "Thấp", "action": "Chấp nhận", "note": "Số lượng 500 bộ và địa điểm giao hàng tại kho Bình Dương rõ ràng."},
+                    {"ref": "Điều 2", "topic": "Thời hiệu khiếu nại và khởi kiện", "status": "Cao", "action": "Đề xuất sửa", "note": "Rút ngắn thời hiệu khởi kiện xuống 03 tháng trái với quy định bắt buộc 02 năm tại Điều 319 Luật Thương mại 2005."},
+                ],
+                "quote_ref": "Điều 2",
+                "source_quote": "<mark>Mọi tranh chấp phát sinh từ hợp đồng này phải được khởi kiện trong vòng 03 tháng kể từ ngày giao hàng; quá thời hạn trên Bên Mua mất hoàn toàn quyền khởi kiện</mark>.",
+                "redline_diff": {
+                    "clause_title": "Legal Redline Diff",
+                    "original": "Mọi tranh chấp phát sinh từ hợp đồng này phải được khởi kiện trong vòng 03 tháng kể từ ngày giao hàng; quá thời hạn trên Bên Mua mất hoàn toàn quyền khởi kiện.",
+                    "revised": "Thời hạn khiếu nại về số lượng, chất lượng hàng hóa thực hiện theo Điều 318 và thời hiệu khởi kiện tranh chấp thương mại là 02 năm kể từ thời điểm quyền, lợi ích hợp pháp bị xâm phạm theo Điều 319 Luật Thương mại 2005.",
+                },
+            },
+            "gt_articles": ["319"],
+            "expected_clauses": ["Điều 1", "Điều 2"],
+        },
     ]
 
-    for idx in range(25):
+    for idx in range(48):
         tpl = risk_templates[idx % len(risk_templates)]
         validated_json = validate_audit_payload(tpl["audit"])
         user_prompt = (
@@ -296,7 +515,7 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
                 ],
             }
         )
-        if idx < 10:
+        if idx < 20:
             grpo_rows.append(
                 {
                     "task": "contract_audit_json_rlvr",
@@ -304,6 +523,7 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
                     "prompt": user_prompt,
                     "ground_truth_articles": tpl["gt_articles"],
                     "ground_truth_law": "MOJ",
+                    "expected_numbers": [],
                     "expected_clauses": tpl["expected_clauses"],
                 }
             )
