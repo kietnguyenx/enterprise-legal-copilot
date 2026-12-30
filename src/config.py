@@ -50,6 +50,8 @@ COHERE_MODELS = [
     {"id": "command-a-03-2025", "label": "Cohere Command A (Backend Failover)", "provider": "cohere"},
 ]
 OPENROUTER_MODELS = [
+    {"id": "z-ai/glm-5.3:free", "label": "✦ GLM 5.3 (1M, Free)", "provider": "openrouter"},
+    {"id": "nvidia/nemotron-3-ultra-550b-a55b:free", "label": "Nemotron 3 Ultra 550B (Free)", "provider": "openrouter"},
     {"id": "google/gemma-4-31b-it:free", "label": "Gemma 4 31B (Free)", "provider": "openrouter"},
     {"id": "openrouter/free", "label": "OpenRouter Auto (Free)", "provider": "openrouter"},
 ]
