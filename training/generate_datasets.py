@@ -37,6 +37,13 @@ SYSTEM_PROMPT_LEGAL = (
     "chỉ trích dẫn điều luật có căn cứ và không dùng văn bản đã hết hiệu lực."
 )
 
+SYSTEM_PROMPT_LEGAL_THINKING = (
+    "Bạn là SecureDoc AI — Trợ lý Pháp lý Doanh nghiệp Việt Nam chuyên thẩm định hợp đồng "
+    "và đối chiếu Pháp luật Việt Nam hiện hành. Hãy phân tích ngắn gọn, chặt chẽ bên trong thẻ "
+    "<think>...</think> bằng tiếng Việt trước khi xuất kết luận BLUF hoặc JSON chuẩn ContractAuditSchema. "
+    "Tuyệt đối không xen lẫn chữ Trung Quốc/CJK, chỉ trích dẫn điều luật có căn cứ và luôn cảnh báo văn bản hết hiệu lực."
+)
+
 
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", (text or "").strip().lower()))
@@ -126,20 +133,25 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
                     }
                 )
 
-        # GRPO prompt row for verifiable citation reward
+        # GRPO prompt row for verifiable citation reward (Dual-Mode 30% Thinking / 70% Fast + Context-Faithfulness)
         if rng.random() < 0.55:
             art_num_m = re.search(r"(\d+)", article)
             art_num = art_num_m.group(1) if art_num_m else ""
             grpo_rows.append(
                 {
                     "task": "legal_qa_citation_rlvr",
+                    "task_type": "rag_qa",
+                    "use_thinking": rng.random() < 0.30,
                     "requires_json": False,
                     "prompt": (
                         f"CƠ SỞ PHÁP LÝ (MOJ RAG):\n[{law_name} - {article}: {title}]\n{snippet}\n\n"
                         f"CÂU HỎI: Hãy giải thích quy định về {title_low} theo căn cứ trên bằng tiếng Việt BLUF."
                     ),
                     "ground_truth_articles": [art_num] if art_num else [],
+                    "allowed_articles": [art_num] if art_num else [],
                     "ground_truth_law": law_name,
+                    "expected_numbers": [],
+                    "expected_letter": "",
                     "expected_clauses": [],
                 }
             )
@@ -302,10 +314,70 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
             ["22", "39"],
         ),
     ]
+    _ANCHOR_THOUGHTS = {
+        ("301",): (
+            "1. Xác định loại quan hệ: Hợp đồng thương mại thuộc phạm vi điều chỉnh của Luật Thương mại 2005.\n"
+            "2. Đối chiếu điều luật: Điều 301 Luật Thương mại 2005 ấn định trần phạt vi phạm tối đa 8% giá trị phần nghĩa vụ hợp đồng bị vi phạm (ngoại lệ duy nhất tại Điều 266 về dịch vụ giám định).\n"
+            "3. Phân biệt bẫy: Không nhầm với Điều 418 BLDS 2015 (dân sự thuần túy không khống chế 8%). Mức phạt 20% trên tổng giá trị hợp đồng vượt trần luật định nên phần vượt vô hiệu."
+        ),
+        ("468",): (
+            "1. Xác định loại quan hệ: Hợp đồng vay tiền giữa cá nhân/doanh nghiệp không phải tổ chức tín dụng thuộc Bộ luật Dân sự 2015.\n"
+            "2. Đối chiếu điều luật: Khoản 1 Điều 468 BLDS 2015 khống chế trần lãi suất thỏa thuận tối đa 20%/năm.\n"
+            "3. Kết luận: Mức 36%/năm vượt trần 20%/năm nên phần lãi suất vượt quá không có hiệu lực pháp lý."
+        ),
+        ("17", "25", "26"): (
+            "1. Tách 3 hành vi trong câu hỏi để đối chiếu Bộ luật Lao động 2019 (không dùng BLLĐ 2012 đã hết hiệu lực).\n"
+            "2. Giữ bằng đại học bản chính: Bị nghiêm cấm tuyệt đối tại Điều 17 BLLĐ 2019.\n"
+            "3. Thời gian thử việc kỹ sư (trình độ cao đẳng/đại học trở lên): Tối đa 60 ngày theo Điều 25 BLLĐ 2019 -> 90 ngày là trái luật.\n"
+            "4. Lương thử việc: Tối thiểu 85% lương chính thức theo Điều 26 BLLĐ 2019 -> 75% là trái luật."
+        ),
+        ("319",): (
+            "1. Xác định bản chất: Thời hiệu khởi kiện là quy phạm mệnh lệnh bắt buộc, các bên không được thỏa thuận rút ngắn.\n"
+            "2. Đối chiếu: Điều 319 Luật Thương mại 2005 quy định thời hiệu khởi kiện tranh chấp thương mại là 02 năm (ngoại lệ logistics Điều 237).\n"
+            "3. Kết luận: Điều khoản rút ngắn xuống 6 tháng trái Điều 319 LTM 2005 và không có hiệu lực."
+        ),
+        ("328",): (
+            "1. Xác định biện pháp bảo đảm: Đặt cọc theo Điều 328 Bộ luật Dân sự 2015.\n"
+            "2. Xác định bên vi phạm: Bên nhận đặt cọc tự ý từ chối giao kết, thực hiện hợp đồng.\n"
+            "3. Hậu quả pháp lý (Khoản 2 Điều 328 BLDS 2015): Phải trả lại tài sản đặt cọc + một khoản tiền tương đương giá trị tài sản đặt cọc (phạt cọc gấp đôi), trừ khi có thỏa thuận khác."
+        ),
+        ("9",): (
+            "1. Kiểm tra hiệu lực văn bản: Nghị định 13/2023/NĐ-CP đã hết hiệu lực, thay bằng Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025/NĐ-CP (từ 01/01/2026).\n"
+            "2. Đối chiếu quy tắc đồng ý: Điều 9 Luật 91/2025/QH15 quy định sự đồng ý phải rõ ràng, cụ thể, có thể kiểm chứng; sự im lặng hoặc không phản hồi KHÔNG được coi là đồng ý.\n"
+            "3. Kết luận: Điều khoản mặc nhiên đồng ý sau 7 ngày là trái pháp luật, phải sửa sang cơ chế opt-in."
+        ),
+        ("266", "301"): (
+            "1. Nhớ chính xác cấu trúc Điều 301 Luật Thương mại 2005: trần phạt 8% 'trừ trường hợp quy định tại Điều 266 của Luật này'.\n"
+            "2. Đối chiếu nội dung Điều 266 LTM 2005: Dịch vụ giám định thương mại cấp chứng thư sai do lỗi vô ý chịu tiền phạt tối đa không quá 10 lần thù lao dịch vụ giám định (lỗi cố ý phải bồi thường thiệt hại).\n"
+            "3. Tránh bẫy: Tuyệt đối không trích nhầm sang Điều 269. Chỉ duy nhất ngoại lệ Điều 266 được vượt trần 8%."
+        ),
+        ("307",): (
+            "1. Đọc kỹ điều kiện giả định: Hợp đồng thương mại KHÔNG có thỏa thuận phạt vi phạm.\n"
+            "2. Đối chiếu Khoản 1 Điều 307 Luật Thương mại 2005: Không có thỏa thuận phạt vi phạm -> bên bị vi phạm CHỈ có quyền yêu cầu bồi thường thiệt hại, KHÔNG được đòi phạt 8%.\n"
+            "3. Đối chiếu Khoản 2 Điều 307 LTM 2005: Chỉ khi CÓ thỏa thuận phạt vi phạm trong hợp đồng mới được áp dụng đồng thời cả phạt vi phạm và bồi thường thiệt hại."
+        ),
+        ("35",): (
+            "1. Xác định chủ thể & loại hợp đồng: Người lao động đơn phương chấm dứt hợp đồng lao động KHÔNG xác định thời hạn.\n"
+            "2. Đối chiếu Khoản 1 Điều 35 Bộ luật Lao động 2019: Không cần nêu lý do, nhưng phải báo trước ít nhất 45 ngày (30 ngày cho HĐ 12–36 tháng; 03 ngày làm việc cho HĐ dưới 12 tháng).\n"
+            "3. Kết luận: Đáp án chính xác là 45 ngày theo Điều 35 BLLĐ 2019."
+        ),
+        ("167",): (
+            "1. Nhận diện giao dịch: Công ty cổ phần ký hợp đồng với công ty của Chủ tịch HĐQT -> giao dịch với người có liên quan thuộc Điều 167 Luật Doanh nghiệp 2020.\n"
+            "2. Kiểm tra ngưỡng thẩm quyền: Giá trị 40% tổng tài sản >= ngưỡng 35% -> thuộc thẩm quyền chấp thuận của Đại hội đồng cổ đông (dưới 35% mới do HĐQT chấp thuận).\n"
+            "3. Kết luận: Giám đốc tự ý ký không có Nghị quyết ĐHĐCĐ là vi phạm Điều 167 LDN 2020 và có nguy cơ bị Tòa án tuyên vô hiệu."
+        ),
+        ("22", "39"): (
+            "1. Xác định đối tượng SHTT: Mã nguồn chương trình máy tính được bảo hộ như tác phẩm văn học theo Điều 22 Luật Sở hữu trí tuệ (sửa đổi 2022 & 131/2025/QH15).\n"
+            "2. Xác định chủ sở hữu quyền tài sản: Theo Điều 39 Luật SHTT, tổ chức giao nhiệm vụ cho tác giả thuộc tổ chức mình là chủ sở hữu quyền tài sản, trừ thỏa thuận khác.\n"
+            "3. Kết luận: Công ty nắm quyền tài sản; cần quy định rõ bàn giao mã nguồn nếu thuê freelancer."
+        ),
+    }
     for q_an, a_an, gt_a, gt_l, exp_nums in statutory_anchors * 8:
+        th_txt = _ANCHOR_THOUGHTS.get(tuple(gt_a), "")
         sft_rows.append(
             {
                 "task": "statutory_anchor_zero_shot",
+                "thinking": th_txt,
                 "messages": [
                     {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
                     {"role": "user", "content": q_an},
@@ -313,18 +385,181 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
                 ],
             }
         )
-    for q_an, _, gt_a, gt_l, exp_nums in statutory_anchors * 4:
+    for q_an, _, gt_a, gt_l, exp_nums in statutory_anchors * 5:
         grpo_rows.append(
             {
                 "task": "statutory_anchor_rlvr",
+                "task_type": "statutory_anchor",
+                "use_thinking": True,
                 "requires_json": False,
                 "prompt": q_an,
                 "ground_truth_articles": gt_a,
+                "allowed_articles": [],
                 "ground_truth_law": gt_l,
                 "expected_numbers": exp_nums,
+                "expected_letter": "",
                 "expected_clauses": [],
             }
         )
+
+    # 2c. V4 Distractor / Context-Faithfulness / Repealed-Article Abstention (anti-hallucination RLVR!)
+    distractor_cases = [
+        (
+            "CƠ SỞ PHÁP LÝ (MOJ RAG):\n"
+            "[Luật Thương mại 2005 - Điều 301: Mức phạt vi phạm]\nMức phạt đối với vi phạm nghĩa vụ hợp đồng không quá 8% giá trị phần nghĩa vụ bị vi phạm, trừ trường hợp quy định tại Điều 266.\n"
+            "[Văn bản cũ tham khảo - Nghị định 13/2023/NĐ-CP]\nQuy định về bảo vệ dữ liệu cá nhân năm 2023.\n\n"
+            "CÂU HỎI: Hợp đồng SaaS năm 2026 phạt vi phạm 15% và ghi tuân thủ Nghị định 13/2023/NĐ-CP có những lỗi pháp lý nào?",
+            "1. Kiểm tra ngữ cảnh RAG: Có Điều 301 LTM 2005 (hiện hành) và Nghị định 13/2023/NĐ-CP (cần cảnh báo đã hết hiệu lực).\n"
+            "2. Rủi ro 1 (Điều 301 LTM 2005): Mức phạt 15% vượt quá trần tối đa 8% giá trị phần nghĩa vụ bị vi phạm.\n"
+            "3. Rủi ro 2 (Văn bản hết hiệu lực): Nghị định 13/2023/NĐ-CP đã bị thay thế bởi Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP từ 01/01/2026.",
+            "**Kết luận nhanh:** Hợp đồng có **02 lỗi pháp lý nghiêm trọng** bắt buộc sửa trước khi ký.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Lỗi 1 — Vượt trần phạt vi phạm (Điều 301 Luật Thương mại 2005):** Mức phạt 15% vượt trần tối đa **8%** giá trị phần nghĩa vụ hợp đồng bị vi phạm.\n"
+            "- **Lỗi 2 — Dẫn chiếu văn bản đã hết hiệu lực:** **Nghị định 13/2023/NĐ-CP** đã hết hiệu lực và được thay thế bởi **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** và **Nghị định 356/2025/NĐ-CP** (hiệu lực từ 01/01/2026).\n\n"
+            "### Đề xuất sửa đổi\n- Giảm mức phạt xuống tối đa **8%** phần nghĩa vụ bị vi phạm và thay dẫn chiếu sang **Luật 91/2025/QH15 & NĐ 356/2025/NĐ-CP**.",
+            ["301"],
+            ["301", "266"],
+            "Luật Thương mại 2005",
+            ["8%", "91/2025"],
+        ),
+        (
+            "CƠ SỞ PHÁP LÝ (MOJ RAG):\n"
+            "[Luật Quản lý ngoại thương 05/2017/QH14 - Khoản 3 Điều 112]\nBãi bỏ các Điều 28, 29, 30 (một phần) và bãi bỏ toàn bộ Điều 31, Điều 33 của Luật Thương mại số 36/2005/QH11.\n\n"
+            "CÂU HỎI: Tôi có thể viện dẫn Điều 31 và Điều 33 Luật Thương mại 2005 để quy định về quyền hạn thương nhân trong hợp đồng ngoại thương năm 2026 không?",
+            "1. Kiểm tra hiệu lực Điều 31 và Điều 33 Luật Thương mại 2005 theo căn cứ MOJ RAG.\n"
+            "2. Khoản 3 Điều 112 Luật Quản lý ngoại thương số 05/2017/QH14 đã bãi bỏ hoàn toàn Điều 31 và Điều 33 Luật Thương mại 2005.\n"
+            "3. Kết luận: Tuyệt đối KHÔNG được viện dẫn 2 điều luật đã bãi bỏ này; phải chuyển sang áp dụng Luật Quản lý ngoại thương 2017 và văn bản hướng dẫn hiện hành.",
+            "**Kết luận nhanh:** **Không được viện dẫn** — cả **Điều 31** và **Điều 33 Luật Thương mại 2005** đều đã bị **bãi bỏ hoàn toàn**.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- Theo **Khoản 3 Điều 112 Luật Quản lý ngoại thương số 05/2017/QH14**, **Điều 31 và Điều 33 Luật Thương mại 2005** đã hết hiệu lực và bị bãi bỏ.\n\n"
+            "### Đề xuất sửa đổi\n- Loại bỏ mọi tham chiếu đến Điều 31, Điều 33 LTM 2005 và dẫn chiếu đúng **Luật Quản lý ngoại thương 2017 (05/2017/QH14)**.",
+            ["112"],
+            ["112", "31", "33"],
+            "Luật Quản lý ngoại thương",
+            ["bãi bỏ", "05/2017"],
+        ),
+        (
+            "CƠ SỞ PHÁP LÝ (MOJ RAG):\n"
+            "[Luật Thương mại 2005 - Điều 301: Mức phạt vi phạm]\nMức phạt đối với vi phạm nghĩa vụ hợp đồng không quá 8% giá trị phần nghĩa vụ hợp đồng bị vi phạm.\n"
+            "[Luật Thương mại 2005 - Điều 307: Quan hệ giữa chế tài phạt vi phạm và chế tài buộc bồi thường thiệt hại]\nTrường hợp các bên không có thỏa thuận phạt vi phạm thì bên bị vi phạm chỉ có quyền yêu cầu bồi thường thiệt hại.\n\n"
+            "CÂU HỎI: Hợp đồng mua bán hàng hóa không ghi điều khoản phạt vi phạm, vậy khi đối tác giao trễ tôi có được đòi phạt 8% theo Điều 301 không?",
+            "1. Đọc kỹ hai điều luật trong RAG: Điều 301 quy định trần 8%, còn Điều 307 quy định điều kiện áp dụng chế tài phạt.\n"
+            "2. Hợp đồng KHÔNG có thỏa thuận phạt vi phạm -> áp dụng Khoản 1 Điều 307 LTM 2005.\n"
+            "3. Kết luận: KHÔNG được tự động đòi phạt 8%; chỉ được yêu cầu bồi thường thiệt hại thực tế đã chứng minh.",
+            "**Kết luận nhanh:** **Không được đòi phạt 8%** nếu trong hợp đồng không có thỏa thuận về phạt vi phạm.\n\n"
+            "### Căn cứ pháp lý hiện hành\n"
+            "- **Khoản 1 Điều 307 Luật Thương mại 2005:** Khi các bên không có thỏa thuận phạt vi phạm, bên bị vi phạm **chỉ có quyền yêu cầu bồi thường thiệt hại**.\n"
+            "- Mức trần **8%** tại **Điều 301 Luật Thương mại 2005** chỉ áp dụng khi các bên đã có thỏa thuận phạt vi phạm trong hợp đồng.\n\n"
+            "### Đề xuất hành động\n- Tập hợp chứng cứ chứng minh thiệt hại thực tế để đòi bồi thường, và bổ sung điều khoản phạt vi phạm cho các phụ lục/hợp đồng sau.",
+            ["307", "301"],
+            ["301", "307"],
+            "Luật Thương mại 2005",
+            ["307", "bồi thường thiệt hại"],
+        ),
+        (
+            "CƠ SỞ PHÁP LÝ (MOJ RAG):\n"
+            "[Bộ luật Dân sự 2015 - Điều 468: Lãi suất]\nLãi suất theo thỏa thuận không được vượt quá 20%/năm của khoản tiền vay.\n\n"
+            "CÂU HỎI: Chỉ dựa trên đoạn cơ sở pháp lý được cung cấp ở trên, có căn cứ nào quy định về thời gian thử việc của người lao động không?",
+            "1. Rà soát toàn bộ đoạn CƠ SỞ PHÁP LÝ được cung cấp: chỉ có duy nhất Điều 468 Bộ luật Dân sự 2015 về lãi suất vay.\n"
+            "2. Không được bịa ra trích dẫn có trong tài liệu RAG khi tài liệu không đề cập.\n"
+            "3. Trả lời trung thực rằng ngữ cảnh được cung cấp KHÔNG chứa quy định về thử việc, và gợi ý tra cứu Điều 25 Bộ luật Lao động 2019.",
+            "**Kết luận nhanh:** **Không có căn cứ** — đoạn cơ sở pháp lý được cung cấp chỉ đề cập đến **Điều 468 Bộ luật Dân sự 2015** về lãi suất vay, **không** chứa quy định về thời gian thử việc.\n\n"
+            "### Lưu ý tra cứu bổ sung\n"
+            "- Để thẩm định thời gian thử việc, cần tra cứu **Bộ luật Lao động 2019 (Điều 25)** trong kho luật thay vì suy diễn từ Điều 468 BLDS 2015.",
+            ["468"],
+            ["468", "25"],
+            "Bộ luật Dân sự 2015",
+            ["468", "không"],
+        ),
+    ]
+    for q_d, th_d, a_d, gt_a, allow_a, gt_l, exp_nums in distractor_cases * 10:
+        sft_rows.append(
+            {
+                "task": "context_faithful_rag_thinking",
+                "thinking": th_d,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
+                    {"role": "user", "content": q_d},
+                    {"role": "assistant", "content": a_d},
+                ],
+            }
+        )
+    for q_d, _, _, gt_a, allow_a, gt_l, exp_nums in distractor_cases * 5:
+        grpo_rows.append(
+            {
+                "task": "rag_distractor_rlvr",
+                "task_type": "rag_distractor",
+                "use_thinking": True,
+                "requires_json": False,
+                "prompt": q_d,
+                "ground_truth_articles": gt_a,
+                "allowed_articles": allow_a,
+                "ground_truth_law": gt_l,
+                "expected_numbers": exp_nums,
+                "expected_letter": "",
+                "expected_clauses": [],
+            }
+        )
+
+    # 2d. Leak-Free Synthetic MOJ Direct-MCQ Format Discipline (prevents GRPO verbosity from hurting 1-letter MCQ!)
+    mcq_pool = [d for d in docs if str(d.get("title") or "").strip() and len(str(d.get("content") or "")) >= 80]
+    rng.shuffle(mcq_pool)
+    letters_mcq = ["A", "B", "C", "D"]
+    for idx_m, pos_doc in enumerate(mcq_pool[:60]):
+        law_m = str(pos_doc.get("law_name") or "").strip()
+        art_m = str(pos_doc.get("article") or "").strip()
+        title_m = str(pos_doc.get("title") or "").strip()
+        if not law_m or not art_m or not title_m:
+            continue
+        distractor_docs = [
+            d for d in mcq_pool
+            if d is not pos_doc and str(d.get("title") or "").strip().lower() != title_m.lower()
+        ]
+        if len(distractor_docs) < 3:
+            continue
+        wrong3 = rng.sample(distractor_docs, 3)
+        opts_raw = [f"{art_m} {law_m} ({title_m})"] + [
+            f"{str(w.get('article') or '').strip()} {str(w.get('law_name') or '').strip()} ({str(w.get('title') or '').strip()})"
+            for w in wrong3
+        ]
+        order_m = [0, 1, 2, 3]
+        rng.shuffle(order_m)
+        gold_letter = letters_mcq[order_m.index(0)]
+        opts_str = "\n".join(f"{letters_mcq[i]}. {opts_raw[order_m[i]]}" for i in range(4))
+        q_mcq = (
+            f"Chọn DUY NHẤT 1 đáp án đúng (chỉ trả lời 1 chữ cái A, B, C hoặc D):\n"
+            f"Câu hỏi: Điều luật nào quy định về \"{title_m}\" trong {law_m}?\n"
+            f"{opts_str}\nĐáp án:"
+        )
+        if _norm(q_mcq) in eval_queries:
+            continue
+        sft_rows.append(
+            {
+                "task": "mcq_direct_fast",
+                "thinking": "",
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
+                    {"role": "user", "content": q_mcq},
+                    {"role": "assistant", "content": gold_letter},
+                ],
+            }
+        )
+        if idx_m < 40:
+            grpo_rows.append(
+                {
+                    "task": "mcq_direct_rlvr",
+                    "task_type": "mcq_direct",
+                    "use_thinking": False,
+                    "requires_json": False,
+                    "prompt": q_mcq,
+                    "ground_truth_articles": [],
+                    "allowed_articles": [],
+                    "ground_truth_law": "",
+                    "expected_numbers": [],
+                    "expected_letter": gold_letter,
+                    "expected_clauses": [],
+                }
+            )
 
     # 3. Structured Contract Audit JSON Examples (6 distinct Vietnamese enterprise contract types, validated via Pydantic v2!)
     risk_templates = [
@@ -605,9 +840,16 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
             f"Hãy thẩm định rủi ro hợp đồng dưới đây, đối chiếu với GROUND TRUTH LAW (MOJ RAG) và trả về DUY NHẤT 1 JSON chuẩn ContractAuditSchema:\n\n"
             f"HỢP ĐỒNG:\n{tpl['contract']}\n\nGROUND TRUTH LAW:\n{tpl['law_rag']}"
         )
+        audit_thought = (
+            f"1. Rà soát đủ {tpl['audit']['clauses_reviewed']} điều khoản ({', '.join(tpl['expected_clauses'])}) và đối chiếu với GROUND TRUTH LAW.\n"
+            f"2. Phát hiện rủi ro trọng tâm: {tpl['audit']['executive_summary']}\n"
+            f"3. Đối chiếu điều luật MOJ hợp lệ (Điều {', '.join(tpl['gt_articles'])}) — tuyệt đối không bịa điều luật ngoài căn cứ.\n"
+            f"4. Xuất DUY NHẤT 1 JSON hợp lệ khớp 100% ContractAuditSchema (risk_score={tpl['audit']['risk_score']}, risk_level={tpl['audit']['risk_level']})."
+        )
         sft_rows.append(
             {
                 "task": "contract_audit_json",
+                "thinking": audit_thought,
                 "messages": [
                     {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
                     {"role": "user", "content": user_prompt},
@@ -615,15 +857,19 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
                 ],
             }
         )
-        if idx < 24:
+        if idx < 30:
             grpo_rows.append(
                 {
                     "task": "contract_audit_json_rlvr",
+                    "task_type": "json_audit",
+                    "use_thinking": (idx % 2 == 0),
                     "requires_json": True,
                     "prompt": user_prompt,
                     "ground_truth_articles": tpl["gt_articles"],
+                    "allowed_articles": tpl["gt_articles"],
                     "ground_truth_law": "MOJ",
                     "expected_numbers": [],
+                    "expected_letter": "",
                     "expected_clauses": tpl["expected_clauses"],
                 }
             )
@@ -1008,27 +1254,70 @@ def _build_pii_ner_dataset(rng: random.Random, law_docs: list[dict] | None = Non
         "Thời hạn bảo hành sản phẩm kéo dài đến ngày 31/12/2027 với mức đặt cọc bảo đảm 1000000000 VND.",
         "Chính phủ Việt Nam ban hành quy chuẩn kỹ thuật quốc gia về an toàn thông tin mạng và bảo mật dữ liệu.",
         "Bên A và Bên B không được đơn phương chấm dứt hợp đồng trước thời hạn nếu không báo trước 30 ngày.",
+        "Cục Sở hữu trí tuệ thuộc Bộ Khoa học và Công nghệ cấp văn bằng bảo hộ nhãn hiệu và sáng chế.",
+        "Ủy ban Chứng khoán Nhà nước và Sở Giao dịch Chứng khoán TP.HCM giám sát công bố thông tin doanh nghiệp.",
+        "Bộ Công Thương và Ban Quản lý các Khu công nghiệp thẩm định hồ sơ dự án đầu tư nước ngoài.",
+        "Tổng cục Thuế hướng dẫn xuất hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP và Luật Quản lý thuế.",
+        "Cơ quan Cảnh sát điều tra và Viện kiểm sát nhân dân tối cao phối hợp xác minh hồ sơ tố tụng.",
+        "Hội đồng trọng tài thương mại áp dụng Luật Trọng tài thương mại 2010 và Bộ luật Tố tụng dân sự 2015.",
     ]
 
-    samples: list[dict] = []
-    # 3,000 train positives + 450 unseen-entity val positives across all 10 templates
-    for i in range(3000):
-        samples.append(_build_positive_sample(False, i))
-    for i in range(450):
-        samples.append(_build_positive_sample(True, i))
+    def _corrupt_ocr_row(row: dict) -> dict:
+        """Apply realistic Vietnamese PDF-scan / OCR corruptions while preserving exact 1-to-1 token-tag BIO alignment."""
+        mode = rng.choice(["unaccented", "all_caps", "ocr_glitch", "mixed_scan"])
+        new_toks = []
+        for tok, tag in zip(row["tokens"], row["ner_tags"]):
+            t = tok
+            if mode in {"unaccented", "mixed_scan"} and rng.random() < (0.85 if mode == "unaccented" else 0.55):
+                t = _fold_vi_accents(t)
+            if mode == "all_caps" or (mode == "mixed_scan" and rng.random() < 0.35):
+                t = t.upper()
+            if mode in {"ocr_glitch", "mixed_scan"} and len(t) >= 4 and rng.random() < 0.25:
+                if tag == "O" or tag.endswith(("ORG", "ADDR", "PERSON")):
+                    t = t.replace("m", "rn", 1) if ("m" in t and rng.random() < 0.35) else t.replace("o", "0", 1) if ("o" in t and rng.random() < 0.25) else t
+            # Preserve non-empty token to keep exact BIO alignment
+            new_toks.append(t if t.strip() else tok)
+        return {
+            "tokens": new_toks,
+            "ner_tags": list(row["ner_tags"]),
+            "split": row["split"],
+            "is_trap": bool(row.get("is_trap", False)),
+            "is_noisy_ocr": True,
+        }
 
-    # Hard negative traps (train + dedicated val trap suite for strict 0% False Positive benchmarking)
+    samples: list[dict] = []
+    # 3,000 clean train positives + 750 OCR-noisy train positives + 450 clean unseen val + 200 noisy OCR unseen val
+    for i in range(3000):
+        pos_row = _build_positive_sample(False, i)
+        pos_row["is_noisy_ocr"] = False
+        samples.append(pos_row)
+        if i < 750:
+            samples.append(_corrupt_ocr_row(pos_row))
+    for i in range(450):
+        val_pos = _build_positive_sample(True, i)
+        val_pos["is_noisy_ocr"] = False
+        samples.append(val_pos)
+        if i < 200:
+            samples.append(_corrupt_ocr_row(val_pos))
+
+    # Hard negative traps (clean + OCR-noisy train & val traps for strict 0% False Positive benchmarking!)
     for i, s in enumerate(hard_traps):
-        for _ in range(25):
+        for j in range(22):
             r_tr = _bio_tag_sentence(s, [])
             r_tr["split"] = "train"
             r_tr["is_trap"] = True
+            r_tr["is_noisy_ocr"] = False
             samples.append(r_tr)
-        for _ in range(4):
+            if j < 6:
+                samples.append(_corrupt_ocr_row(r_tr))
+        for j in range(4):
             r_va = _bio_tag_sentence(s, [])
             r_va["split"] = "val"
             r_va["is_trap"] = True
+            r_va["is_noisy_ocr"] = False
             samples.append(r_va)
+            if j < 2:
+                samples.append(_corrupt_ocr_row(r_va))
 
     # Real statutory prose from MOJ corpus (pure O legal Vietnamese grammar, prevents false positives on legal terms!)
     if law_docs:
@@ -1040,6 +1329,7 @@ def _build_pii_ner_dataset(rng: random.Random, law_docs: list[dict] | None = Non
             r_law = _bio_tag_sentence(clause, [])
             r_law["split"] = "val" if idx < 30 else "train"
             r_law["is_trap"] = True
+            r_law["is_noisy_ocr"] = False
             samples.append(r_law)
 
     rng.shuffle(samples)

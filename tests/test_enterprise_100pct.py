@@ -170,21 +170,28 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
             assert "train_on_responses_only" in full_src
             assert "reward_exact_law_name" in full_src
             assert "reward_statutory_numbers" in full_src
-            assert "qwen3_5_4b_extreme_v3_gguf" in full_src
+            assert "reward_thinking_quality" in full_src
+            assert "reward_context_faithfulness" in full_src
+            assert "llama-imatrix" in full_src
+            assert "qwen3_5_4b_v4_thinking_gguf" in full_src
         if name.startswith("02_"):
             assert "LambdaLoss" in full_src
             assert "CrossEncoderRerankingEvaluator" in full_src
             assert "per_channel=True" in full_src
+            assert "nodes_to_exclude" in full_src
+            assert "BAAI/bge-reranker-v2-m3" in full_src
             assert "model_quantized.onnx" in full_src
             assert "hoailebads/VLSP-Legal-Reranker-Train" in full_src
-            assert "vn_legal_reranker_v3_onnx_int8" in full_src
+            assert "vn_legal_reranker_v4_onnx_int8" in full_src
         if name.startswith("03_"):
             assert "B-PASSPORT" in full_src
             assert "B-DOB" in full_src
             assert "classification_report" in full_src
             assert "per_channel=True" in full_src
+            assert "nodes_to_exclude" in full_src
+            assert "is_noisy_ocr" in full_src
             assert "unimelb-nlp/wikiann" in full_src
-            assert "vn_legal_pii_v3_onnx_int8" in full_src
+            assert "vn_legal_pii_v4_onnx_int8" in full_src
         for cell in nb["cells"]:
             if cell["cell_type"] == "code":
                 src = "".join(cell["source"])

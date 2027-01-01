@@ -1,27 +1,25 @@
-# SecureDoc AI — Colab Pro Post-Training Suite (V2: MOJ 591 + Real Labeled Vietnamese Datasets)
+# SecureDoc AI — FINAL BOSS V4 Post-Training Suite (Kaggle & Colab Pro Auto-Adaptive)
 
-Bộ pipeline huấn luyện **End-to-End ML Engineering (V2)** tối ưu chạy mượt trên **Google Colab Pro (GPU L4 24GB / A100 40–80GB / G4 96GB)** và triển khai suy luận **100% Offline ở hiệu năng đỉnh trên laptop RTX 4050 (6 GB VRAM)** hoặc máy chủ On-Premise doanh nghiệp.
+Bộ pipeline huấn luyện **End-to-End ML Engineering V4** tự động nhận diện và tối ưu cho cả **Kaggle (`GPU T4 x2` + Save & Run All tắt máy xuyên đêm)** lẫn **Google Colab Pro (`A100 / G4 / L4`)**, triển khai suy luận **100% Offline ở hiệu năng đỉnh trên laptop RTX 4050 (6 GB VRAM)** hoặc máy chủ On-Premise doanh nghiệp.
 
 ---
 
-## Kiến trúc 3 Trụ cột Huấn luyện V2 (MOJ + Real Vietnamese Datasets)
+## Kiến trúc 3 Trụ cột Huấn luyện FINAL BOSS V4
 
-| # | Notebook Colab Pro | GPU Khuyên dùng | Base Model | Tập dữ liệu V2 (0% lộ đề Eval) & Kỹ thuật | Đầu ra lưu Google Drive & Local (RTX 4050 6 GB) |
+| # | Notebook | GPU Khuyên dùng | Base Model | Đột phá Kiến trúc V4 (0% lộ đề Eval) | Đầu ra (`Kaggle /working` / `Drive` / HF Hub) |
 | :-: | :--- | :---: | :--- | :--- | :--- |
-| **1** | [`01_train_qwen3_5_4b_sft_grpo_a100.ipynb`](01_train_qwen3_5_4b_sft_grpo_a100.ipynb) | **A100 / G4** *(hoặc **L4** 24GB)* | `Qwen/Qwen3.5-4B` | **EXTREME V2:** `bf16` **RSLoRA `r=64`** + **Assistant-Only Loss Masking** + **NEFTune (`5.0`)** + **6-Reward GRPO RLVR** trên **~6.000 mẫu** (`MOJ 591` + `duyet/vietnamese-legal-instruct` `vbpl.vn` + `thangvip` 2024–2025 + `NamSyntax RAG`), benchmark held-out **VLSP 2025 Legal MCQ** | **Dual GGUF (`Q5_K_M` ~3.2 GB & `Q4_K_M` ~2.7 GB)** → `MyDrive/SecureDoc-AI-Models/qwen3_5_4b_extreme_v2_gguf` *(full 100% GPU ~55–85 tok/s)* |
-| **2** | [`02_train_vn_legal_reranker_a100.ipynb`](02_train_vn_legal_reranker_a100.ipynb) | **L4** *(24GB)* | `AITeamVN/Vietnamese_Reranker` | **Listwise `LambdaLoss` (NDCG)** trên **MOJ 591 (6 Hard Negs Dense+BM25) + 4.000 nhóm gán nhãn thật từ `hoailebads/VLSP-Legal-Reranker-Train` (Zalo AI + VLSP)** + `CrossEncoderRerankingEvaluator` | **ONNX INT8 `per_channel=True`** → `MyDrive/SecureDoc-AI-Models/vn_legal_reranker_v2_onnx_int8` (**0 MB VRAM**, `max_length=768`) |
-| **3** | [`03_train_phobert_pii_onnx_a100.ipynb`](03_train_phobert_pii_onnx_a100.ipynb) | **L4** *(24GB)* hoặc **T4** | `NlpHUST/ner-vietnamese-electra-base` | **10-Class Legal PII NER (512 tok)** trên **Unseen-Entity Legal PII + 724 câu bẫy + `unimelb-nlp/wikiann` (`vi`) + `ai4privacy/pii-masking-openpii-1.5m` (`vi`)** | **ONNX INT8 `per_channel=True` (~110 MB)** → `MyDrive/SecureDoc-AI-Models/vn_legal_pii_v2_onnx_int8` (**0 MB VRAM**, <20 ms/câu) |
+| **1** | [`01_train_qwen3_5_4b_sft_grpo_a100.ipynb`](01_train_qwen3_5_4b_sft_grpo_a100.ipynb) | **Colab Pro `L4 / A100`** *(hoặc Kaggle `T4 x2`)* | `Qwen/Qwen3.5-4B` | **Hybrid Dual-Mode `Thinking-GRPO (RLVR)`:** Cold-Start Legal CoT `<think>` + Fast Direct Mode + MCQ 1-letter discipline + **7-Reward Task-Aware GRPO** (`reward_thinking_quality` + `reward_context_faithfulness`) + **Vietnamese Legal `llama-imatrix` calibrated GGUF** | **`qwen3_5_4b_v4_thinking_gguf`** (`Q6_K`, `Q5_K_M`, `Q4_K_M` + `Modelfile.fast` & `Modelfile.thinking`, `100% GPU` trên RTX 4050) |
+| **2** | [`02_train_vn_legal_reranker_a100.ipynb`](02_train_vn_legal_reranker_a100.ipynb) | **Kaggle `T4 x2`** *(hoặc Colab `L4`)* | `AITeamVN/Vietnamese_Reranker` | **2-Round Iterative Hard-Negative Mining + Teacher Soft-Label Margin Distillation (`BAAI/bge-reranker-v2-m3`)** + **Selective Mixed-Precision ONNX INT8** (giữ FP32 cho Layer 0, Layer 23 & Classifier Head → xóa lỗi sụt `R@3`) | **`vn_legal_reranker_v4_onnx_int8`** (`0 MB VRAM` CPU via Rust `tokenizers` + `onnxruntime`) |
+| **3** | [`03_train_phobert_pii_onnx_a100.ipynb`](03_train_phobert_pii_onnx_a100.ipynb) | **Kaggle `T4 x2`** *(~25–35 phút)* hoặc **Colab `L4`** | `NlpHUST/ner-vietnamese-electra-base` | **OCR/Scan Noise-Robust 10-Class PII NER:** Clean + OCR-corrupted Legal PII (mất dấu, ALL-CAPS, lỗi scan) + `WikiANN vi` + `ai4privacy vi` + mở rộng bẫy cơ quan nhà nước + **Selective ONNX INT8** (FP32 head) + **Dual Clean vs Noisy-OCR Eval** | **`vn_legal_pii_v4_onnx_int8`** (`0 MB VRAM` CPU, `~49 ms`, Clean & Noisy OCR F1) |
 
 ---
 
-## Quy trình chạy V2 (3 bước)
+## Quy trình chạy V4 (An toàn 100% trên cả Kaggle & Colab Pro)
 
-1. Mở trực tiếp từng Notebook từ GitHub trên Colab Pro (mặc định dùng **GPU L4** cho cả 3 notebook, gắn kết **Google Drive** trước ở thanh thư mục bên trái):
-   - **NB1 V2 (`Qwen3.5-4B` RAG-SFT + 5-Reward GRPO):** https://colab.research.google.com/github/kietnguyenx/enterprise-legal-copilot/blob/main/training/01_train_qwen3_5_4b_sft_grpo_a100.ipynb
-   - **NB2 V2 (`VN Legal Reranker` MOJ + Zalo/VLSP):** https://colab.research.google.com/github/kietnguyenx/enterprise-legal-copilot/blob/main/training/02_train_vn_legal_reranker_a100.ipynb
-   - **NB3 V2 (`VN Legal ELECTRA PII NER` Legal + WikiANN + ai4privacy `vi`):** https://colab.research.google.com/github/kietnguyenx/enterprise-legal-copilot/blob/main/training/03_train_phobert_pii_onnx_a100.ipynb
-2. Bấm **Thời gian chạy → Chạy tất cả**: mỗi notebook tự lưu bản **V2** vào thư mục `*_v2_*` riêng trên Google Drive (không ghi đè bản V1) và tự đẩy lên **Hugging Face Hub** nếu có gắn Secret `HF_TOKEN`.
-3. Kéo về chạy **100% Offline trên RTX 4050 6 GB**:
-```bash
-ollama run hf.co/ryannguyenx-26/securedoc-vn-legal-qwen3.5-4b-gguf:Q5_K_M
-```
+1. **Colab Pro (khuyên dùng cho NB1 V4 để mở khóa full `LORA_R=64/128`, `200–260` Thinking-GRPO steps & `llama-imatrix`):**
+   - **NB1 V4 (`Hybrid Thinking-GRPO`):** https://colab.research.google.com/github/kietnguyenx/enterprise-legal-copilot/blob/main/training/01_train_qwen3_5_4b_sft_grpo_a100.ipynb
+   - **NB2 V4 (`Hard-Negative + Distill Reranker`):** https://colab.research.google.com/github/kietnguyenx/enterprise-legal-copilot/blob/main/training/02_train_vn_legal_reranker_a100.ipynb
+   - **NB3 V4 (`OCR-Robust PII NER`):** https://colab.research.google.com/github/kietnguyenx/enterprise-legal-copilot/blob/main/training/03_train_phobert_pii_onnx_a100.ipynb
+2. **Kaggle (chạy treo tắt máy xuyên đêm miễn phí — đặc biệt mượt cho NB2 V4 & NB3 V4):**
+   - Chọn **Accelerator: `GPU T4 x2`** (KHÔNG chọn P100), bật **`Internet: ON`**, gắn Secret **`HF_TOKEN`** (Write token), rồi bấm **Save Version → Save & Run All**.
+   - Cả 3 notebook đều bọc `try/except` 100% ở bước đẩy Hugging Face nên **không bao giờ rớt commit nếu lỗi token** — toàn bộ file đầu ra vẫn được giữ nguyên trong `/kaggle/working/*_v4_*`.
