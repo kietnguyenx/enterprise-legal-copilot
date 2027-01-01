@@ -588,29 +588,73 @@ def _cosine_similarity(vec: np.ndarray, matrix: np.ndarray) -> np.ndarray:
 
 
 class _LocalOnnxCrossEncoder:
-    """Zero-optimum ONNX Runtime CPU Cross-Encoder (0 MB VRAM, works across transformers v4 & v5)."""
+    """Zero-optimum, zero-torch ONNX Runtime CPU Cross-Encoder (0 MB VRAM, uses Rust tokenizers or transformers)."""
 
     def __init__(self, model_dir: str, onnx_file: str = "model_quantized.onnx", max_length: int = 768):
         import onnxruntime as ort
-        from transformers import AutoTokenizer
 
-        self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
         self.max_length = max_length
-        onnx_path = Path(model_dir) / onnx_file
+        self._fast_tok = None
+        self.tokenizer = None
+
+        local_dir = Path(model_dir)
+        onnx_path = local_dir / onnx_file
+        tok_json_path = local_dir / "tokenizer.json"
+        cfg_path = local_dir / "config.json"
         if not onnx_path.exists():
             from huggingface_hub import hf_hub_download
             onnx_path = Path(hf_hub_download(model_dir, onnx_file))
+            try:
+                tok_json_path = Path(hf_hub_download(model_dir, "tokenizer.json"))
+            except Exception:
+                tok_json_path = Path()
+            try:
+                cfg_path = Path(hf_hub_download(model_dir, "config.json"))
+            except Exception:
+                cfg_path = Path()
+
+        # Prefer ultra-lightweight Rust `tokenizers` (zero PyTorch/transformers overhead, supports both v0.x & v1.0+!)
+        if tok_json_path.is_file():
+            try:
+                import tokenizers as _tok_mod
+                pad_id = 1
+                if cfg_path.is_file():
+                    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                    pad_id = int(cfg.get("pad_token_id", 1))
+                ft = _tok_mod.Tokenizer.from_file(str(tok_json_path))
+                if hasattr(ft, "compile"):
+                    ft.truncation = _tok_mod.Truncation(max_length=max_length)
+                    ft.padding = _tok_mod.Padding(pad_id=pad_id)
+                    self._fast_tok = ft.compile()
+                else:
+                    ft.enable_truncation(max_length=max_length)
+                    ft.enable_padding(pad_id=pad_id)
+                    self._fast_tok = ft
+            except Exception:
+                self._fast_tok = None
+
+        if self._fast_tok is None:
+            from transformers import AutoTokenizer
+            self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
+
         self.session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
         self.input_names = {inp.name for inp in self.session.get_inputs()}
 
     def predict(self, pairs: list[tuple[str, str]], show_progress_bar: bool = False) -> list[float]:
         if not pairs:
             return []
-        qs = [p[0] for p in pairs]
-        ds = [p[1] for p in pairs]
-        enc = self.tokenizer(
-            qs, ds, padding=True, truncation=True, max_length=self.max_length, return_tensors="np"
-        )
+        if self._fast_tok is not None:
+            encs = self._fast_tok.encode_batch([(str(q), str(d)) for q, d in pairs])
+            enc = {
+                "input_ids": np.asarray([e.ids for e in encs], dtype=np.int64),
+                "attention_mask": np.asarray([e.attention_mask for e in encs], dtype=np.int64),
+            }
+        else:
+            qs = [p[0] for p in pairs]
+            ds = [p[1] for p in pairs]
+            enc = self.tokenizer(
+                qs, ds, padding=True, truncation=True, max_length=self.max_length, return_tensors="np"
+            )
         feed = {k: np.asarray(v, dtype=np.int64) for k, v in enc.items() if k in self.input_names}
         logits = self.session.run(None, feed)[0]
         arr = np.asarray(logits, dtype=np.float32).reshape(-1)

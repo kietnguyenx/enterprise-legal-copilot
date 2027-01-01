@@ -828,6 +828,29 @@ _ONNX_NER_STATE: dict[str, object] = {"loaded_path": None, "tok": None, "ort": N
 _NER_ALLOWED_LABELS = {"PERSON", "ORG", "ADDR"}
 
 
+class _FastTokAdapter:
+    """Lightweight wrapper around Rust `tokenizers` (v0.x & v1.0+) matching AutoTokenizer word-encode interface (zero torch/transformers)."""
+
+    def __init__(self, tok_json_path: Path):
+        from tokenizers import Tokenizer as _FastTok
+
+        ft = _FastTok.from_file(str(tok_json_path))
+        self._tok = ft.compile() if hasattr(ft, "compile") else ft
+        self.cls_token_id = self._pick_id(("[CLS]", "<s>"), 2)
+        self.sep_token_id = self._pick_id(("[SEP]", "</s>"), 3)
+        self.unk_token_id = self._pick_id(("[UNK]", "<unk>"), 1)
+
+    def _pick_id(self, cands: tuple[str, ...], default: int) -> int:
+        for c in cands:
+            tid = self._tok.token_to_id(c)
+            if tid is not None:
+                return int(tid)
+        return default
+
+    def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+        return list(self._tok.encode(text, add_special_tokens=add_special_tokens).ids)
+
+
 def _get_onnx_pii_ner():
     model_dir = os.getenv("PII_NER_ONNX_DIR", "").strip()
     if not model_dir:
@@ -839,10 +862,10 @@ def _get_onnx_pii_ner():
     try:
         import json as _json
         import onnxruntime as ort
-        from transformers import AutoTokenizer
 
         local_p = Path(model_dir)
         onnx_file = "model_quantized.onnx"
+        tok_json_path = Path()
         if local_p.is_dir():
             for cand in ("model_quantized.onnx", "model.onnx"):
                 if (local_p / cand).exists():
@@ -850,24 +873,40 @@ def _get_onnx_pii_ner():
                     break
             onnx_path = local_p / onnx_file
             cfg_path = local_p / "config.json"
+            if (local_p / "tokenizer.json").is_file():
+                tok_json_path = local_p / "tokenizer.json"
         else:
             from huggingface_hub import hf_hub_download
             onnx_path = Path(hf_hub_download(model_dir, onnx_file))
             cfg_path = Path(hf_hub_download(model_dir, "config.json"))
-        tok = AutoTokenizer.from_pretrained(model_dir)
+            try:
+                tok_json_path = Path(hf_hub_download(model_dir, "tokenizer.json"))
+            except Exception:
+                tok_json_path = Path()
+
+        tok = None
+        if tok_json_path.is_file():
+            try:
+                tok = _FastTokAdapter(tok_json_path)
+            except Exception:
+                tok = None
+        if tok is None:
+            from transformers import AutoTokenizer
+            tok = AutoTokenizer.from_pretrained(model_dir)
+
         sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
         cfg_data = _json.loads(cfg_path.read_text(encoding="utf-8"))
         id2label = {int(k): str(v) for k, v in (cfg_data.get("id2label") or {}).items()}
         _ONNX_NER_STATE.update({"tok": tok, "ort": sess, "id2label": id2label})
         return tok, sess, id2label
     except Exception as e:
-        logging.warning("Không tải được PhoBERT PII NER ONNX (%s); dùng PII Vault Regex v2.5.", e)
+        logging.warning("Không tải được Legal PII NER ONNX (%s); dùng PII Vault Regex v2.5.", e)
         _ONNX_NER_STATE["failed"] = True
         return None
 
 
 def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
-    """Extract extra unanchored PERSON/ORG/ADDR spans via local PhoBERT ONNX INT8 CPU (zero optimum)."""
+    """Extract extra unanchored PERSON/ORG/ADDR spans via local ELECTRA/PhoBERT ONNX INT8 CPU (zero optimum, zero torch)."""
     out: dict[str, list[tuple[int, int, str]]] = {"ADDR": [], "ORG": [], "PERSON": []}
     bundle = _get_onnx_pii_ner()
     if bundle is None or not text:
@@ -879,7 +918,7 @@ def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
         return out
     input_names = {inp.name for inp in sess.get_inputs()}
 
-    # Process line-by-line (PhoBERT max_len=256) so char offsets map cleanly back to original text
+    # Process line-by-line (up to 510 subwords for ELECTRA-base) so char offsets map cleanly back to original text
     offset = 0
     for line in text.splitlines(keepends=True):
         words = list(re.finditer(r"\S+", line))
@@ -896,7 +935,7 @@ def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
                 sub = tok.encode(wtxt, add_special_tokens=False)
             if not sub:
                 continue
-            if len(input_ids) + len(sub) >= 255:
+            if len(input_ids) + len(sub) >= 510:
                 break
             word_first_pos.append((len(input_ids), offset + wm.start(), offset + wm.end(), wtxt))
             input_ids.extend(sub)
