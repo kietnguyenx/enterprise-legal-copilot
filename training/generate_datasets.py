@@ -97,9 +97,17 @@ def _build_sft_and_grpo(docs: list[dict], eval_queries: set[str], rng: random.Ra
                 f"### Căn cứ pháp lý hiện hành\n- **{article} {law_name}:** {snippet}\n\n"
                 f"### Lưu ý áp dụng hợp đồng\n- Khi rà soát hợp đồng, đối chiếu đúng tên văn bản **{law_name}** và phạm vi điều chỉnh của **{article}** (không nhầm lẫn với các bộ luật khác)."
             )
+            rag_thought = ""
+            if rng.random() < 0.32:
+                rag_thought = (
+                    f"1. Đối chiếu ngữ cảnh MOJ RAG được cung cấp: {article} {law_name} quy định về '{title}'.\n"
+                    f"2. Trích xuất quy phạm cốt lõi trong {article} và giữ nguyên tên văn bản {law_name} (tuyệt đối không viện dẫn điều luật ngoài ngữ cảnh).\n"
+                    f"3. Trình bày kết luận chuẩn cấu trúc BLUF tiếng Việt."
+                )
             sft_rows.append(
                 {
                     "task": "legal_qa_rag_grounded",
+                    "thinking": rag_thought,
                     "messages": [
                         {"role": "system", "content": SYSTEM_PROMPT_LEGAL},
                         {"role": "user", "content": user_rag_msg},
