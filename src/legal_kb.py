@@ -637,28 +637,67 @@ class _LocalOnnxCrossEncoder:
             from transformers import AutoTokenizer
             self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
 
-        self.session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        cpu_count = os.cpu_count() or 4
+        opts.intra_op_num_threads = max(1, min(cpu_count, 8))
+        self.session = ort.InferenceSession(str(onnx_path), sess_options=opts, providers=["CPUExecutionProvider"])
         self.input_names = {inp.name for inp in self.session.get_inputs()}
+        self._score_cache: "OrderedDict[str, list[float]]" = OrderedDict()
+        self._cache_lock = threading.Lock()
+        self._cache_max = 128
+
+    def _cache_key(self, pairs: list[tuple[str, str]]) -> str:
+        h = hashlib.sha256()
+        for q, d in pairs:
+            h.update(str(q)[:256].encode("utf-8", errors="ignore"))
+            h.update(b"\x00")
+            h.update(str(d)[:256].encode("utf-8", errors="ignore"))
+            h.update(b"\x01")
+        return h.hexdigest()
 
     def predict(self, pairs: list[tuple[str, str]], show_progress_bar: bool = False) -> list[float]:
         if not pairs:
             return []
-        if self._fast_tok is not None:
-            encs = self._fast_tok.encode_batch([(str(q), str(d)) for q, d in pairs])
-            enc = {
-                "input_ids": np.asarray([e.ids for e in encs], dtype=np.int64),
-                "attention_mask": np.asarray([e.attention_mask for e in encs], dtype=np.int64),
-            }
-        else:
-            qs = [p[0] for p in pairs]
-            ds = [p[1] for p in pairs]
-            enc = self.tokenizer(
-                qs, ds, padding=True, truncation=True, max_length=self.max_length, return_tensors="np"
-            )
-        feed = {k: np.asarray(v, dtype=np.int64) for k, v in enc.items() if k in self.input_names}
-        logits = self.session.run(None, feed)[0]
-        arr = np.asarray(logits, dtype=np.float32).reshape(-1)
-        return arr.tolist()
+        ck = self._cache_key(pairs)
+        with self._cache_lock:
+            cached = self._score_cache.get(ck)
+            if cached is not None:
+                self._score_cache.move_to_end(ck)
+                return list(cached)
+
+        # Length-sorted micro-batching eliminates quadratic padding waste on CPU with zero score drift
+        indexed = sorted(enumerate(pairs), key=lambda item: len(str(item[1][0])) + len(str(item[1][1])))
+        scores = [0.0] * len(pairs)
+        batch_size = 4
+        for start in range(0, len(indexed), batch_size):
+            chunk = indexed[start : start + batch_size]
+            batch = [p for _, p in chunk]
+            if self._fast_tok is not None:
+                encs = self._fast_tok.encode_batch([(str(q), str(d)) for q, d in batch])
+                enc = {
+                    "input_ids": np.asarray([e.ids for e in encs], dtype=np.int64),
+                    "attention_mask": np.asarray([e.attention_mask for e in encs], dtype=np.int64),
+                }
+            else:
+                qs = [p[0] for p in batch]
+                ds = [p[1] for p in batch]
+                enc = self.tokenizer(
+                    qs, ds, padding=True, truncation=True, max_length=self.max_length, return_tensors="np"
+                )
+            feed = {k: np.asarray(v, dtype=np.int64) for k, v in enc.items() if k in self.input_names}
+            if "token_type_ids" in self.input_names and "token_type_ids" not in feed:
+                feed["token_type_ids"] = np.zeros_like(feed["input_ids"], dtype=np.int64)
+            logits = self.session.run(None, feed)[0]
+            batch_scores = np.asarray(logits, dtype=np.float32).reshape(-1).tolist()
+            for (orig_idx, _), sc in zip(chunk, batch_scores):
+                scores[orig_idx] = sc
+
+        with self._cache_lock:
+            self._score_cache[ck] = list(scores)
+            while len(self._score_cache) > self._cache_max:
+                self._score_cache.popitem(last=False)
+        return scores
 
 
 class LegalRAGEngine:
@@ -1440,9 +1479,9 @@ class LegalRAGEngine:
         # 3. Optional Local CrossEncoder (Pure ONNX Runtime CPU 0 MB VRAM or PyTorch)
         try:
             try:
-                max_len = max(256, min(2048, int(os.getenv("LEGAL_RERANKER_MAX_LENGTH", "768"))))
+                max_len = max(256, min(2048, int(os.getenv("LEGAL_RERANKER_MAX_LENGTH", "512"))))
             except ValueError:
-                max_len = 768
+                max_len = 512
             backend = os.getenv("LEGAL_RERANKER_BACKEND", "").strip().lower()
             local_dir = Path(model_name)
             quantized_file = None
@@ -1488,19 +1527,24 @@ class LegalRAGEngine:
             }
         if getattr(self, "_reranker", None) is not None:
             prov = "local-onnx-int8" if getattr(self, "_reranker_is_onnx", False) else "local-cross-encoder"
-            return {"enabled": True, "provider": prov, "model": model_name}
+            return {"enabled": True, "provider": prov, "model": Path(model_name).name if Path(model_name).is_dir() else model_name}
+        local_dir = Path(model_name)
+        if local_dir.is_dir():
+            for cand in ("model_quantized.onnx", "onnx/model_quantized.onnx", "model.onnx", "onnx/model.onnx"):
+                if (local_dir / cand).exists():
+                    return {"enabled": True, "provider": "local-onnx-int8", "model": local_dir.name}
         return {"enabled": False, "provider": "weighted-rrf", "model": None}
 
     @staticmethod
     def _rerank_candidates(query: str, candidates: list[dict], reranker, *, mode: str = "pro") -> list[dict]:
         if not candidates:
             return []
-        # For cloud HTTP rerankers, trim payload to Top-10 x 1,200 chars (~2.5-3x faster & 75% fewer tokens)
-        # while appending any extra tail candidates in RRF order if caller requests top_k > 10.
+        # For cloud HTTP and local CPU ONNX rerankers, trim payload to Top-10 while preserving tail items
         is_cloud = bool(getattr(reranker, "is_cloud_http", False))
-        head = candidates[:10] if (is_cloud and len(candidates) > 10) else candidates
-        tail = candidates[10:] if (is_cloud and len(candidates) > 10) else []
-        doc_limit = 1200 if is_cloud else 3000
+        is_local_onnx = isinstance(reranker, _LocalOnnxCrossEncoder)
+        head = candidates[:10] if ((is_cloud or is_local_onnx) and len(candidates) > 10) else candidates
+        tail = candidates[10:] if ((is_cloud or is_local_onnx) and len(candidates) > 10) else []
+        doc_limit = 1200 if is_cloud else (1600 if is_local_onnx else 3000)
         pairs = [(query[:1200], (item.get("full_text") or item.get("content") or "")[:doc_limit]) for item in head]
 
         active = reranker

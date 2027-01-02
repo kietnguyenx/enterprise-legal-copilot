@@ -213,3 +213,135 @@ def test_colab_a100_notebooks_and_modern_ci_workflow_valid():
     assert "ruff check" in ci_yml
     assert "node --check web/app.js" in ci_yml
     assert "import pickle" in ci_yml
+
+
+def test_ollama_v4_grammar_schema_thinking_strip_and_router_forwarding(monkeypatch):
+    import io
+    import urllib.error
+    import src.llm.ollama_provider as op
+    import src.llm.router as router_mod
+    from src.schemas import ContractAuditSchema
+
+    # 1. strip_thinking_blocks handles standard, pre-filled Modelfile.thinking, and unclosed blocks
+    assert op.strip_thinking_blocks("<think>Bước 1: phân tích</think>\nKết luận: 8%") == "Kết luận: 8%"
+    assert op.strip_thinking_blocks("Bước 1: đối chiếu Điều 307\n</think>\n\n**Kết luận nhanh:** Không phạt.") == "**Kết luận nhanh:** Không phạt."
+    assert op.strip_thinking_blocks("Trả lời trước <think>bị cắt ngang") == "Trả lời trước"
+
+    # 2. call_ollama passes GBNF JSON Schema + think=False for fast, and falls back on HTTP 400
+    seen_payloads: list[dict] = []
+
+    def fake_post(payload, timeout):
+        seen_payloads.append(dict(payload))
+        if isinstance(payload.get("format"), dict) and len(seen_payloads) == 1:
+            raise urllib.error.HTTPError("http://localhost:11434/api/generate", 400, "bad format", {}, None)
+        return {"response": "Bước 1</think>\n{\"risk_score\": 80}"}
+
+    monkeypatch.setattr(op, "_post_ollama_generate", fake_post)
+    monkeypatch.setenv("OLLAMA_MODEL", "securedoc-v4-fast")
+
+    out_json = op.call_ollama("Thẩm định", model="ollama:qwen3.5", json_mode=True, response_schema=ContractAuditSchema)
+    assert out_json == '{"risk_score": 80}'
+    assert seen_payloads[0]["model"] == "securedoc-v4-fast"
+    assert seen_payloads[0]["think"] is False
+    assert isinstance(seen_payloads[0]["format"], dict) and "properties" in seen_payloads[0]["format"]
+    assert seen_payloads[1]["format"] == "json"
+
+    # Deep Thinking profile uses think=True in non-JSON mode
+    seen_payloads.clear()
+    out_think = op.call_ollama("Điều 307", model="securedoc-v4-think", json_mode=False)
+    assert out_think == '{"risk_score": 80}'
+    assert seen_payloads[0]["model"] == "securedoc-v4-think"
+    assert seen_payloads[0]["think"] is True
+
+    # 3. stream_ollama strips split <think>...</think> cleanly on both fast and pre-filled think streams
+    class _FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.close()
+
+    def make_stream(chunks):
+        lines = "".join(json.dumps({"response": c}) + "\n" for c in chunks).encode("utf-8")
+        return _FakeResp(lines)
+
+    monkeypatch.setattr(op.urllib.request, "urlopen", lambda req, timeout=180: make_stream(["<thi", "nk>nháp</th", "ink>\nXin ", "chào!"]))
+    assert "".join(op.stream_ollama("Hi", model="securedoc-v4-fast")) == "Xin chào!"
+
+    monkeypatch.setattr(op.urllib.request, "urlopen", lambda req, timeout=180: make_stream(["Bước 1 nháp", "</th", "ink>\n\n**Kết luận:** 02 năm."]))
+    assert "".join(op.stream_ollama("Điều 319", model="securedoc-v4-think")) == "**Kết luận:** 02 năm."
+
+    # 4. Router recognizes securedoc-v4-* directly and forwards response_schema to call_ollama
+    assert router_mod._is_ollama_model("securedoc-v4-fast")
+    assert router_mod._is_ollama_model("securedoc-v4-think")
+    forwarded: dict = {}
+
+    def fake_call_ollama(prompt, model="qwen3.5:latest", json_mode=False, response_schema=None):
+        forwarded.update({"model": model, "json_mode": json_mode, "schema": response_schema})
+        return '{"ok": true}'
+
+    monkeypatch.setattr(router_mod, "call_ollama", fake_call_ollama)
+    res = router_mod.call_with_fallback("Test", primary_model="securedoc-v4-fast", json_mode=True, response_schema=ContractAuditSchema)
+    assert res == '{"ok": true}'
+    assert forwarded == {"model": "securedoc-v4-fast", "json_mode": True, "schema": ContractAuditSchema}
+
+
+def test_privacy_pass4_unified_multi_label_replacement_zero_offset_drift():
+    from src.privacy import _apply_typed_span_replacements, restore_pii
+
+    text = "Bên mua là Công ty Sao Việt giao cho Đỗ Minh Khôi tại Số 12 Lê Lợi, Quận 1."
+    org = "Công ty Sao Việt"
+    person = "Đỗ Minh Khôi"
+    addr = "Số 12 Lê Lợi, Quận 1"
+    spans = [
+        (text.index(org), text.index(org) + len(org), org, "ORG"),
+        (text.index(person), text.index(person) + len(person), person, "PERSON"),
+        (text.index(addr), text.index(addr) + len(addr), addr, "ADDR"),
+    ]
+    vault, counters, seen = {}, {}, {}
+    redacted, added = _apply_typed_span_replacements(text, spans, vault, counters, seen)
+    assert redacted == "Bên mua là [ORG_01] giao cho [PERSON_01] tại [ADDR_01]."
+    assert added == {"org": 1, "person": 1, "addr": 1}
+    assert restore_pii(redacted, vault) == text
+
+
+def test_local_onnx_cross_encoder_length_sorted_batching_and_cache():
+    import threading
+    from collections import OrderedDict
+    from src.legal_kb import _LocalOnnxCrossEncoder
+
+    rr = _LocalOnnxCrossEncoder.__new__(_LocalOnnxCrossEncoder)
+    rr.max_length = 512
+    rr._fast_tok = None
+    rr.input_names = {"input_ids", "attention_mask"}
+    rr._score_cache = OrderedDict()
+    rr._cache_lock = threading.Lock()
+    rr._cache_max = 128
+
+    run_calls = []
+
+    class _FakeTok:
+        def __call__(self, qs, ds, **kw):
+            lens = [len(q) + len(d) for q, d in zip(qs, ds)]
+            return {
+                "input_ids": np.array([[l] for l in lens], dtype=np.int64),
+                "attention_mask": np.ones((len(lens), 1), dtype=np.int64),
+            }
+
+    class _FakeSess:
+        def run(self, _, feed):
+            run_calls.append(feed["input_ids"].shape[0])
+            return [feed["input_ids"].astype(np.float32)]
+
+    rr.tokenizer = _FakeTok()
+    rr.session = _FakeSess()
+
+    pairs = [("q", "a" * 30), ("q", "b" * 5), ("q", "c" * 50), ("q", "d" * 10), ("q", "e" * 20)]
+    scores1 = rr.predict(pairs)
+    assert scores1 == [31.0, 6.0, 51.0, 11.0, 21.0]
+    assert run_calls == [4, 1]  # micro-batched at batch_size=4
+
+    # Repeat call hits LRU cache -> 0 new ONNX session calls
+    scores2 = rr.predict(pairs)
+    assert scores2 == scores1
+    assert run_calls == [4, 1]

@@ -359,12 +359,14 @@ _PERSON_FORBIDDEN_EXACT = {
     "đại diện bên b",
 }
 
-# Bare country/city names that remote NER LOC must NOT mask as street addresses
+# Bare country/city/province names that NER LOC/ADDR/ORG must NOT mask
 _BARE_GEO_NAMES = {
     "việt nam", "hà nội", "tp.hcm", "tp. hcm", "tp hcm", "hồ chí minh",
     "tp. hồ chí minh", "thành phố hồ chí minh", "thành phố hà nội",
     "đà nẵng", "hải phòng", "cần thơ", "bình dương", "đồng nai", "huế",
     "nha trang", "vũng tàu", "long an", "bắc ninh", "quảng ninh", "sài gòn",
+    "bà rịa vũng tàu", "bà rịa - vũng tàu", "bà rịa", "ha noi", "ho chi minh",
+    "viet nam", "da nang", "hai phong", "can tho",
 }
 
 
@@ -905,9 +907,45 @@ def _get_onnx_pii_ner():
         return None
 
 
-def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
-    """Extract extra unanchored PERSON/ORG/ADDR spans via local ELECTRA/PhoBERT ONNX INT8 CPU (zero optimum, zero torch)."""
-    out: dict[str, list[tuple[int, int, str]]] = {"ADDR": [], "ORG": [], "PERSON": []}
+# Contract/document headings & structural lines that NER ORG/PERSON/ADDR must NEVER mask
+_DOC_HEADING_LINE_RE = re.compile(
+    r"(?i)^\s*(?:"
+    r"cộng\s+hòa\s+xã\s+hội|cong\s+hoa\s+xa\s+hoi|"
+    r"độc\s+lập\s*[-–—]\s*tự\s+do|doc\s+lap\s*[-–—]\s*tu\s+do|"
+    r"hợp\s+đồng|hop\s+dong|phụ\s+lục|phu\s+luc|biên\s+bản|bien\s+ban|"
+    r"thỏa\s+thuận|thoả\s+thuận|thoa\s+thuan|cam\s+kết|cam\s+ket|"
+    r"giấy\s+ủy\s+quyền|giay\s+uy\s+quyen|quy\s+chế|quy\s+che|nội\s+quy|noi\s+quy|"
+    r"chương\s+[ivxlcdm0-9]+|điều\s+\d+|dieu\s+\d+"
+    r")\b"
+)
+
+_NER_ORG_FORBIDDEN_RE = re.compile(
+    r"(?i)(?:^|\b)(?:"
+    r"hợp\s+đồng|hop\s+dong|phụ\s+lục|phu\s+luc|biên\s+bản|bien\s+ban|"
+    r"điều\s+khoản|dieu\s+khoan|bên\s+[abc]\b|ben\s+[abc]\b|"
+    r"giá\s+trị\s+hợp\s+đồng|phạt\s+vi\s+phạm|bồi\s+thường\s+thiệt\s+hại|"
+    r"mọi\s+tranh\s+chấp|quyền\s+và\s+nghĩa\s+vụ|"
+    r"tax\s+code|tax\s+id|bank\s+account|mã\s+số\s+thuế|số\s+điện\s+thoại|địa\s+chỉ"
+    r")"
+)
+
+_NER_GEO_START_RE = re.compile(
+    r"(?i)^\s*(?:đường|duong|phố|pho|quận|quan|huyện|huyen|tỉnh|tinh|thành\s+phố|thanh\s+pho|phường|phuong|xã|xa|bà\s+rịa)\b"
+)
+
+_NER_ADDR_SPECIFIC_RE = re.compile(
+    r"(?i)(?:\b(?:số|so|lô|lo|tầng|tang|tòa\s+nhà|toa\s+nha|phòng|phong|kcn|kđt|kdt|"
+    r"khu\s+công\s+nghiệp|khu\s+đô\s+thị|thôn|thon|ấp|ap|tổ|to|ngõ|ngo|hẻm|hem)\s+[a-z0-9]|\b\d+[a-z]?(?:/\d+[a-z]?)+\b|\b\d{1,4}\s+[a-zà-ỹ])"
+)
+
+_NER_ADDR_LABEL_BEFORE_RE = re.compile(
+    r"(?i)(?:địa\s+chỉ|dia\s+chi|trụ\s+sở|tru\s+so|chỗ\s+ở|cho\s+o|nơi\s+cư\s+trú|noi\s+cu\s+tru|hộ\s+khẩu|ho\s+khau)\s*[:\-–—]?\s*$"
+)
+
+
+def _extract_onnx_ner_spans(text: str) -> list[tuple[int, int, str, str]]:
+    """Extract extra unanchored (start, end, val, label) spans via local ELECTRA/PhoBERT ONNX INT8 CPU (zero optimum, zero torch)."""
+    out: list[tuple[int, int, str, str]] = []
     bundle = _get_onnx_pii_ner()
     if bundle is None or not text:
         return out
@@ -918,56 +956,69 @@ def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
         return out
     input_names = {inp.name for inp in sess.get_inputs()}
 
-    # Process line-by-line (up to 510 subwords for ELECTRA-base) so char offsets map cleanly back to original text
-    offset = 0
-    for line in text.splitlines(keepends=True):
-        words = list(re.finditer(r"\S+", line))
-        if len(words) < 2:
-            offset += len(line)
-            continue
-        input_ids = [tok.cls_token_id]
-        word_first_pos: list[tuple[int, int, int, str]] = []
-        for wm in words:
-            wtxt = wm.group(0)
-            if _TOKEN_RE.search(wtxt):
-                sub = tok.encode("X", add_special_tokens=False) or [tok.unk_token_id]
-            else:
-                sub = tok.encode(wtxt, add_special_tokens=False)
-            if not sub:
-                continue
-            if len(input_ids) + len(sub) >= 510:
-                break
-            word_first_pos.append((len(input_ids), offset + wm.start(), offset + wm.end(), wtxt))
-            input_ids.extend(sub)
-        input_ids.append(tok.sep_token_id)
-        if not word_first_pos:
-            offset += len(line)
-            continue
-
-        arr_ids = np.array([input_ids], dtype=np.int64)
+    def _run_window(window_words: list[tuple[int, int, int, str]], input_ids: list[int], is_heading_line: bool) -> None:
+        if not window_words:
+            return
+        ids_full = [tok.cls_token_id, *input_ids, tok.sep_token_id]
+        arr_ids = np.array([ids_full], dtype=np.int64)
         arr_mask = np.ones_like(arr_ids, dtype=np.int64)
         feed = {"input_ids": arr_ids}
         if "attention_mask" in input_names:
             feed["attention_mask"] = arr_mask
+        if "token_type_ids" in input_names:
+            feed["token_type_ids"] = np.zeros_like(arr_ids, dtype=np.int64)
         logits = sess.run(None, feed)[0][0]
         preds = np.argmax(logits, axis=-1)
 
         cur_label: str | None = None
         cur_start = cur_end = -1
+        trim_chars = ".,;:()\"' \t"
+
         def _flush():
             nonlocal cur_label, cur_start, cur_end
             if cur_label in _NER_ALLOWED_LABELS and cur_end > cur_start:
-                val = text[cur_start:cur_end].strip(".,;:()\"' ")
-                if len(val) >= 4 and not _TOKEN_RE.search(val) and not _STATE_OR_LEGAL_BODY_RE.search(val):
-                    if cur_label == "PERSON" and not _is_valid_person_name(val):
-                        pass
-                    else:
-                        out[cur_label].append((cur_start, cur_end, val))
+                raw = text[cur_start:cur_end]
+                lstrip_n = len(raw) - len(raw.lstrip(trim_chars))
+                rstrip_n = len(raw) - len(raw.rstrip(trim_chars))
+                t_start = cur_start + lstrip_n
+                t_end = cur_end - rstrip_n
+                val = text[t_start:t_end] if t_end > t_start else ""
+                if (
+                    len(val) >= 4
+                    and not _TOKEN_RE.search(val)
+                    and not _STATE_OR_LEGAL_BODY_RE.search(val)
+                ):
+                    if cur_label == "PERSON":
+                        if not is_heading_line and _is_valid_person_name(val):
+                            out.append((t_start, t_end, val, "PERSON"))
+                    elif cur_label == "ADDR":
+                        before_ctx = text[max(0, t_start - 36) : t_start]
+                        has_addr_anchor = bool(_NER_ADDR_LABEL_BEFORE_RE.search(before_ctx))
+                        has_specific_loc = bool(_NER_ADDR_SPECIFIC_RE.search(val))
+                        if (
+                            not is_heading_line
+                            and val.lower() not in _BARE_GEO_NAMES
+                            and _is_valid_address(val)
+                            and (has_addr_anchor or has_specific_loc)
+                        ):
+                            out.append((t_start, t_end, val, "ADDR"))
+                    elif cur_label == "ORG":
+                        after_ch = text[t_end : t_end + 2].lstrip(" \t")
+                        is_field_label = after_ch.startswith(":")
+                        if (
+                            not is_heading_line
+                            and not is_field_label
+                            and val.lower() not in _BARE_GEO_NAMES
+                            and not _NER_GEO_START_RE.match(val)
+                            and not _NER_ORG_FORBIDDEN_RE.search(val)
+                        ):
+                            out.append((t_start, t_end, val, "ORG"))
             cur_label = None
             cur_start = cur_end = -1
 
-        for pos_idx, cs, ce, wtxt in word_first_pos:
-            tag = id2label.get(int(preds[pos_idx]), "O")
+        for pos_idx, cs, ce, wtxt in window_words:
+            # +1 accounts for prepended [CLS] token
+            tag = id2label.get(int(preds[pos_idx + 1]), "O")
             if tag == "O" or _TOKEN_RE.search(wtxt):
                 _flush()
             elif tag.startswith("B-"):
@@ -979,8 +1030,87 @@ def _extract_onnx_ner_spans(text: str) -> dict[str, list[tuple[int, int, str]]]:
             else:
                 _flush()
         _flush()
+
+    # Process line-by-line with 480-subword windowing so long contract paragraphs are never truncated
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        is_heading_line = bool(_DOC_HEADING_LINE_RE.match(line))
+        words = list(re.finditer(r"\S+", line))
+        if len(words) < 2:
+            offset += len(line)
+            continue
+        buf_ids: list[int] = []
+        buf_words: list[tuple[int, int, int, str]] = []
+        for wm in words:
+            wtxt = wm.group(0)
+            if _TOKEN_RE.search(wtxt):
+                sub = tok.encode("X", add_special_tokens=False) or [tok.unk_token_id]
+            else:
+                sub = tok.encode(wtxt, add_special_tokens=False)
+            if not sub:
+                continue
+            if len(sub) > 480:
+                sub = sub[:480]
+            if buf_ids and len(buf_ids) + len(sub) > 480:
+                _run_window(buf_words, buf_ids, is_heading_line)
+                buf_ids = []
+                buf_words = []
+            buf_words.append((len(buf_ids), offset + wm.start(), offset + wm.end(), wtxt))
+            buf_ids.extend(sub)
+        if buf_words:
+            _run_window(buf_words, buf_ids, is_heading_line)
         offset += len(line)
     return out
+
+
+def _apply_typed_span_replacements(
+    text: str,
+    spans: list[tuple[int, int, str, str]],
+    vault: dict[str, str],
+    counters: dict[str, int],
+    seen_by_cat: dict[str, dict[str, str]],
+) -> tuple[str, dict[str, int]]:
+    """
+    Apply mixed-label (start, end, val, prefix) spans in a single O(N) pass so replacing one
+    entity type never invalidates character offsets of other entity types.
+    """
+    added: dict[str, int] = {}
+    if not spans:
+        return text, added
+
+    existing_tokens = _find_token_spans(text)
+    clean_spans: list[tuple[int, int, str, str]] = []
+    for start, end, val, prefix in sorted(spans, key=lambda item: (item[0], -(item[1] - item[0]))):
+        if start < 0 or end <= start or not val or text[start:end] != val:
+            continue
+        if _TOKEN_RE.search(val):
+            continue
+        if _overlaps_any(start, end, existing_tokens):
+            continue
+        if clean_spans and start < clean_spans[-1][1]:
+            continue
+        clean_spans.append((start, end, val, prefix))
+
+    if not clean_spans:
+        return text, added
+
+    parts: list[str] = []
+    cursor = 0
+    for start, end, val, prefix in clean_spans:
+        cat_key = prefix.lower()
+        seen_values = seen_by_cat.setdefault(cat_key, {})
+        token = seen_values.get(val)
+        if token is None:
+            counters[prefix] = counters.get(prefix, 0) + 1
+            token = f"[{prefix}_{counters[prefix]:02d}]"
+            seen_values[val] = token
+            vault[token] = val
+        parts.append(text[cursor:start])
+        parts.append(token)
+        cursor = end
+        added[cat_key] = added.get(cat_key, 0) + 1
+    parts.append(text[cursor:])
+    return "".join(parts), added
 
 
 def redact_pii_vault(
@@ -1061,14 +1191,14 @@ def redact_pii_vault(
         )
         counts["person"] = n_person
 
-        # Pass 4 (Optional Local On-Premise): PhoBERT Legal PII NER ONNX INT8 (0 MB VRAM)
+        # Pass 4 (Optional Local On-Premise): ELECTRA/PhoBERT Legal PII NER ONNX INT8 (0 MB VRAM)
         if os.getenv("PII_NER_ONNX_DIR", "").strip():
             ner_spans = _extract_onnx_ner_spans(text)
-            for pfx, cat_key in (("ADDR", "addr"), ("ORG", "org"), ("PERSON", "person")):
-                if ner_spans.get(pfx):
-                    text, n_extra = _apply_span_replacements(
-                        text, ner_spans[pfx], pfx, vault, counters, seen_by_cat[cat_key]
-                    )
+            if ner_spans:
+                text, added_counts = _apply_typed_span_replacements(
+                    text, ner_spans, vault, counters, seen_by_cat
+                )
+                for cat_key, n_extra in added_counts.items():
                     counts[cat_key] = counts.get(cat_key, 0) + n_extra
 
     return text, counts, vault

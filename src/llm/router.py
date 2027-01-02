@@ -31,6 +31,8 @@ def _is_ollama_model(model_name: str) -> bool:
         return True
     if "/" in low:
         return False
+    if low.startswith("securedoc-"):
+        return True
     return low == "ollama" or low in {"qwen3.5", "qwen3.5:latest", "qwen3.5:local", "qwen2.5:latest"}
 
 
@@ -119,6 +121,16 @@ def call_with_fallback(
     if _is_ollama_model(primary_model):
         tried_ollama = True
         try:
+            if response_schema is not None:
+                try:
+                    return call_ollama(
+                        prompt,
+                        model=primary_model,
+                        json_mode=json_mode,
+                        response_schema=response_schema,
+                    )
+                except TypeError:
+                    return call_ollama(prompt, model=primary_model, json_mode=json_mode)
             return call_ollama(prompt, model=primary_model, json_mode=json_mode)
         except Exception as e:
             errors.append(f"ollama:{primary_model}={e}")
@@ -179,6 +191,16 @@ def call_with_fallback(
     if not tried_ollama and _can_try_ollama():
         try:
             logging.warning("Cloud providers exhausted; trying local Ollama model")
+            if response_schema is not None:
+                try:
+                    return call_ollama(
+                        prompt,
+                        model="qwen3.5:latest",
+                        json_mode=json_mode,
+                        response_schema=response_schema,
+                    )
+                except TypeError:
+                    return call_ollama(prompt, model="qwen3.5:latest", json_mode=json_mode)
             return call_ollama(prompt, model="qwen3.5:latest", json_mode=json_mode)
         except Exception as local_err:
             errors.append(f"ollama:qwen3.5={local_err}")
