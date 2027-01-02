@@ -418,7 +418,7 @@ def _extract_pdf_with_pymupdf(file_bytes: bytes) -> tuple[list[str], int, int]:
 def extract_text_from_pdf(file_bytes: bytes) -> str:
     """
     Đọc file PDF chuẩn bố cục (Layout-Aware PyMuPDF -> fallback pypdf),
-    tự động chuyển sang chuỗi OCR (Mistral -> Gemini Vision -> NVIDIA Nemotron VL) nếu là PDF scan.
+    tự động chuyển sang chuỗi OCR (Mistral -> Gemini Vision) nếu là PDF scan.
     """
     try:
         parts, raw_chars, page_count = _extract_pdf_with_pymupdf(file_bytes)

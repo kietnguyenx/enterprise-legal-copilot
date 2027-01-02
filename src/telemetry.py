@@ -32,7 +32,6 @@ GEMINI_PRICING = {
     "gemini-3.8-flash": {"input_per_m": 0.10, "output_per_m": 0.40},
     "gemini-3.5-flash-lite": {"input_per_m": 0.0375, "output_per_m": 0.15},
     "z-ai/glm-5.3:free": {"input_per_m": 0.0, "output_per_m": 0.0},
-    "nvidia/nemotron-3-ultra-550b-a55b:free": {"input_per_m": 0.0, "output_per_m": 0.0},
     "google/gemma-4-31b-it:free": {"input_per_m": 0.0, "output_per_m": 0.0},
     "openrouter/free": {"input_per_m": 0.0, "output_per_m": 0.0},
     "command-a-plus-05-2026": {"input_per_m": 0.0, "output_per_m": 0.0},  # Cohere Trial = $0
@@ -45,7 +44,7 @@ GEMINI_PRICING = {
 def infer_provider(model_name: str | None) -> str:
     """Suy luận nhà cung cấp LLM từ định danh model."""
     m = (model_name or "").strip().lower()
-    if m.startswith("ollama") or m in {"qwen3.5", "qwen3.5:latest", "qwen3.5:local", "qwen2.5:latest"}:
+    if m.startswith(("ollama", "securedoc-")) or m in {"qwen3.5", "qwen3.5:latest", "qwen3.5:local", "qwen2.5:latest"}:
         return "ollama"
     if m.startswith("command-"):
         return "cohere"
